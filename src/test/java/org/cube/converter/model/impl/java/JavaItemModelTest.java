@@ -40,6 +40,23 @@ class JavaItemModelTest {
     }
 
     @Test
+    void scalesAnInsideOutCubeThatReachesPastTheJavaLimit() {
+        // MellowCraft's blacksmith helmet layer spans y 22.995 to 32.115 through a negative size and inflate.
+        final var geometry = geometry("""
+            {"origin":[-4,0,-4],"size":[8,16,8],"uv":{"north":{"uv":[0,0],"uv_size":[8,16]}}},
+            {"origin":[3.76,31.315,4.26],"size":[-7.52,-7.52,-7.52],"inflate":-0.8,"uv":{"north":{"uv":[8,8],"uv_size":[8,8]}}}
+            """);
+        for (var element : geometry.toJavaItemModel("example:item/actor", RotationType.POST_1_21_11)
+                .compile().getAsJsonArray("elements")) {
+            for (String corner : new String[] {"from", "to"}) {
+                for (var value : element.getAsJsonObject().getAsJsonArray(corner)) {
+                    assertTrue(value.getAsFloat() >= -16 && value.getAsFloat() <= 32, corner + " " + value);
+                }
+            }
+        }
+    }
+
+    @Test
     void retainsModelsThatOmitCubeUvData() {
         final var geometry = geometry("""
             {"origin":[-3,2,-3],"size":[6,8,6]},

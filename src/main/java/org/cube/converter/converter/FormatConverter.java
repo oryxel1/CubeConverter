@@ -138,12 +138,13 @@ public class FormatConverter {
     private static void calculateMinMax(final Cube cube, final Position3V min, final Position3V max) {
         final Position3V from = cube.getPosition().asJavaPosition(cube.getSize());
         final Position3V to = from.add(cube.getSize());
-        min.setX(Math.min(min.getX(), from.getX()));
-        min.setY(Math.min(min.getY(), from.getY()));
-        min.setZ(Math.min(min.getZ(), from.getZ()));
-        max.setX(Math.max(max.getX(), to.getX()));
-        max.setY(Math.max(max.getY(), to.getY()));
-        max.setZ(Math.max(max.getZ(), to.getZ()));
+        // A negative size, often paired with a negative inflate for an inside-out layer, puts "from" above "to".
+        min.setX(Math.min(min.getX(), Math.min(from.getX(), to.getX())));
+        min.setY(Math.min(min.getY(), Math.min(from.getY(), to.getY())));
+        min.setZ(Math.min(min.getZ(), Math.min(from.getZ(), to.getZ())));
+        max.setX(Math.max(max.getX(), Math.max(from.getX(), to.getX())));
+        max.setY(Math.max(max.getY(), Math.max(from.getY(), to.getY())));
+        max.setZ(Math.max(max.getZ(), Math.max(from.getZ(), to.getZ())));
     }
 
     // I can't remember how the fuck this size calculation even works, but it works.
