@@ -65,6 +65,17 @@ public class BedrockGeometryParser {
         return geometries;
     }
 
+    // Older geometry stores a bone's rest orientation only as bind_pose_rotation. Native animations
+    // place it beneath their channels like rotation: the v1.8 cow body sets bind_pose_rotation [90, 0, 0]
+    // and its setup animation resets the body with "-this", while the v1.0 body without a bind pose
+    // uses "90 - this". Without it, the villager and zombie villager hat brims stand upright.
+    private static JsonArray restRotation(final JsonObject bone) {
+        if (bone.get("rotation") instanceof JsonArray rotation) {
+            return rotation;
+        }
+        return bone.get("bind_pose_rotation") instanceof JsonArray rotation ? rotation : null;
+    }
+
     private static BedrockGeometryModel getGeometry(JsonObject geometry, String elementName, String textureWidthName, String textureHeightName) {
         JsonObject description = geometry.has("description") ? geometry.getAsJsonObject("description") : geometry;
         String identifier = description.has("identifier") ? description.get("identifier").getAsString() : elementName;
@@ -81,7 +92,7 @@ public class BedrockGeometryParser {
             final String name = boneObject.get("name").getAsString();
 
             final Position3V parentPivot = new Position3V(boneObject.getAsJsonArray("pivot"));
-            final Position3V boneRotation = new Position3V(boneObject.getAsJsonArray("rotation"));
+            final Position3V boneRotation = new Position3V(restRotation(boneObject));
 
             // parentPivot.setX(-parentPivot.getX());
             // boneRotation.setX(-boneRotation.getX());
