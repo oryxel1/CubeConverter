@@ -11,6 +11,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaItemModelTest {
 
     @Test
+    void repeatedExportsScaleEachUvAxisOnceAndPreserveFlippedFaces() {
+        final var model = geometry("""
+            {"origin":[0,0,0],"size":[2,2,2],"uv":{"north":{"uv":[8,12],"uv_size":[-4,8]}}}
+            """).toJavaItemModel("example:item/actor", RotationType.POST_1_21_11);
+        model.getTextureSize().setY(64);
+        final var first = model.compile();
+        final var uv = first.getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("faces").getAsJsonObject("north").getAsJsonArray("uv");
+        assertEquals(4F, uv.get(0).getAsFloat());
+        assertEquals(3F, uv.get(1).getAsFloat());
+        assertEquals(2F, uv.get(2).getAsFloat());
+        assertEquals(5F, uv.get(3).getAsFloat());
+        assertEquals(first, model.compile());
+    }
+
+    @Test
     void omitsUntexturedJavaElementsAndPreservesSourceCubes() {
         final var geometry = geometry("""
             {"origin":[0,0,0],"size":[2,2,2],"uv":{}},
