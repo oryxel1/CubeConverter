@@ -112,6 +112,17 @@ class JavaItemModelTest {
         }
     }
 
+    @Test
+    void independentConversionsOfTheSameGeometryProduceIdenticalModelJson() {
+        final String cubes = """
+            {"origin":[0,0,0],"size":[2,2,2],"uv":{"north":{"uv":[0,0],"uv_size":[2,2]}}},
+            {"origin":[2,0,0],"size":[2,2,2],"uv":{"south":{"uv":[2,0],"uv_size":[2,2]}}}
+            """;
+        final var first = geometry(cubes).toJavaItemModel("example:item/actor", RotationType.POST_1_21_11);
+        final var second = geometry(cubes).toJavaItemModel("example:item/actor", RotationType.POST_1_21_11);
+        assertEquals(first.compile().toString(), second.compile().toString());
+    }
+
     private static JsonObject convert(final String cubes) {
         return geometry(cubes).toJavaItemModel("example:item/actor", RotationType.POST_1_21_11).compile();
     }
