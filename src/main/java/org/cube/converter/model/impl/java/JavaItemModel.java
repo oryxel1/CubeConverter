@@ -79,8 +79,7 @@ public final class JavaItemModel extends GeneralModel {
                 }
 
                 final JsonObject element = new JsonObject();
-                // TODO: name, well it is that important? I don't care enough.
-                element.addProperty("name", cube.hashCode());
+                element.addProperty("name", elements.size());
 
                 final Position3V from = cube.getPosition().asJavaPosition(cube.getSize());
                 element.add("from", from.toJson());
