@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import org.cube.converter.util.element.Position3V;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RequiredArgsConstructor
@@ -18,7 +18,7 @@ public class Parent {
     private final Position3V pivot;
     private final Position3V rotation;
 
-    private final Map<Integer, Cube> cubes = new HashMap<>();
+    private final Map<Integer, Cube> cubes = new LinkedHashMap<>();
 
     @Override
     public Parent clone() {

@@ -13,6 +13,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaItemModelTest {
 
     @Test
+    void exportsReinsertedCubeLast() {
+        final var geometry = geometry("""
+            {"origin":[0,0,0],"size":[2,2,2],"uv":{"north":{"uv":[0,0]}}},
+            {"origin":[2,0,0],"size":[2,2,2],"uv":{"south":{"uv":[0,0]}}}
+            """);
+        final var cubes = geometry.getParents().get(0).getCubes();
+        final var first = cubes.remove(0);
+        cubes.put(0, first);
+
+        final var model = geometry.toJavaItemModel("example:item/actor", RotationType.POST_1_21_11);
+        final var elements = model.compile().getAsJsonArray("elements");
+        assertTrue(elements.get(0).getAsJsonObject().getAsJsonObject("faces").has("south"));
+        assertTrue(elements.get(1).getAsJsonObject().getAsJsonObject("faces").has("north"));
+    }
+
+    @Test
     void exportsTextureAndFaceKeysInStableOrder() {
         final JsonObject model = convert("""
             {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}
