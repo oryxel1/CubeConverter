@@ -65,13 +65,17 @@ public class BedrockGeometryParser {
         return geometries;
     }
 
-    // Older geometry stores a bone's rest orientation only as bind_pose_rotation. Native animations
-    // place it beneath their channels like rotation: the v1.8 cow body sets bind_pose_rotation [90, 0, 0]
-    // and its setup animation resets the body with "-this", while the v1.0 body without a bind pose
-    // uses "90 - this". Without it, the villager and zombie villager hat brims stand upright.
-    private static JsonArray restRotation(final JsonObject bone) {
-        if (bone.get("rotation") instanceof JsonArray rotation) {
-            return rotation;
+    // Older geometry (format 1.8.0) stores some bone orientations only as bind_pose_rotation. Bedrock
+    // applies it to the bone's own cubes about the bone pivot, and child bones keep their authored
+    // model-space orientation. Native animations place it beneath their channels: the v1.8 llama body
+    // sets bind_pose_rotation [90, 0, 0] and its setup animation resets the body with "-this", while
+    // the v1.0 body without a bind pose uses "90 - this". The llama legs are children of that body and
+    // hang straight down, so the bind pose must not rotate them. Without the bind pose, the villager
+    // and zombie villager hat brims stand upright. Format 1.8.0 has no cube rotation, so a bind pose
+    // only meets unrotated cubes; a cube's own rotation keeps precedence.
+    private static JsonArray bindPoseRotation(final JsonObject bone) {
+        if (bone.get("rotation") instanceof JsonArray) {
+            return null;
         }
         return bone.get("bind_pose_rotation") instanceof JsonArray rotation ? rotation : null;
     }
@@ -92,7 +96,8 @@ public class BedrockGeometryParser {
             final String name = boneObject.get("name").getAsString();
 
             final Position3V parentPivot = new Position3V(boneObject.getAsJsonArray("pivot"));
-            final Position3V boneRotation = new Position3V(restRotation(boneObject));
+            final Position3V boneRotation = new Position3V(boneObject.get("rotation") instanceof JsonArray rotation ? rotation : null);
+            final JsonArray bindPoseRotation = bindPoseRotation(boneObject);
 
             // parentPivot.setX(-parentPivot.getX());
             // boneRotation.setX(-boneRotation.getX());
@@ -115,8 +120,9 @@ public class BedrockGeometryParser {
                 JsonObject cubeObject = cubeElement.getAsJsonObject();
                 final Position3V position = new Position3V(cubeObject.getAsJsonArray("origin"));
                 final Position3V size = new Position3V(cubeObject.getAsJsonArray("size"));
-                final Position3V pivot = new Position3V(cubeObject.getAsJsonArray("pivot"));
-                final Position3V rotation = new Position3V(cubeObject.getAsJsonArray("rotation"));
+                final boolean bindPose = bindPoseRotation != null && !(cubeObject.get("rotation") instanceof JsonArray);
+                final Position3V pivot = bindPose ? parentPivot.clone() : new Position3V(cubeObject.getAsJsonArray("pivot"));
+                final Position3V rotation = new Position3V(bindPose ? bindPoseRotation : cubeObject.getAsJsonArray("rotation"));
                 // pivot.setX(-pivot.getX());
 
                 // rotation.setX(-rotation.getX());
