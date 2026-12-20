@@ -14,14 +14,14 @@ import org.cube.converter.util.element.Position3V;
 import org.cube.converter.util.math.MathUtil;
 import org.cube.converter.util.minecraft.Transformation;
 
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.Map;
 
 @Getter
 @Setter
 public final class JavaItemModel extends GeneralModel {
     private Transformation defaultTransformation;
-    private final Map<Direction, String> textures = new HashMap<>();
+    private final Map<Direction, String> textures = new EnumMap<>(Direction.class);
     private float scale = 1;
 
     public JavaItemModel(final Map<Direction, String> textures, final Position2V textureSize) {

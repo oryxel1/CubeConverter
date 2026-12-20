@@ -6,9 +6,22 @@ import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class JavaItemModelTest {
+
+    @Test
+    void exportsTextureAndFaceKeysInStableOrder() {
+        final JsonObject model = convert("""
+            {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}
+            """);
+        final JsonObject faces = model.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        assertEquals(List.of("DOWN", "UP", "NORTH", "SOUTH", "WEST", "EAST"),
+                List.copyOf(model.getAsJsonObject("textures").keySet()));
+        assertEquals(List.of("down", "up", "north", "south", "west", "east"), List.copyOf(faces.keySet()));
+    }
 
     @Test
     void repeatedExportsScaleEachUvAxisOnceAndPreserveFlippedFaces() {

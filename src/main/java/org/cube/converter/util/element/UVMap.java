@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import lombok.Getter;
 
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,8 +14,8 @@ import org.cube.converter.util.minecraft.UVUtil;
 @Getter
 public final class UVMap {
     private final UVType uvType;
-    private final Map<Direction, Float[]> uvMap = new HashMap<>();
-    private final Map<Direction, Float> uvRotation = new HashMap<>();
+    private final Map<Direction, Float[]> uvMap = new EnumMap<>(Direction.class);
+    private final Map<Direction, Float> uvRotation = new EnumMap<>(Direction.class);
 
     private UVMap(UVType uvType) {
         this.uvType = uvType;
