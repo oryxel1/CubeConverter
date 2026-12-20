@@ -130,17 +130,19 @@ public final class JavaItemModel extends GeneralModel {
     private JsonObject compileUV(final float textureWidth, final float textureHeight, final Cube element) {
         JsonObject faces = new JsonObject();
 
-        for (Map.Entry<Direction, Float[]> entry : element.getUvMap().clone().toJavaPerfaceUV(textureWidth, textureHeight).getUvMap().entrySet()) {
+        for (Map.Entry<Direction, Float[]> entry : element.getUvMap().getUvMap().entrySet()) {
             if (entry.getValue() == null) {
                 continue;
             }
 
             final JsonObject faceDirection = new JsonObject();
-            final JsonArray array = new JsonArray();
-            array.add(MathUtil.clamp(entry.getValue()[0], 0f, 16f));
-            array.add(MathUtil.clamp(entry.getValue()[1], 0f, 16f));
-            array.add(MathUtil.clamp(entry.getValue()[2], 0f, 16f));
-            array.add(MathUtil.clamp(entry.getValue()[3], 0f, 16f));
+            // Scale into the output so repeated exports see the original Bedrock coordinates.
+            final Float[] uv = entry.getValue();
+            final JsonArray array = new JsonArray(4);
+            for (int i = 0; i < 4; i++) {
+                final float dimension = i % 2 == 0 ? textureWidth : textureHeight;
+                array.add(MathUtil.clamp(uv[i] * 16 / dimension, 0f, 16f));
+            }
 
             faceDirection.add("uv", array);
             faceDirection.addProperty("texture", "#" + entry.getKey().name());
