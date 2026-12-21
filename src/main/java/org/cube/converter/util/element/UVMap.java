@@ -40,7 +40,7 @@ public final class UVMap {
                 continue;
             }
 
-            final Float[] uv = entry.getValue();
+            final Float[] uv = entry.getValue().clone();
 
             for (int i = 0; i < uv.length; i++) {
                 uv[i] = uv[i] * 16 / (i % 2 == 0 ? textureWidth : textureHeight);

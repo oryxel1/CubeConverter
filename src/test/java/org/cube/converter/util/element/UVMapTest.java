@@ -11,6 +11,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UVMapTest {
     @Test
+    void repeatedNormalizationKeepsTheOriginalAndPreviousResultsIndependent() {
+        final var map = UVMap.fromPerfaceUV(JsonParser.parseString("""
+                {"size":[4,4,4],"uv":{"north":{"uv":[8,12],"uv_size":[-4,8]}}}
+                """).getAsJsonObject());
+        final var first = map.toJavaPerfaceUV(64, 32);
+        final var second = map.toJavaPerfaceUV(32, 64);
+        assertArrayEquals(new Float[]{8F, 12F, 4F, 20F}, map.getUvMap().get(Direction.NORTH));
+        assertArrayEquals(new Float[]{2F, 6F, 1F, 10F}, first.getUvMap().get(Direction.NORTH));
+        assertArrayEquals(new Float[]{4F, 3F, 2F, 5F}, second.getUvMap().get(Direction.NORTH));
+    }
+
+    @Test
     void preservesAuthoredFaceRotationsThroughParsingCloningAndItemExport() {
         for (final Direction direction : Direction.values()) {
             for (final int rotation : new int[]{0, 90, 180, 270}) {
