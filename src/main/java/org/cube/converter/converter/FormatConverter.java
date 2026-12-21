@@ -50,6 +50,9 @@ public class FormatConverter {
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
                 final Cube cube = entry.getValue();
 
+                if (cube.getUvMap().getUvMap().values().stream().noneMatch(Objects::nonNull)) {
+                    continue;
+                }
                 cube.inflate();
                 // Keep model-space positions when possible. For distant cubes,
                 // move the center into the transform before applying rotations.
