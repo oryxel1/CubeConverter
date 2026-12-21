@@ -1,6 +1,7 @@
 package org.cube.converter.model.impl.bedrock;
 
 import lombok.Getter;
+import lombok.Setter;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -25,6 +26,9 @@ import java.util.Map;
 @Getter
 public final class BedrockGeometryModel extends GeneralModel {
     private final String identifier;
+    private final JsonObject visibleBounds = new JsonObject();
+    @Setter
+    private String cape;
     private final Map<String, ItemDisplayTransform> itemDisplayTransforms = new LinkedHashMap<>();
 
     public BedrockGeometryModel(final String identifier, final Position2V textureSize) {
@@ -34,12 +38,13 @@ public final class BedrockGeometryModel extends GeneralModel {
 
     @Override
     public JsonObject compile() {
-        final JsonObject description = new JsonObject();
+        final JsonObject description = visibleBounds.deepCopy();
         description.addProperty("identifier", identifier);
         description.addProperty("texture_width", textureSize.getX());
         description.addProperty("texture_height", textureSize.getY());
         final JsonObject geometry = new JsonObject();
         geometry.add("description", description);
+        if (cape != null) geometry.addProperty("cape", cape);
         if (!itemDisplayTransforms.isEmpty()) {
             final JsonObject display = new JsonObject();
             itemDisplayTransforms.forEach((key, transform) -> display.add(key, transform.toBedrock()));

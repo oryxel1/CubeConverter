@@ -1,0 +1,87 @@
+package org.cube.converter;
+
+import com.google.gson.JsonParser;
+import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
+import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class GeometryInheritanceTest {
+    @Test
+    void childBeforeParentInheritsAtlasAndAppendsOrResetsCubes() {
+        var models = BedrockGeometryParser.parse("""
+                {"geometry.child:geometry.base":{"bones":[
+                  {"name":"body","cubes":[{"size":[2,1,1],"uv":[2,2]}]},
+                  {"name":"hat","reset":true}]},
+                 "geometry.base":{"texturewidth":128,"bones":[
+                  {"name":"body","mirror":true,"cubes":[{"size":[1,1,1],"uv":[0,0]}]},
+                  {"name":"hat","cubes":[{"size":[1,1,1],"uv":[1,1]}]}]}}
+                """);
+        var child = models.get(0);
+        assertEquals("geometry.child", child.getIdentifier());
+        assertEquals(128, child.getTextureSize().getX());
+        var cubes = child.getParents().get(0).getCubes();
+        assertTrue(cubes.get(0).isMirror());
+        assertFalse(cubes.get(1).isMirror());
+        assertTrue(child.getParents().get(1).getCubes().isEmpty());
+        assertEquals(1, models.get(1).getParents().get(0).getCubes().size());
+    }
+
+    @Test
+    void matchesModernLibraryParentsByIdentifierAndPreservesBoneReferences() {
+        var library = JsonParser.parseString("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.unrelated"}},
+                {"description":{"identifier":"geometry.base","texture_width":128,"visible_bounds_height":3},
+                "bones":[{"name":"Body","cubes":[{"size":[1,2,3],"uv":[0,0]}]}]}]}
+                """).getAsJsonObject();
+        var child = JsonParser.parseString("""
+                {"geometry.child:geometry.base":{"bones":[{"name":"hat","parent":"body"}]}}
+                """).getAsJsonObject();
+        var model = BedrockGeometryParser.parse(child, name -> library).get(0);
+        assertEquals(128, model.getTextureSize().getX());
+        assertEquals(3, model.getVisibleBounds().get("visible_bounds_height").getAsInt());
+        assertEquals("Body", model.getParents().get(1).getParent());
+        assertEquals(1, model.getParents().get(0).getCubes().size());
+    }
+
+    @Test
+    void joinsMeshesAcrossFilesWithDifferentAtlasSizes() {
+        String mesh = """
+                {"name":"body","poly_mesh":{"positions":[[0,0,0],[1,0,0],[1,1,0]],
+                "normals":[[0,0,1],[0,0,1],[0,0,1]],"uvs":[[16,0],[0,1],[1,1]],"polys":"tri_list"}}
+                """;
+        var parent = JsonParser.parseString("{\"geometry.base\":{\"texturewidth\":32,\"bones\":[" + mesh + "]}}").getAsJsonObject();
+        var child = JsonParser.parseString("{\"geometry.skin:geometry.base\":{\"texturewidth\":64,\"bones\":[" + mesh + "]}}").getAsJsonObject();
+        var model = BedrockGeometryParser.parse(child, name -> parent).get(0);
+        var polygons = model.getParents().get(0).getGeometry().polygons(64, 64);
+        assertEquals(.5F, polygons.get(0).get(0).u());
+        assertEquals(.25F, polygons.get(1).get(0).u());
+        assertThrows(IllegalArgumentException.class, () -> BedrockGeometryParser.parse(child));
+        assertThrows(IllegalArgumentException.class, () -> BedrockGeometryParser.parse("""
+                {"geometry.a:geometry.b":{},"geometry.b:geometry.a":{}}
+                """));
+    }
+
+    @Test
+    void editingAnAtlasKeepsCullingBoundsCapeRenderGroupAndExplicitGuiFraming() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.prop",
+                "visible_bounds_height":3.5,"visible_bounds_width":4,"visible_bounds_offset":[0,1,2]},
+                "cape":"test","bones":[{"name":"a","render_group_id":3}],
+                "item_display_transforms":{"gui":{"fit_to_frame":false},"ground":{}}}]}
+                """).get(0);
+        model.getTextureSize().setX(32);
+        var out = model.compile().getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        var description = out.getAsJsonObject("description");
+        assertEquals(32, description.get("texture_width").getAsInt());
+        assertEquals(3.5F, description.get("visible_bounds_height").getAsFloat());
+        assertEquals(4, description.get("visible_bounds_width").getAsInt());
+        assertEquals(2, description.getAsJsonArray("visible_bounds_offset").get(2).getAsInt());
+        assertEquals("test", out.get("cape").getAsString());
+        assertEquals(3, out.getAsJsonArray("bones").get(0).getAsJsonObject().get("render_group_id").getAsInt());
+        var display = out.getAsJsonObject("item_display_transforms");
+        assertFalse(display.getAsJsonObject("gui").get("fit_to_frame").getAsBoolean());
+        assertFalse(display.getAsJsonObject("ground").has("fit_to_frame"));
+    }
+}

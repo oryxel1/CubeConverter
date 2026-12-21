@@ -20,7 +20,7 @@ public final class BoneGeometry {
     private final JsonObject fields = new JsonObject();
 
     public void read(JsonObject bone) {
-        for (String key : List.of("locators", "poly_mesh", "texture_meshes", "binding", "reset", "neverRender")) {
+        for (String key : List.of("locators", "poly_mesh", "texture_meshes", "binding", "render_group_id", "reset", "neverRender")) {
             if (bone.has(key)) fields.add(key, bone.get(key).deepCopy());
         }
     }
