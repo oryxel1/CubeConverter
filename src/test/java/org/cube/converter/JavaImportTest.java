@@ -9,6 +9,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JavaImportTest {
     @Test
+    void addsTheFirstFaceToAnElementWithNoAuthoredFaces() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"elements":[{"from":[0,0,0],"to":[2,2,2],"shade":false}]}
+                """).getAsJsonObject());
+        var cube = item.getParents().get(0).getCubes().get(0);
+        cube.getUvMap().getUvMap().put(Direction.NORTH, new Float[]{0F, 0F, 2F, 2F});
+        item.getTextures().put(Direction.NORTH, "test:stone");
+        var element = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject();
+        assertFalse(element.get("shade").getAsBoolean());
+        assertEquals("#NORTH", element.getAsJsonObject("faces").getAsJsonObject("north").get("texture").getAsString());
+    }
+
+    @Test
     void materialBindingOverridesOnlyTheSelectedImportedTexture() {
         var item = JavaItemModel.fromJson(JsonParser.parseString("""
                 {"elements":[{"from":[0,0,0],"to":[2,2,2],"faces":{
