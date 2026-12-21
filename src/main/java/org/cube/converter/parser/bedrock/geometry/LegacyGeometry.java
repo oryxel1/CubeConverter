@@ -23,10 +23,12 @@ final class LegacyGeometry {
         }
     }
 
+    private final JsonObject document;
     private final Map<String, Definition> definitions;
     private final Function<String, JsonObject> lookup;
 
     LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup) {
+        this.document = document;
         this.lookup = lookup;
         definitions = index(document);
     }
@@ -59,7 +61,7 @@ final class LegacyGeometry {
         return result;
     }
 
-    private static Definition externalDefinition(JsonObject document, String name, Definition match) {
+    private static Definition modernDefinition(JsonObject document, String name, Definition match) {
         if (document.get("minecraft:geometry") instanceof JsonArray models) {
             for (var entry : models) {
                 if (!(entry instanceof JsonObject model) || !(model.get("description") instanceof JsonObject description)
@@ -82,13 +84,14 @@ final class LegacyGeometry {
     private JsonObject resolve(String name, Map<String, Definition> scope, Set<String> chain) {
         if (chain.size() >= 64 || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
         Definition definition = scope.get(name);
+        if (definition == null) definition = modernDefinition(document, name, null);
         if (definition == null) {
             JsonObject external = lookup.apply(name);
             if (external == null) throw new MissingParent(name);
             // Library siblings belong to this chain only. They must not shadow another lookup.
             scope = new LinkedHashMap<>(scope);
             index(external).forEach(scope::putIfAbsent);
-            definition = externalDefinition(external, name, scope.get(name));
+            definition = modernDefinition(external, name, scope.get(name));
             if (definition == null) throw new MissingParent(name);
         }
         if (definition.parent() == null) return definition.model();
