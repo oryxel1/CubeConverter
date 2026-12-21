@@ -23,7 +23,7 @@ public class FormatConverter {
             final List<Pair<Position3V, Position3V>> rotations = new ArrayList<>();
             Parent next = parent;
             while (next != null) {
-                rotations.add(new Pair<>(next.getRotation(), next.getPivot()));
+                rotations.add(new Pair<>(next.getPivot(), next.getRotation()));
 
                 final String name = next.getParent();
                 next = null;
@@ -45,10 +45,9 @@ public class FormatConverter {
                 final Cube cube = entry.getValue();
 
                 cube.inflate();
+                final JavaItemModel model = new JavaItemModel(texture, geometry.getTextureSize(), MatrixUtil.toTransform(rotations, cube));
                 cube.getRotation().set(0, 0, 0);
                 cube.getPosition().set(8 - cube.getSize().getX() / 2, 0, 8 - cube.getSize().getZ() / 2);
-
-                final JavaItemModel model = new JavaItemModel(texture, geometry.getTextureSize(), MatrixUtil.toTransform(rotations, cube));
                 cube.getPivot().setX(-cube.getPivot().getX());
 
                 final Parent newParent = new Parent("parent", Position3V.zero(), Position3V.zero());
