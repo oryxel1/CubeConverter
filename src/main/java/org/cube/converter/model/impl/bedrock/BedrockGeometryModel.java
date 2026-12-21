@@ -16,7 +16,6 @@ import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
 import org.cube.converter.util.GsonUtil;
 import org.cube.converter.util.element.Direction;
 import org.cube.converter.util.element.Position2V;
-import org.cube.converter.util.element.UVMap;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,10 +80,9 @@ public final class BedrockGeometryModel extends GeneralModel {
         element.addProperty("mirror", cube.isMirror());
         final var map = cube.getUvMap();
         // Preserve the box layout so a second export does not mirror expanded faces again.
-        if (map.getUvType() == UVMap.UVType.BOX && map.getUvMap().get(Direction.NORTH) != null) {
-            final Float[] north = map.getUvMap().get(Direction.NORTH);
-            final float depth = cube.getSize().getZ();
-            element.add("uv", new Position2V(north[cube.isMirror() ? 2 : 0] - depth, north[1] - depth).toJson());
+        final Position2V origin = map.boxOrigin();
+        if (origin != null) {
+            element.add("uv", origin.toJson());
             return element;
         }
         final JsonObject faces = new JsonObject();
