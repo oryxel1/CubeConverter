@@ -9,6 +9,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GeometryInheritanceTest {
     @Test
+    void aLocalModernParentWinsOverExternalLookupAndIsEmittedOnce() {
+        var document = JsonParser.parseString("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.base","texture_width":128},
+                  "bones":[{"name":"head","cubes":[{"size":[2,2,2],"uv":[0,0]}]}]}],
+                 "geometry.hat:geometry.base":{"bones":[{"name":"hat","parent":"head"}]}}
+                """).getAsJsonObject();
+        var models = BedrockGeometryParser.parse(document, name -> fail("Unexpected lookup " + name));
+        assertEquals(2, models.size());
+        var child = models.get(1);
+        assertEquals("geometry.hat", child.getIdentifier());
+        assertEquals(128F, child.getTextureSize().getX());
+        assertEquals(1, child.getParents().get(0).getCubes().size());
+        assertEquals("head", child.getParents().get(1).getParent());
+        assertEquals(1, models.get(0).getParents().size());
+    }
+
+    @Test
     void rootAndNestedCubesIdentifyTheirDirectOwners() {
         var model = BedrockGeometryModel.fromJson("""
                 {"geometry.test":{"bones":[{"name":"body","cubes":[{"size":[1,1,1],"uv":[0,0]}]},
