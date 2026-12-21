@@ -22,7 +22,8 @@ public final class Cube {
     // Java Only.
     public void inflate() {
         this.position.set(this.position.add(-this.inflate, -this.inflate, -this.inflate));
-        this.size.set(this.size.add(this.inflate, this.inflate, this.inflate));
+        final float growth = 2 * this.inflate;
+        this.size.set(this.size.add(growth, growth, growth));
     }
 
     // Java Only.
