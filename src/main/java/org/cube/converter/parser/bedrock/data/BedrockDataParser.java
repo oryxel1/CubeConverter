@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import lombok.RequiredArgsConstructor;
 import org.cube.converter.data.bedrock.BedrockAttachableData;
 import org.cube.converter.data.bedrock.BedrockEntityData;
+import org.cube.converter.data.bedrock.BedrockEntityOptions;
 import org.cube.converter.util.GsonUtil;
 
 import java.util.List;
@@ -58,7 +59,8 @@ public class BedrockDataParser {
             scripts = BedrockEntityData.Scripts.emptyScript();
         }
 
-        return attachable ? new BedrockAttachableData(identifier, scripts, controllers, materials, animations, textures, geometries, animationControllers) :
-                new BedrockEntityData(identifier, scripts, controllers, materials, animations, textures, geometries, animationControllers);
+        final var options = BedrockEntityOptions.parse(description);
+        return attachable ? new BedrockAttachableData(identifier, scripts, controllers, materials, animations, textures, geometries, animationControllers, options) :
+                new BedrockEntityData(identifier, scripts, controllers, materials, animations, textures, geometries, animationControllers, options);
     }
 }

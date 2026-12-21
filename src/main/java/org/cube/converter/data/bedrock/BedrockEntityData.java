@@ -9,6 +9,7 @@ import lombok.ToString;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.cube.converter.util.GsonUtil.*;
@@ -25,6 +26,15 @@ public class BedrockEntityData {
     private final Map<String, String> textures;
     private final Map<String, String> geometries;
     private final List<AnimationController> animationControllers;
+    private final BedrockEntityOptions options;
+
+    public BedrockEntityData(String identifier, Scripts scripts, List<RenderController> controllers,
+                             Map<String, String> materials, Map<String, String> animations,
+                             Map<String, String> textures, Map<String, String> geometries,
+                             List<AnimationController> animationControllers) {
+        this(identifier, scripts, controllers, materials, animations, textures, geometries, animationControllers,
+                BedrockEntityOptions.EMPTY);
+    }
 
     public BedrockEntityData(String identifier, Scripts scripts, List<RenderController> controllers,
                              Map<String, String> materials, Map<String, String> animations,
@@ -79,8 +89,15 @@ public class BedrockEntityData {
     }
 
     public record Scripts(List<String> initialize, List<String> pre_animation, Scale scale, List<Animate> animates,
-                          List<String> parentSetup) {
+                          List<String> parentSetup, Map<String, String> variables, String hideHeldItems,
+                          String shouldUpdateBonesAndEffectsOffscreen, String shouldUpdateEffectsOffscreen) {
+        public Scripts(List<String> initialize, List<String> pre_animation, Scale scale, List<Animate> animates,
+                       List<String> parentSetup) {
+            this(initialize, pre_animation, scale, animates, parentSetup, Map.of(), null, null, null);
+        }
+
         public Scripts {
+            variables = Map.copyOf(variables);
             parentSetup = List.copyOf(parentSetup);
         }
 
@@ -118,14 +135,22 @@ public class BedrockEntityData {
 
         public static Scripts parse(final JsonObject object) {
             final List<String> initialize = arrayToList(object.getAsJsonArray("initialize"));
-            final List<String> pre_animation = arrayToList(object.getAsJsonArray("pre_animation"));
-            final Scale scale = new Scale(getOrDefault(object.get("scale"), "1"), getOrDefault(object.get("scaleX"), "1"), getOrDefault(object.get("scaleY"), "1"), getOrDefault(object.get("scaleZ"), "1"));
+            final List<String> preAnimation = expressions(object.get("pre_animation"));
+            final Scale scale = new Scale(getOrDefault(object.get("scale"), "1"), axis(object, "X"),
+                    axis(object, "Y"), axis(object, "Z"));
             final List<Animate> animates = Animate.parse(object.getAsJsonArray("animate"));
-
-            return new Scripts(initialize, pre_animation, scale, animates, parentSetup(object.get("parent_setup")));
+            return new Scripts(initialize, preAnimation, scale, animates, expressions(object.get("parent_setup")),
+                    BedrockEntityOptions.entries(object.get("variables")), BedrockEntityOptions.value(object, "hide_held_items"),
+                    BedrockEntityOptions.value(object, "should_update_bones_and_effects_offscreen"),
+                    BedrockEntityOptions.value(object, "should_update_effects_offscreen"));
         }
 
-        private static List<String> parentSetup(final JsonElement element) {
+        private static String axis(JsonObject object, String axis) {
+            String key = "scale" + axis;
+            return getOrDefault(object.get(object.has(key) ? key : key.toLowerCase(Locale.ROOT)), "1");
+        }
+
+        private static List<String> expressions(final JsonElement element) {
             if (element == null) {
                 return List.of();
             }
