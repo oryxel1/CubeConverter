@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
+import org.cube.converter.model.element.ItemDisplayTransform;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.util.GsonUtil;
 import org.cube.converter.util.element.Position2V;
@@ -41,6 +42,13 @@ public class BedrockGeometryParser {
                 final BedrockGeometryModel geometry = getGeometry(object, "minecraft:geometry", "texture_width", "texture_height");
                 if (geometry == null) {
                     continue;
+                }
+                if (object.get("item_display_transforms") instanceof JsonObject transforms) {
+                    for (var entry : transforms.entrySet()) {
+                        if (entry.getValue() instanceof JsonObject fields) {
+                            geometry.getItemDisplayTransforms().put(entry.getKey(), ItemDisplayTransform.parse(fields));
+                        }
+                    }
                 }
                 geometries.add(geometry);
             }
@@ -104,6 +112,7 @@ public class BedrockGeometryParser {
             // boneRotation.setY(-boneRotation.getY());
 
             Parent bone = new Parent(name, parentPivot, boneRotation);
+            bone.getGeometry().read(boneObject);
 
             if (boneObject.has("parent") && !boneObject.get("parent").isJsonNull()) {
                 bone.setParent(boneObject.get("parent").getAsString());
