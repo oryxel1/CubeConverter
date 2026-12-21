@@ -155,7 +155,8 @@ public class BedrockGeometryParser {
             bones.add(bone);
         }
 
-        final BedrockGeometryModel geometryModel = new BedrockGeometryModel(identifier, new Position2V(textureWidth, textureHeight));
+        final BedrockGeometryModel geometryModel = new BedrockGeometryModel(identifier, new Position2V(
+                textureWidth > 0 ? textureWidth : DEFAULT_TEXTURE_SIZE, textureHeight > 0 ? textureHeight : DEFAULT_TEXTURE_SIZE));
         geometryModel.getParents().addAll(bones);
         return geometryModel;
     }

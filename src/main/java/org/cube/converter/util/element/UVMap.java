@@ -33,6 +33,9 @@ public final class UVMap {
     }
 
     public UVMap toJavaPerfaceUV(final float textureWidth, final float textureHeight) {
+        if (!Float.isFinite(textureWidth) || !Float.isFinite(textureHeight) || textureWidth <= 0 || textureHeight <= 0) {
+            throw new IllegalArgumentException("Expected positive finite texture dimensions");
+        }
         final UVMap map = new UVMap(UVType.PERFACE);
 
         for (final Map.Entry<Direction, Float[]> entry : this.uvMap.entrySet()) {
