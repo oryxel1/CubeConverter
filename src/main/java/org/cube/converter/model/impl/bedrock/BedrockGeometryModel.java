@@ -21,9 +21,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntBinaryOperator;
 
 @Getter
 public final class BedrockGeometryModel extends GeneralModel {
+    /** Optional sprite data for Java export. Alpha takes (x, y) and returns 0 through 255. */
+    public record Sprite(int width, int height, IntBinaryOperator alpha) {
+        public Sprite {
+            if (width <= 0 || height <= 0 || alpha == null) throw new IllegalArgumentException("Invalid sprite");
+        }
+    }
+
+    /** Keyed by the texture name in texture_meshes. Missing sprites use two cutout faces. */
+    private final Map<String, Sprite> textureMeshSprites = new LinkedHashMap<>();
     private final String identifier;
     private final JsonObject visibleBounds = new JsonObject();
     @Setter

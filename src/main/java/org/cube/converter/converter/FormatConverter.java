@@ -20,7 +20,7 @@ public class FormatConverter {
         final List<JavaItemModel> models = new ArrayList<>();
 
         for (final Parent old : geometry.getParents()) {
-            final Parent parent = javaCopy(old);
+            final Parent parent = javaCopy(old, geometry);
 
             final List<Pair<Position3V, Position3V>> rotations = new ArrayList<>();
             final Set<Parent> visited = new HashSet<>();
@@ -111,7 +111,7 @@ public class FormatConverter {
 
         final List<Parent> parents = new ArrayList<>();
         for (final Parent old : geometry.getParents()) {
-            final Parent parent = javaCopy(old);
+            final Parent parent = javaCopy(old, geometry);
             final Matrix4d pose = bonePose(old, bones);
 
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
@@ -163,13 +163,14 @@ public class FormatConverter {
         });
     }
 
-    private static Parent javaCopy(final Parent source) {
+    private static Parent javaCopy(final Parent source, final BedrockGeometryModel geometry) {
         final Parent copy = source.clone();
         if (source.getGeometry().neverRender()) copy.getCubes().clear();
         for (final Cube cube : copy.getCubes().values()) {
             cube.getUvMap().resizeBox(cube.getSize());
             if (cube.isMirror()) cube.getUvMap().mirrorForJava();
         }
+        if (!source.getGeometry().neverRender()) TextureMeshExporter.append(copy, geometry);
         return copy;
     }
 
