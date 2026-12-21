@@ -26,7 +26,8 @@ public final class BoneGeometry {
     }
 
     public boolean neverRender() {
-        return fields.has("neverRender") && fields.get("neverRender").getAsBoolean();
+        final JsonElement value = fields.get("neverRender");
+        return value != null && value.isJsonPrimitive() && value.getAsBoolean();
     }
 
     public JsonObject toJson() {

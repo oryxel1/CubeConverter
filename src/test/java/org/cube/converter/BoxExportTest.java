@@ -39,4 +39,15 @@ class BoxExportTest {
         assertEquals(1, model.toJavaMultiItemModel("base").size());
         assertEquals(1, model.getParents().get(0).getCubes().size());
     }
+
+    @Test
+    void nullNeverRenderKeepsCubesVisibleInBothExports() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"body","neverRender":null,
+                  "cubes":[{"size":[1,2,3],"uv":[0,0]}]}]}}
+                """).get(0);
+        var item = model.toJavaItemModel("base", RotationType.POST_1_21_11);
+        assertEquals(1, item.compile().getAsJsonArray("elements").size());
+        assertEquals(1, model.toJavaMultiItemModel("base").size());
+    }
 }
