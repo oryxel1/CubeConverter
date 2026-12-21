@@ -20,6 +20,7 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 
 @Getter
 @Setter
@@ -117,7 +118,10 @@ public final class JavaItemModel extends GeneralModel {
                     for (var faceEntry : faces.entrySet()) {
                         final JsonObject authored = original.getAsJsonObject("faces").getAsJsonObject(faceEntry.getKey());
                         if (authored == null) continue;
+                        final Direction side = Direction.valueOf(faceEntry.getKey().toUpperCase(Locale.ROOT));
+                        final String material = cube.getUvMap().getMaterialInstances().get(side);
                         authored.entrySet().forEach(field -> {
+                            if (field.getKey().equals("texture") && material != null && materialTextures.containsKey(material)) return;
                             if (!field.getKey().equals("uv") && !field.getKey().equals("rotation")) {
                                 faceEntry.getValue().getAsJsonObject().add(field.getKey(), field.getValue().deepCopy());
                             }

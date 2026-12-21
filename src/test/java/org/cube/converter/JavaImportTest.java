@@ -2,11 +2,30 @@ package org.cube.converter;
 
 import com.google.gson.JsonParser;
 import org.cube.converter.model.impl.java.JavaItemModel;
+import org.cube.converter.util.element.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class JavaImportTest {
+    @Test
+    void materialBindingOverridesOnlyTheSelectedImportedTexture() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"elements":[{"from":[0,0,0],"to":[2,2,2],"faces":{
+                  "north":{"texture":"#old","tintindex":2},"south":{"texture":"#old"}}}]}
+                """).getAsJsonObject());
+        var cube = item.getParents().get(0).getCubes().get(0);
+        cube.getUvMap().getMaterialInstances().put(Direction.NORTH, "trim");
+        item.getMaterialTextures().put("trim", "test:gold");
+        var faces = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        assertEquals("#material_trim", faces.getAsJsonObject("north").get("texture").getAsString());
+        assertEquals(2, faces.getAsJsonObject("north").get("tintindex").getAsInt());
+        assertEquals("#old", faces.getAsJsonObject("south").get("texture").getAsString());
+        item.getMaterialTextures().clear();
+        var restored = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        assertEquals("#old", restored.getAsJsonObject("north").get("texture").getAsString());
+    }
+
     @Test
     void keepsExactFractionalBoundsUntilTheCubeMoves() {
         var source = JsonParser.parseString("""
