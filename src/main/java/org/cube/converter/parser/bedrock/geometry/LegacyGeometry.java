@@ -17,63 +17,82 @@ import java.util.function.Function;
 final class LegacyGeometry {
     private record Definition(JsonObject model, String parent) {}
 
-    private final Map<String, Definition> definitions = new LinkedHashMap<>();
+    private static final class MissingParent extends IllegalArgumentException {
+        MissingParent(String name) {
+            super("Missing geometry parent " + name);
+        }
+    }
+
+    private final Map<String, Definition> definitions;
     private final Function<String, JsonObject> lookup;
 
     LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup) {
         this.lookup = lookup;
-        index(document, true);
+        definitions = index(document);
     }
 
-    private void index(JsonObject document, boolean local) {
+    private static Map<String, Definition> index(JsonObject document) {
+        Map<String, Definition> definitions = new LinkedHashMap<>();
         for (var entry : document.entrySet()) {
             String key = entry.getKey();
             if (!key.startsWith("geometry.") || !(entry.getValue() instanceof JsonObject model)) continue;
             int separator = key.indexOf(":geometry.");
             String name = separator < 0 ? key : key.substring(0, separator);
             String parent = separator < 0 ? null : key.substring(separator + 1);
-            if (definitions.putIfAbsent(name, new Definition(model, parent)) != null
-                    && local)
+            if (definitions.putIfAbsent(name, new Definition(model, parent)) != null)
                 throw new IllegalArgumentException("Ambiguous geometry " + name);
         }
+        return definitions;
     }
 
-    Map<String, JsonObject> resolve() {
+    Map<String, JsonObject> resolve(boolean hasModernModels) {
         var result = new LinkedHashMap<String, JsonObject>();
-        for (String name : List.copyOf(definitions.keySet())) {
-            result.put(name, resolve(name, new HashSet<>()));
+        MissingParent missing = null;
+        for (String name : definitions.keySet()) {
+            try {
+                result.put(name, resolve(name, definitions, new HashSet<>()));
+            } catch (MissingParent e) {
+                if (missing == null) missing = e;
+            }
         }
+        if (missing != null && result.isEmpty() && !hasModernModels) throw missing;
         return result;
     }
 
-    private JsonObject resolve(String name, Set<String> chain) {
-        if (chain.size() >= 64 || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
-        if (!definitions.containsKey(name)) {
-            JsonObject external = lookup.apply(name);
-            if (external != null) {
-                index(external, false);
-                if (external.get("minecraft:geometry") instanceof JsonArray models) {
-                    for (var entry : models) {
-                        var model = entry.getAsJsonObject();
-                        if (!(model.get("description") instanceof JsonObject description)
-                                || !description.has("identifier") || !name.equals(description.get("identifier").getAsString())) continue;
-                        var legacy = model.deepCopy();
-                        legacy.remove("description");
-                        for (String axis : List.of("width", "height")) {
-                            if (description.has("texture_" + axis)) legacy.add("texture" + axis, description.get("texture_" + axis));
-                        }
-                        description.entrySet().forEach(field -> {
-                            if (field.getKey().startsWith("visible_bounds_")) legacy.add(field.getKey(), field.getValue());
-                        });
-                        definitions.putIfAbsent(name, new Definition(legacy, null));
-                    }
+    private static Definition externalDefinition(JsonObject document, String name, Definition match) {
+        if (document.get("minecraft:geometry") instanceof JsonArray models) {
+            for (var entry : models) {
+                if (!(entry instanceof JsonObject model) || !(model.get("description") instanceof JsonObject description)
+                        || !description.has("identifier") || !name.equals(description.get("identifier").getAsString())) continue;
+                if (match != null) throw new IllegalArgumentException("Ambiguous geometry " + name);
+                var legacy = model.deepCopy();
+                legacy.remove("description");
+                for (String axis : List.of("width", "height")) {
+                    if (description.has("texture_" + axis)) legacy.add("texture" + axis, description.get("texture_" + axis));
                 }
+                description.entrySet().forEach(field -> {
+                    if (field.getKey().startsWith("visible_bounds_")) legacy.add(field.getKey(), field.getValue());
+                });
+                match = new Definition(legacy, null);
             }
         }
-        Definition definition = definitions.get(name);
-        if (definition == null) throw new IllegalArgumentException("Missing geometry parent " + name);
+        return match;
+    }
+
+    private JsonObject resolve(String name, Map<String, Definition> scope, Set<String> chain) {
+        if (chain.size() >= 64 || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
+        Definition definition = scope.get(name);
+        if (definition == null) {
+            JsonObject external = lookup.apply(name);
+            if (external == null) throw new MissingParent(name);
+            // Library siblings belong to this chain only. They must not shadow another lookup.
+            scope = new LinkedHashMap<>(scope);
+            index(external).forEach(scope::putIfAbsent);
+            definition = externalDefinition(external, name, scope.get(name));
+            if (definition == null) throw new MissingParent(name);
+        }
         if (definition.parent() == null) return definition.model();
-        JsonObject parent = resolve(definition.parent(), chain);
+        JsonObject parent = resolve(definition.parent(), scope, chain);
         JsonObject merged = new JsonObject();
         parent.entrySet().forEach(entry -> {
             if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());

@@ -27,7 +27,10 @@ public class BedrockGeometryParser {
         return parse(json, name -> null);
     }
 
-    /** The optional lookup supplies parent documents from other files in a pack. */
+    /**
+     * The lookup supplies parent documents from other files in a pack. Skip unresolved legacy
+     * chains when siblings are available. An entirely unresolved document still fails.
+     */
     public static List<BedrockGeometryModel> parse(JsonObject json, Function<String, JsonObject> lookup) {
         final List<BedrockGeometryModel> geometries = new ArrayList<>();
 
@@ -59,7 +62,7 @@ public class BedrockGeometryParser {
             }
         }
 
-        new LegacyGeometry(json, lookup).resolve().forEach((name, model) ->
+        new LegacyGeometry(json, lookup).resolve(!geometries.isEmpty()).forEach((name, model) ->
                 geometries.add(getGeometry(model, name, "texturewidth", "textureheight")));
 
         return geometries;
