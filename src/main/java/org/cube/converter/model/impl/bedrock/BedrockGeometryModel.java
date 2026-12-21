@@ -78,13 +78,14 @@ public final class BedrockGeometryModel extends GeneralModel {
         element.add("pivot", cube.getPivot().toJson());
         element.addProperty("inflate", cube.getInflate());
         element.addProperty("mirror", cube.isMirror());
-        final var map = cube.getUvMap();
+        final var layout = cube.getUvMap();
         // Preserve the box layout so a second export does not mirror expanded faces again.
-        final Position2V origin = map.boxOrigin();
+        final Position2V origin = layout.boxOrigin();
         if (origin != null) {
             element.add("uv", origin.toJson());
             return element;
         }
+        final var map = layout.authoredFaces();
         final JsonObject faces = new JsonObject();
         map.getUvMap().forEach((side, uv) -> {
             if (uv == null) return;
