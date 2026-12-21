@@ -25,6 +25,46 @@ class MultiItemTransformTest {
     }
 
     @Test
+    void keepsSeparateCubesInModelSpaceAfterInflation() {
+        final var geometry = BedrockGeometryParser.parse("""
+                {"minecraft:geometry":[{"bones":[{"name":"body","cubes":[
+                  {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]},
+                  {"origin":[9,5,3],"size":[2,2,2],"inflate":0.5,"uv":[0,0]}]}]}]}
+                """).get(0);
+        final var models = geometry.toJavaMultiItemModel("test");
+        assertTrue(models.size() == 2);
+        for (int i = 0; i < models.size(); i++) {
+            final var element = models.get(i).compile().getAsJsonArray("elements").get(0).getAsJsonObject();
+            final var from = element.getAsJsonArray("from");
+            final var to = element.getAsJsonArray("to");
+            final var center = new Vector3f();
+            for (int axis = 0; axis < 3; axis++) {
+                center.setComponent(axis, (from.get(axis).getAsFloat() + to.get(axis).getAsFloat()) / 2);
+            }
+            assertTrue(center.equals(i == 0 ? new Vector3f(7, 1, 9) : new Vector3f(-2, 6, 12)), center::toString);
+        }
+    }
+
+    @Test
+    void rotatesTheOffsetOfADistantCubeAndKeepsItsElementInBounds() {
+        final var geometry = BedrockGeometryParser.parse("""
+                {"minecraft:geometry":[{"bones":[{"name":"body","rotation":[0,0,90],"cubes":[
+                  {"origin":[40,4,0],"size":[80,2,2],"uv":[0,0]}]}]}]}
+                """).get(0);
+        final var model = geometry.toJavaMultiItemModel("test").get(0);
+        final var element = model.compile().getAsJsonArray("elements").get(0).getAsJsonObject();
+        for (String endpoint : new String[]{"from", "to"}) {
+            for (var value : element.getAsJsonArray(endpoint)) {
+                assertTrue(value.getAsFloat() >= -16 && value.getAsFloat() <= 32);
+            }
+        }
+        final float width = element.getAsJsonArray("to").get(0).getAsFloat() - element.getAsJsonArray("from").get(0).getAsFloat();
+        assertTrue(Math.abs(width * model.getDefaultTransformation().scale().x - 80) < 0.0001F);
+        final var center = model.getDefaultTransformation().translation();
+        assertTrue(center.equals(new Vector3f(-5, 80, 1), 0.0001F), center::toString);
+    }
+
+    @Test
     void rotatesChildBonesAroundTheAuthoredParentPivot() {
         final var point = transform("""
                 {"name":"root","pivot":[2,3,0],"rotation":[0,0,90]},
