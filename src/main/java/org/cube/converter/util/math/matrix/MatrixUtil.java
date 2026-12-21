@@ -24,6 +24,10 @@ public class MatrixUtil {
     }
 
     public static Transformation toTransform(final List<Pair<Position3V, Position3V>> rotations, final Cube cube) {
+        return toTransform(rotations, cube, Position3V.zero(), 1);
+    }
+
+    public static Transformation toTransform(final List<Pair<Position3V, Position3V>> rotations, final Cube cube, final Position3V offset, final float scale) {
         Matrix4f matrix4f = new Matrix4f();
 
         final List<Pair<Position3V, Position3V>> rots = new ArrayList<>(rotations);
@@ -37,7 +41,7 @@ public class MatrixUtil {
             matrix4f = matrix4f.translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
         }
 
-        return fromMatrix(matrix4f);
+        return fromMatrix(matrix4f.translate(offset.getX(), offset.getY(), offset.getZ()).scale(scale));
     }
 
     public static Transformation fromMatrix(final Matrix4f matrix) {

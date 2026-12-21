@@ -49,9 +49,29 @@ public class FormatConverter {
                 final Cube cube = entry.getValue();
 
                 cube.inflate();
-                final JavaItemModel model = new JavaItemModel(texture, geometry.getTextureSize(), MatrixUtil.toTransform(rotations, cube));
+                // Keep model-space positions when possible. For distant cubes,
+                // move the center into the transform before applying rotations.
+                final Position3V position = cube.getPosition();
+                final Position3V size = cube.getSize();
+                final Position3V from = position.asJavaPosition(size);
+                final Position3V offset;
+                float scale = 1;
+                if (from.getJavaOverlap().isZero() && from.add(size).getJavaOverlap().isZero()) {
+                    offset = Position3V.zero();
+                } else {
+                    final Position3V half = size.multiply(0.5F, 0.5F, 0.5F);
+                    offset = position.add(half);
+                    // Centered elements have 24 horizontal units and 16 below Y=0.
+                    scale = Math.max(1, Math.max(Math.abs(half.getY()) / 16,
+                            Math.max(Math.abs(half.getX()), Math.abs(half.getZ())) / 24));
+                    if (scale > 1) {
+                        scale = Math.nextUp(scale);
+                        size.scale(1 / scale);
+                    }
+                    position.set(-size.getX() / 2, -size.getY() / 2, -size.getZ() / 2);
+                }
+                final JavaItemModel model = new JavaItemModel(texture, geometry.getTextureSize(), MatrixUtil.toTransform(rotations, cube, offset, scale));
                 cube.getRotation().set(0, 0, 0);
-                cube.getPosition().set(8 - cube.getSize().getX() / 2, 0, 8 - cube.getSize().getZ() / 2);
                 cube.getPivot().setX(-cube.getPivot().getX());
 
                 final Parent newParent = new Parent("parent", Position3V.zero(), Position3V.zero());
