@@ -8,6 +8,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoneGeometryTest {
     @Test
+    void stringMeshUsesIdentityDefaultsAndKeepsItsPlaceAmongObjects() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"minecraft:geometry":[{"bones":[{"name":"arm","texture_meshes":[
+                  "texture.icon",{"texture":"layer","scale":2,"use_pixel_depth":true}]}]}]}
+                """).get(0);
+        var meshes = BedrockGeometryModel.fromJson(model.compile()).get(0).getParents().get(0).getGeometry().textureMeshes();
+        assertEquals("texture.icon", meshes.get(0).texture());
+        assertTrue(meshes.get(0).position().isZero());
+        assertTrue(meshes.get(0).rotation().isZero());
+        assertTrue(meshes.get(0).localPivot().isZero());
+        assertArrayEquals(new float[]{1, 1, 1}, meshes.get(0).scale().toArray());
+        assertFalse(meshes.get(0).usePixelDepth());
+        assertEquals("layer", meshes.get(1).texture());
+        assertTrue(meshes.get(1).usePixelDepth());
+    }
+
+    @Test
     void keepsLocatorFormsAndTextureMeshesOnBonesWithoutCubes() {
         var model = BedrockGeometryModel.fromJson("""
                 {"minecraft:geometry":[{"bones":[{"name":"arm","locators":{
