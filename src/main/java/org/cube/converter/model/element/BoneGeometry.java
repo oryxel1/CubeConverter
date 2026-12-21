@@ -25,6 +25,10 @@ public final class BoneGeometry {
         }
     }
 
+    public boolean neverRender() {
+        return fields.has("neverRender") && fields.get("neverRender").getAsBoolean();
+    }
+
     public JsonObject toJson() {
         return fields.deepCopy();
     }

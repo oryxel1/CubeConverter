@@ -23,7 +23,15 @@ public final class UVMap {
         this.uvType = uvType;
     }
 
-    /** Reflect a Java export copy across X. Box UVs were mirrored during expansion. */
+    public void mirrorForJava() {
+        if (uvType == UVType.BOX) {
+            // Box expansion already reversed U within each face. Exchange the side strips once.
+            swapSides(uvMap);
+        } else {
+            mirrorPerFace();
+        }
+    }
+
     public void mirrorPerFace() {
         if (uvType != UVType.PERFACE) return;
         swapSides(uvMap);
