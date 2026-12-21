@@ -9,6 +9,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GeometryInheritanceTest {
     @Test
+    void rootAndNestedCubesIdentifyTheirDirectOwners() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"body","cubes":[{"size":[1,1,1],"uv":[0,0]}]},
+                  {"name":"arm","parent":"body","cubes":[{"size":[2,1,1],"uv":[2,2]}]}]}}
+                """).get(0);
+        var bones = BedrockGeometryModel.fromJson(model.compile()).get(0).getParents();
+        assertEquals("body", bones.get(0).getCubes().get(0).getParent());
+        assertEquals("arm", bones.get(1).getCubes().get(0).getParent());
+        assertEquals("body", bones.get(1).getParent());
+    }
+
+    @Test
     void missingParentSkipsOnlyTheDependentChain() {
         var models = BedrockGeometryParser.parse("""
                 {"geometry.bad:geometry.missing":{},"geometry.leaf:geometry.bad":{},
