@@ -12,6 +12,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModelEditingTest {
     @Test
+    void materialBindingsCanBeEditedAndRemovedAfterReopening() {
+        var source = JsonParser.parseString("""
+                {"textures":{"NORTH":"stone","material_trim":"gold","material_unused":"other"},
+                 "elements":[{"from":[0,0,0],"to":[2,2,2],"faces":{
+                 "north":{"texture":"#material_trim","tintindex":1},"up":{"texture":"#material_trim"}}}]}
+                """).getAsJsonObject();
+        var item = JavaItemModel.fromJson(source);
+        var map = item.getParents().get(0).getCubes().get(0).getUvMap();
+        assertEquals("trim", map.getMaterialInstances().get(Direction.NORTH));
+        assertEquals("gold", item.getMaterialTextures().put("trim", "iron"));
+        var saved = item.compile();
+        assertEquals("iron", saved.getAsJsonObject("textures").get("material_trim").getAsString());
+        assertEquals("#material_trim", saved.getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("faces").getAsJsonObject("up").get("texture").getAsString());
+        item.getMaterialTextures().clear();
+        var cleared = item.compile();
+        assertFalse(cleared.getAsJsonObject("textures").has("material_trim"));
+        assertTrue(cleared.getAsJsonObject("textures").has("material_unused"));
+        var face = cleared.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces").getAsJsonObject("north");
+        assertEquals("#NORTH", face.get("texture").getAsString());
+        assertEquals(1, face.get("tintindex").getAsInt());
+        assertEquals("gold", source.getAsJsonObject("textures").get("material_trim").getAsString());
+    }
+
+    @Test
     void implicitFacesFollowResizedBoundsUnlessEdited() {
         var item = JavaItemModel.fromJson(JsonParser.parseString("""
                 {"texture_size":[64,32],"elements":[{"from":[2,1,1],"to":[8,5,4],
