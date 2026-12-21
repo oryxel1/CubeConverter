@@ -114,6 +114,8 @@ public class BedrockGeometryParser {
                 continue;
             }
 
+            final boolean boneMirror = boneObject.has("mirror") && boneObject.get("mirror").getAsBoolean();
+            final float boneInflate = boneObject.has("inflate") ? boneObject.get("inflate").getAsFloat() : 0F;
             int i = 0;
             final JsonArray cubeElements = boneObject.getAsJsonArray("cubes");
             for (JsonElement cubeElement : cubeElements) {
@@ -128,11 +130,7 @@ public class BedrockGeometryParser {
                 // rotation.setX(-rotation.getX());
                 // rotation.setY(-rotation.getY());
 
-                boolean mirror = false;
-                if (cubeObject.has("mirror")) {
-                    mirror = cubeObject.get("mirror").getAsBoolean();
-                }
-
+                final boolean mirror = cubeObject.has("mirror") ? cubeObject.get("mirror").getAsBoolean() : boneMirror;
                 Cube cube;
                 if (cubeObject.get("uv") instanceof JsonArray) {
                     JsonArray array = cubeObject.getAsJsonArray("uv");
@@ -143,9 +141,7 @@ public class BedrockGeometryParser {
                 }
 
                 cube.setParent(bone.getParent());
-                if (cubeObject.has("inflate")) {
-                    cube.setInflate(cubeObject.get("inflate").getAsFloat());
-                }
+                cube.setInflate(cubeObject.has("inflate") ? cubeObject.get("inflate").getAsFloat() : boneInflate);
 
                 bone.getCubes().put(i, cube);
                 i++;
