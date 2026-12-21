@@ -21,8 +21,12 @@ public class FormatConverter {
             final Parent parent = old.clone();
 
             final List<Pair<Position3V, Position3V>> rotations = new ArrayList<>();
-            Parent next = parent;
+            final Set<Parent> visited = new HashSet<>();
+            Parent next = old;
             while (next != null) {
+                if (!visited.add(next)) {
+                    throw new IllegalArgumentException("Cyclic bone hierarchy at " + next.getName());
+                }
                 rotations.add(new Pair<>(next.getPivot(), next.getRotation()));
 
                 final String name = next.getParent();
