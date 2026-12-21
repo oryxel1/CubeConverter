@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import org.cube.converter.model.element.BoneGeometry.TextureMesh;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
+import org.cube.converter.model.element.TextureMeshExtruder;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.util.element.Direction;
 import org.cube.converter.util.element.Position3V;
@@ -16,35 +17,31 @@ final class TextureMeshExporter {
         int index = parent.getCubes().size();
         for (TextureMesh mesh : parent.getGeometry().textureMeshes()) {
             var sprite = geometry.getTextureMeshSprites().get(mesh.texture());
-            float dx = sprite == null ? width : width / sprite.width();
-            float dz = sprite == null ? height : height / sprite.height();
-            float pixel = sprite == null ? 1 : Math.max(dx, dz);
-            float resolution = sprite == null ? Math.max(width, height) : Math.max(sprite.width(), sprite.height());
-            float depth = pixel * (mesh.usePixelDepth() ? resolution / 16 : 1);
-            Position3V size = mesh.scale().multiply(dx, depth, dz);
-            Position3V origin = mesh.position().subtract(mesh.localPivot());
-            int columns = sprite == null ? 1 : sprite.width();
-            int rows = sprite == null ? 1 : sprite.height();
-            for (int z = 0; z < rows; z++) {
-                for (int x = 0; x < columns; x++) {
-                    if (sprite != null && sprite.alpha().applyAsInt(x, z) < 2) continue;
-                    UVMap map = UVMap.fromPerfaceUV(new JsonObject());
-                    if (sprite == null) {
-                        map.getUvMap().put(Direction.UP, new Float[]{width, 0F, 0F, height});
-                        map.getUvMap().put(Direction.DOWN, new Float[]{width, height, 0F, 0F});
-                    } else {
-                        float u = (x + 0.5F) * dx;
-                        float v = (z + 0.5F) * dz;
-                        for (Direction side : Direction.values()) map.getUvMap().put(side, new Float[]{u, v, u, v});
-                    }
-                    map.getUvMap().keySet().forEach(side -> map.getMaterialInstances().put(side, mesh.texture()));
-                    Position3V position = origin.add(x * size.getX(), 0, z * size.getZ());
-                    Cube cube = new Cube(mesh.position().clone(), position, size.clone(), mesh.rotation().clone(), false, map);
-                    cube.setParent(parent.getName());
-                    while (parent.getCubes().containsKey(index)) index++;
-                    parent.getCubes().put(index++, cube);
-                }
+            if (sprite == null) {
+                UVMap map = UVMap.fromPerfaceUV(new JsonObject());
+                map.getUvMap().put(Direction.UP, new Float[]{width, 0F, 0F, height});
+                map.getUvMap().put(Direction.DOWN, new Float[]{width, height, 0F, 0F});
+                float depth = mesh.usePixelDepth() ? Math.max(width, height) / 16F : 1F;
+                index = append(parent, index, mesh, mesh.position().subtract(mesh.localPivot()),
+                        mesh.scale().multiply(width, depth, height), map);
+                continue;
+            }
+            for (var voxel : TextureMeshExtruder.extrude(mesh, width, height, sprite.width(), sprite.height(),
+                    sprite.alpha(), Integer.MAX_VALUE)) {
+                UVMap map = UVMap.fromPerfaceUV(new JsonObject());
+                for (Direction side : Direction.values())
+                    map.getUvMap().put(side, new Float[]{voxel.u(), voxel.v(), voxel.u(), voxel.v()});
+                index = append(parent, index, mesh, voxel.origin(), voxel.size(), map);
             }
         }
+    }
+
+    private static int append(Parent parent, int index, TextureMesh mesh, Position3V position, Position3V size, UVMap map) {
+        map.getUvMap().keySet().forEach(side -> map.getMaterialInstances().put(side, mesh.texture()));
+        Cube cube = new Cube(mesh.position().clone(), position, size, mesh.rotation().clone(), false, map);
+        cube.setParent(parent.getName());
+        while (parent.getCubes().containsKey(index)) index++;
+        parent.getCubes().put(index, cube);
+        return index + 1;
     }
 }
