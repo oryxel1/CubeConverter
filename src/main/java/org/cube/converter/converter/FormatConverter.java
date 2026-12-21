@@ -20,7 +20,7 @@ public class FormatConverter {
         final List<JavaItemModel> models = new ArrayList<>();
 
         for (final Parent old : geometry.getParents()) {
-            final Parent parent = old.clone();
+            final Parent parent = javaCopy(old);
 
             final List<Pair<Position3V, Position3V>> rotations = new ArrayList<>();
             final Set<Parent> visited = new HashSet<>();
@@ -80,6 +80,7 @@ public class FormatConverter {
                 newParent.getCubes().put(1, cube);
                 model.getParents().add(newParent);
 
+                copyDisplay(geometry, model);
                 models.add(model);
             }
         }
@@ -107,7 +108,7 @@ public class FormatConverter {
 
         final List<Parent> parents = new ArrayList<>();
         for (final Parent old : geometry.getParents()) {
-            final Parent parent = old.clone();
+            final Parent parent = javaCopy(old);
             final Matrix4d pose = bonePose(old, bones);
 
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
@@ -120,13 +121,7 @@ public class FormatConverter {
                 cube.getPivot().setX(-cube.getPivot().getX());
 
                 if (type != RotationType.POST_1_21_6 && type != RotationType.PRE_1_21_6 && type != RotationType.POST_1_21_11) {
-                    RotationUtil.rotateBy90r180DegreesIfPossible(cube);
-
-                    boolean pre12160 = type == RotationType.HACKY_PRE_1_21_6;
-                    if (!cube.isThereOneAngleOnly()) {
-                        RotationUtil.priorityBestAngle(cube, pre12160);
-                    }
-                    RotationUtil.doHackyRotationIfPossible(cube, pre12160);
+                    RotationUtil.doHackyRotationIfPossible(cube, type == RotationType.HACKY_PRE_1_21_6);
                 }
 
                 if (type != RotationType.POST_1_21_11) {
@@ -148,11 +143,29 @@ public class FormatConverter {
 
         final JavaItemModel model = new JavaItemModel(textureMap, geometry.getTextureSize());
         model.getParents().addAll(parents);
+        copyDisplay(geometry, model);
 
         // Position and size round independently before the client adds them.
         // Leave room for that last addition at the inclusive coordinate limit.
         scale(model, scale < 1 ? Math.nextDown(scale) : scale);
         return model;
+    }
+
+    private static void copyDisplay(final BedrockGeometryModel source, final JavaItemModel target) {
+        source.getItemDisplayTransforms().forEach((context, transform) -> {
+            switch (context) {
+                case "firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand",
+                     "head", "gui", "ground", "fixed" -> target.getDisplay().add(context, transform.toJava());
+            }
+        });
+    }
+
+    private static Parent javaCopy(final Parent source) {
+        final Parent copy = source.clone();
+        for (final Cube cube : copy.getCubes().values()) {
+            if (cube.isMirror()) cube.getUvMap().mirrorPerFace();
+        }
+        return copy;
     }
 
     private static Matrix4d bonePose(Parent bone, final Map<String, Parent> bones) {

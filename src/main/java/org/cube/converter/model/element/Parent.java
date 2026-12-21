@@ -18,6 +18,7 @@ public class Parent {
     private final Position3V pivot;
     private final Position3V rotation;
 
+    private final BoneGeometry geometry = new BoneGeometry();
     private final Map<Integer, Cube> cubes = new LinkedHashMap<>();
 
     @Override
@@ -26,6 +27,7 @@ public class Parent {
         for (final Map.Entry<Integer, Cube> entry : this.cubes.entrySet()) {
             parent.cubes.put(entry.getKey(), entry.getValue().clone());
         }
+        parent.geometry.read(geometry.toJson());
         parent.setParent(this.parent);
 
         return parent;

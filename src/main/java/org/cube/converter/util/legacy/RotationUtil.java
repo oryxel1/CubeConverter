@@ -1,95 +1,50 @@
 package org.cube.converter.util.legacy;
 
-import org.cube.converter.converter.FormatConverter;
+import org.cube.converter.util.element.UVMap;
 import org.cube.converter.model.element.Cube;
-import org.cube.converter.util.math.MathUtil;
 import org.cube.converter.util.element.Direction;
 import org.cube.converter.util.element.Position3V;
 
-import java.util.List;
+import java.util.Map;
 
 // Credit goes to BlockBench. https://github.com/JannisX11/blockbench
 public class RotationUtil {
     public static void rotateBy90r180DegreesIfPossible(final Cube cube) {
-        if (cube.isThereOneAngleOnly()) {
-            return;
-        }
-
+        // Bake quarter turns in Java X/Y/Z order. A later turn also moves
+        // the axis of any earlier residual rotation (R A = (R A R^-1) R).
         final Position3V rotation = cube.getRotation();
-
-        if (MathUtil.closeEnoughAbs(rotation.getX(), 90)) {
-            rotation.setX(0);
-            roll(cube, rotation.getX(), 0);
-        } else if (MathUtil.closeEnoughAbs(rotation.getX(), 180)) {
-            rotation.setX(0);
-            roll(cube, Math.signum(rotation.getX()) * 90, 0);
-            roll(cube, Math.signum(rotation.getX()) * 90, 0);
+        final float[] angles = {-rotation.getX(), -rotation.getY(), rotation.getZ()};
+        final float[] residual = new float[3];
+        for (int axis = 0; axis < 3; axis++) {
+            final float angle = angles[axis] % 360;
+            final int turns = (int) Math.rint(angle / 90);
+            for (int step = 0; step < Math.abs(turns); step++) {
+                roll(cube, turns > 0 ? 90 : -90, axis);
+                final int a = (axis + 1) % 3;
+                final int b = (axis + 2) % 3;
+                final float previous = residual[a];
+                residual[a] = turns > 0 ? -residual[b] : residual[b];
+                residual[b] = turns > 0 ? previous : -previous;
+            }
+            residual[axis] = angle - turns * 90;
         }
-
-        if (MathUtil.closeEnoughAbs(rotation.getY(), 90)) {
-            rotation.setY(0);
-            roll(cube, rotation.getY(), 1);
-        } else if (MathUtil.closeEnoughAbs(rotation.getY(), 180)) {
-            rotation.setY(0);
-            roll(cube, Math.signum(rotation.getY()) * 90, 1);
-            roll(cube, Math.signum(rotation.getY()) * 90, 1);
-        }
-
-        if (MathUtil.closeEnoughAbs(rotation.getZ(), 90)) {
-            rotation.setZ(0);
-            roll(cube, rotation.getZ(), 1);
-        } else if (MathUtil.closeEnoughAbs(rotation.getZ(), 180)) {
-            rotation.setZ(0);
-            roll(cube, Math.signum(rotation.getZ()) * 90, 2);
-            roll(cube, Math.signum(rotation.getZ()) * 90, 2);
-        }
+        // FormatConverter applies the Java signs once after axis selection.
+        rotation.set(-residual[0], -residual[1], residual[2]);
     }
 
     public static void priorityBestAngle(final Cube cube, boolean pre1_21_60) {
-        float largestAxis = 0, axis = -1;
-        final List<Float> axes = List.of(cube.getRotation().getX(), cube.getRotation().getY(), cube.getRotation().getZ());
-        int index = 0;
-        for (float angle : axes) {
-            if (Math.abs(angle) > largestAxis && !(!MathUtil.canDoHacky(angle, pre1_21_60) || angle == 0)) {
-                largestAxis = Math.abs(angle);
-                axis = index;
-            }
-
-            index++;
+        final Position3V rotation = cube.getRotation();
+        final float[] angles = rotation.toArray();
+        int best = 0;
+        for (int axis = 1; axis < 3; axis++) {
+            if (Math.abs(angles[axis]) > Math.abs(angles[best])) best = axis;
         }
-
-        if (axis != -1) {
-            final Position3V rotation = cube.getRotation();
-            rotation.setX(axis != 0 ? 0 : -rotation.getX());
-            rotation.setY(axis != 1 ? 0 : -rotation.getY());
-            rotation.setZ(axis != 2 ? 0 : rotation.getZ());
-        } else {
-            FormatConverter.convertTo1Axis(cube);
-        }
+        rotation.set(best == 0 ? angles[0] : 0, best == 1 ? angles[1] : 0, best == 2 ? angles[2] : 0);
     }
 
     public static void doHackyRotationIfPossible(final Cube cube, boolean pre1_21_60) {
-        final Position3V rotation = cube.getRotation();
-        // Since there only 1 angle now, this should be correct.
-        float angle = rotation.getX() + rotation.getY() + rotation.getZ();
-        if (!MathUtil.canDoHacky(angle, pre1_21_60) || angle == 0) {
-            return;
-        }
-        if (pre1_21_60) {
-            angle = MathUtil.toHackyAngle(angle);
-        }
-
-        final int axis = cube.getAxisIndex();
-
-        if (angle < 0) {
-            angle = 90 + angle;
-            roll(cube, -90, axis);
-        } else {
-            angle = angle - 90;
-            roll(cube, 90, axis);
-        }
-
-        cube.getRotation().set(axis == 0 ? angle : 0, axis == 1 ? angle : 0, axis == 2 ? angle : 0);
+        rotateBy90r180DegreesIfPossible(cube);
+        priorityBestAngle(cube, pre1_21_60);
     }
 
     public static void roll(final Cube element, float angle, int axis) {
@@ -129,29 +84,48 @@ public class RotationUtil {
             element.getSize().set(new Position3V(size));
             element.getPosition().set(new Position3V(from).asBedrockPosition(element.getSize()));
 
+            final UVMap uv = element.getUvMap();
             switch (axis) {
                 case 0 -> {
-                    element.getUvMap().rotate(Direction.WEST, 1);
-                    element.getUvMap().rotate(Direction.EAST, 3);
-                    element.getUvMap().rotate(Direction.NORTH, 2);
-                    element.getUvMap().rotate(Direction.DOWN, 2);
+                    uv.rotate(Direction.WEST, 1);
+                    uv.rotate(Direction.EAST, 3);
+                    uv.rotate(Direction.NORTH, 2);
+                    uv.rotate(Direction.DOWN, 2);
+                    cycle(uv, Direction.NORTH, Direction.UP, Direction.SOUTH, Direction.DOWN);
                 }
 
                 case 1 -> {
-                    element.getUvMap().rotate(Direction.UP, 1);
-                    element.getUvMap().rotate(Direction.DOWN, 3);
+                    uv.rotate(Direction.UP, 1);
+                    uv.rotate(Direction.DOWN, 3);
+                    cycle(uv, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST);
                 }
 
                 case 2 -> {
-                    element.getUvMap().rotate(Direction.NORTH, 1);
-                    element.getUvMap().rotate(Direction.SOUTH, 3);
-                    element.getUvMap().rotate(Direction.UP, 3);
-                    element.getUvMap().rotate(Direction.EAST, 3);
-                    element.getUvMap().rotate(Direction.WEST, 3);
-                    element.getUvMap().rotate(Direction.DOWN, 3);
+                    uv.rotate(Direction.NORTH, 1);
+                    uv.rotate(Direction.SOUTH, 3);
+                    uv.rotate(Direction.UP, 3);
+                    uv.rotate(Direction.EAST, 3);
+                    uv.rotate(Direction.WEST, 3);
+                    uv.rotate(Direction.DOWN, 3);
+                    cycle(uv, Direction.DOWN, Direction.EAST, Direction.UP, Direction.WEST);
                 }
             }
         }
+    }
+
+    private static void cycle(final UVMap uv, final Direction a, final Direction b, final Direction c, final Direction d) {
+        cycle(uv.getMaterialInstances(), a, b, c, d);
+        cycle(uv.getUvMap(), a, b, c, d);
+        cycle(uv.getUvRotation(), a, b, c, d);
+    }
+
+    private static <T> void cycle(final Map<Direction, T> faces, final Direction a, final Direction b,
+                                  final Direction c, final Direction d) {
+        final T last = faces.remove(d);
+        if (faces.containsKey(c)) faces.put(d, faces.remove(c));
+        if (faces.containsKey(b)) faces.put(c, faces.remove(b));
+        if (faces.containsKey(a)) faces.put(b, faces.remove(a));
+        if (last != null) faces.put(a, last);
     }
 
     private static void rotateCoord(float[] array, int axis, float[] origin) {

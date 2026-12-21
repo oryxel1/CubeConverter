@@ -16,12 +16,16 @@ import org.cube.converter.util.minecraft.Transformation;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 @Getter
 @Setter
 public final class JavaItemModel extends GeneralModel {
     private Transformation defaultTransformation;
+    private final JsonObject display = new JsonObject();
     private final Map<Direction, String> textures = new EnumMap<>(Direction.class);
+    /** Optional texture bindings keyed by Bedrock material_instance. */
+    private final Map<String, String> materialTextures = new LinkedHashMap<>();
     private float scale = 1;
 
     public JavaItemModel(final Map<Direction, String> textures, final Position2V textureSize) {
@@ -56,6 +60,7 @@ public final class JavaItemModel extends GeneralModel {
         for (Map.Entry<Direction, String> direction : this.textures.entrySet()) {
             textures.addProperty(direction.getKey().name(), direction.getValue());
         }
+        materialTextures.forEach((material, texture) -> textures.addProperty("material_" + material, texture));
         json.add("textures", textures);
 
         final JsonArray elements = new JsonArray();
@@ -97,6 +102,7 @@ public final class JavaItemModel extends GeneralModel {
             groups.add(parent);
         }
 
+        if (!display.isEmpty()) json.add("display", display.deepCopy());
         json.add("elements", elements);
         json.add("groups", groups);
 
@@ -144,7 +150,9 @@ public final class JavaItemModel extends GeneralModel {
             }
 
             faceDirection.add("uv", array);
-            faceDirection.addProperty("texture", "#" + entry.getKey().name());
+            final String material = element.getUvMap().getMaterialInstances().get(entry.getKey());
+            faceDirection.addProperty("texture", material != null && materialTextures.containsKey(material)
+                    ? "#material_" + material : "#" + entry.getKey().name());
             Float uvRotation = element.getUvMap().getUvRotation().get(entry.getKey());
             if (uvRotation != null) {
                 faceDirection.addProperty("rotation", uvRotation);

@@ -17,8 +17,32 @@ public final class UVMap {
     private final Map<Direction, Float[]> uvMap = new EnumMap<>(Direction.class);
     private final Map<Direction, Float> uvRotation = new EnumMap<>(Direction.class);
 
+    private final Map<Direction, String> materialInstances = new EnumMap<>(Direction.class);
+
     private UVMap(UVType uvType) {
         this.uvType = uvType;
+    }
+
+    /** Reflect a Java export copy across X. Box UVs were mirrored during expansion. */
+    public void mirrorPerFace() {
+        if (uvType != UVType.PERFACE) return;
+        swapSides(uvMap);
+        swapSides(uvRotation);
+        swapSides(materialInstances);
+        uvMap.forEach((face, uv) -> {
+            if (uv == null) return;
+            final Float u = uv[0];
+            uv[0] = uv[2];
+            uv[2] = u;
+        });
+        uvRotation.replaceAll((face, rotation) -> (360 - rotation) % 360);
+    }
+
+    private static <T> void swapSides(final Map<Direction, T> faces) {
+        final T east = faces.remove(Direction.EAST);
+        final T west = faces.remove(Direction.WEST);
+        if (east != null) faces.put(Direction.WEST, east);
+        if (west != null) faces.put(Direction.EAST, west);
     }
 
     public void rotate(final Direction direction, final int roll) {
@@ -49,6 +73,7 @@ public final class UVMap {
             map.getUvMap().put(entry.getKey(), uv);
         }
 
+        map.materialInstances.putAll(materialInstances);
         map.getUvRotation().putAll(this.uvRotation);
         return map;
     }
@@ -76,6 +101,9 @@ public final class UVMap {
             if (!uv.has(name)) continue;
             final JsonObject face = uv.getAsJsonObject(name);
             map.uvMap.put(direction, getUVDirection(face, direction, size));
+            if (face.has("material_instance") && face.get("material_instance").isJsonPrimitive()) {
+                map.materialInstances.put(direction, face.get("material_instance").getAsString());
+            }
             if (face.has("uv_rotation")) {
                 map.uvRotation.put(direction, face.get("uv_rotation").getAsFloat());
             }
@@ -111,6 +139,7 @@ public final class UVMap {
             map.getUvMap().put(entry.getKey(), new Float[] {entry.getValue()[0], entry.getValue()[1], entry.getValue()[2], entry.getValue()[3]});
         }
 
+        map.materialInstances.putAll(materialInstances);
         map.getUvRotation().putAll(this.uvRotation);
 
         return map;
