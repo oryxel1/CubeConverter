@@ -96,8 +96,7 @@ public class FormatConverter {
     }
 
     public static JavaItemModel geometryToItemModel(final Map<Direction, String> textureMap, final BedrockGeometryModel geometry, final RotationType type) {
-        final Position3V min = new Position3V(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE), max = new Position3V(0, 0, 0);
-        boolean hasBounds = false;
+        float scale = 1;
 
         final List<Parent> parents = new ArrayList<>();
         for (final Parent old : geometry.getParents()) {
@@ -127,18 +126,21 @@ public class FormatConverter {
                     cube.getRotation().setY(-cube.getRotation().getY());
                 }
 
-                calculateMinMax(cube, min, max);
-                hasBounds = true;
+                if (cube.getUvMap().getUvMap().values().stream().anyMatch(Objects::nonNull)) {
+                    final Position3V from = cube.getPosition();
+                    scale = Math.min(scale, Math.min(fit(from), fit(from.add(cube.getSize()))));
+                }
             }
 
             parents.add(parent);
         }
 
-        final float scale = hasBounds ? calculateMinSize(min, max) : 1;
         final JavaItemModel model = new JavaItemModel(textureMap, geometry.getTextureSize());
         model.getParents().addAll(parents);
 
-        scale(model, scale);
+        // Position and size round independently before the client adds them.
+        // Leave room for that last addition at the inclusive coordinate limit.
+        scale(model, scale < 1 ? Math.nextDown(scale) : scale);
         return model;
     }
 
@@ -158,29 +160,12 @@ public class FormatConverter {
         cube.getPivot().scale(scale);
     }
 
-    private static void calculateMinMax(final Cube cube, final Position3V min, final Position3V max) {
-        final Position3V from = cube.getPosition().asJavaPosition(cube.getSize());
-        final Position3V to = from.add(cube.getSize());
-        // A negative size, often paired with a negative inflate for an inside-out layer, puts "from" above "to".
-        min.setX(Math.min(min.getX(), Math.min(from.getX(), to.getX())));
-        min.setY(Math.min(min.getY(), Math.min(from.getY(), to.getY())));
-        min.setZ(Math.min(min.getZ(), Math.min(from.getZ(), to.getZ())));
-        max.setX(Math.max(max.getX(), Math.max(from.getX(), to.getX())));
-        max.setY(Math.max(max.getY(), Math.max(from.getY(), to.getY())));
-        max.setZ(Math.max(max.getZ(), Math.max(from.getZ(), to.getZ())));
-    }
-
-    // I can't remember how the fuck this size calculation even works, but it works.
-    private static float calculateMinSize(final Position3V min, final Position3V max) {
-        final Position3V overlapMin = min.getJavaOverlap(), overlapMax = max.getJavaOverlap();
-        final Position3V totalOverlap = overlapMin.add(overlapMax);
-        final float maxSize = Math.max(totalOverlap.getY(), totalOverlap.getX() + totalOverlap.getZ());
-        float division = 32;
-        if ((totalOverlap.getY() == maxSize && min.getY() < 0 || totalOverlap.getY() != maxSize && (min.getX() < 0 || min.getZ() < 0))) {
-            division = 16;
-        }
-
-        return maxSize == 0 ? 1 : Math.min(1, division / (maxSize + 48));
+    private static float fit(final Position3V point) {
+        // Java adds (8, 0, 8) after scaling. Both horizontal axes have 24 units
+        // in either direction, while Y has 16 below the origin and 32 above it.
+        final float horizontal = Math.max(Math.abs(point.getX()), Math.abs(point.getZ()));
+        final float vertical = point.getY() < 0 ? -point.getY() * 2 : point.getY();
+        return Math.min(24 / Math.max(24, horizontal), 32 / Math.max(32, vertical));
     }
 
     // Find the largest angle and use that one.

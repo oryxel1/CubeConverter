@@ -14,6 +14,47 @@ import static org.junit.jupiter.api.Assertions.*;
 class FormatConverterTest {
 
     @Test
+    void fitsBothEndpointsAroundTheJavaOffsetOnEveryAxis() {
+        for (String cube : new String[]{
+                """
+                {"origin":[25,0,0],"size":[2,2,2],"uv":[0,0]}
+                """,
+                """
+                {"origin":[-80,0,-80],"size":[160,2,160],"uv":[0,0]}
+                """,
+                """
+                {"origin":[-122,-100,0],"size":[122,100,2],"uv":[0,0]}
+                """,
+                """
+                {"origin":[-80,0,0],"size":[80,2,2],"uv":[0,0]}
+                """}) {
+            final var geometry = BedrockGeometryParser.parse(geometryJson(
+                    "[{\"name\":\"body\",\"cubes\":[" + cube + "]}]")).get(0);
+            final var model = geometry.toJavaItemModel("test", RotationType.POST_1_21_11);
+            final var element = model.compile().getAsJsonArray("elements").get(0).getAsJsonObject();
+            for (String endpoint : new String[]{"from", "to"}) {
+                for (var coordinate : element.getAsJsonArray(endpoint)) {
+                    assertTrue(coordinate.getAsFloat() >= -16 && coordinate.getAsFloat() <= 32, element::toString);
+                }
+            }
+        }
+    }
+
+    @Test
+    void ignoresFacelessCubesWhenFittingVisibleGeometry() {
+        final var geometry = BedrockGeometryParser.parse(geometryJson("""
+                [{"name":"body","cubes":[
+                  {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]},
+                  {"origin":[0,200,0],"size":[2,2,2]}]}]
+                """)).get(0);
+        final var model = geometry.toJavaItemModel("test", RotationType.POST_1_21_11);
+        assertEquals(1, model.getScale());
+        final var elements = model.compile().getAsJsonArray("elements");
+        assertEquals(1, elements.size());
+        assertEquals(2, elements.get(0).getAsJsonObject().getAsJsonArray("to").get(1).getAsFloat());
+    }
+
+    @Test
     void preservesOptionalGeometryFieldsAndNativeTextureDefaults() {
         for (final boolean modern : new boolean[]{false, true}) {
             for (final boolean bones : new boolean[]{false, true}) {
@@ -108,12 +149,12 @@ class FormatConverterTest {
         final var source = geometry.getParents().get(0).getCubes().get(0);
         final var model = geometry.toJavaItemModel("example:item/actor", RotationType.POST_1_21_11);
         final JsonObject json = finiteExport(model);
-        assertEquals(4, model.getScale());
+        assertEquals(64F / 24, model.getScale(), 1E-5F);
         assertEquals(1, json.getAsJsonArray("elements").size());
         final var converted = model.getParents().get(0).getCubes().get(0);
         assertNotSame(source, converted);
-        assertArrayEquals(new float[]{16, 16, 16}, converted.getSize().toArray());
-        assertArrayEquals(new float[]{-16, 0, 0}, converted.getPosition().toArray());
+        assertArrayEquals(new float[]{24, 24, 24}, converted.getSize().toArray(), 1E-5F);
+        assertArrayEquals(new float[]{-24, 0, 0}, converted.getPosition().toArray(), 1E-5F);
         assertArrayEquals(new float[]{64, 64, 64}, source.getSize().toArray());
         assertArrayEquals(new float[]{-64, 0, 0}, source.getPosition().toArray());
         assertEquals(6, json.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces").size());
@@ -127,7 +168,7 @@ class FormatConverterTest {
         export.add("model", model.compile());
         final var gson = GsonUtil.getGson();
         final JsonObject decoded = gson.fromJson(gson.toJson(export), JsonObject.class);
-        assertEquals(export, decoded);
+        assertEquals(gson.toJson(export), gson.toJson(decoded));
         assertEquals(model.getScale(), decoded.get("scale").getAsFloat());
         return decoded.getAsJsonObject("model");
     }
