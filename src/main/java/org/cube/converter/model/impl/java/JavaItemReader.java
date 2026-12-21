@@ -10,16 +10,22 @@ import org.cube.converter.util.element.Position2V;
 import org.cube.converter.util.element.Position3V;
 import org.cube.converter.util.element.UVMap;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 final class JavaItemReader {
     final JsonObject properties = new JsonObject();
     final Map<Cube, JsonObject> elements = new IdentityHashMap<>();
+
+    private record Child(Parent group, int position) {}
+    private final Map<Parent, List<Child>> nested = new IdentityHashMap<>();
+    private final Map<Parent, JsonObject> metadata = new IdentityHashMap<>();
 
     static JavaItemModel read(final JsonObject source) {
         final JsonArray dimensions = source.getAsJsonArray("texture_size");
@@ -33,25 +39,17 @@ final class JavaItemReader {
         }
         final JavaItemModel item = new JavaItemModel(textures, size);
         source.entrySet().forEach(entry -> {
-            if (!entry.getKey().equals("elements") && !entry.getKey().equals("groups")) {
+            if (entry.getKey().equals("display") && entry.getValue() instanceof JsonObject display) {
+                display.entrySet().forEach(field -> item.getDisplay().add(field.getKey(), field.getValue().deepCopy()));
+            } else if (!entry.getKey().equals("elements") && !entry.getKey().equals("groups")) {
                 item.imported.properties.add(entry.getKey(), entry.getValue().deepCopy());
             }
         });
-        if (!(source.get("elements") instanceof JsonArray elements)) return item;
+        final JsonArray elements = source.has("elements") ? source.getAsJsonArray("elements") : new JsonArray();
         final Set<Integer> grouped = new HashSet<>();
         if (source.get("groups") instanceof JsonArray groups) {
             for (JsonElement value : groups) {
-                if (!(value instanceof JsonObject group) || !(group.get("children") instanceof JsonArray children)) continue;
-                final Parent parent = new Parent(group.has("name") ? group.get("name").getAsString() : "group",
-                        pivot(group), Position3V.zero());
-                for (JsonElement child : children) {
-                    if (!child.isJsonPrimitive() || !child.getAsJsonPrimitive().isNumber()) continue;
-                    final int index = child.getAsInt();
-                    if (index >= 0 && index < elements.size() && grouped.add(index)) {
-                        add(item, parent, index, elements.get(index).getAsJsonObject());
-                    }
-                }
-                item.getParents().add(parent);
+                if (value instanceof JsonObject group) item.imported.readGroup(item, group, elements, grouped, null, 0);
             }
         }
         final Parent root = new Parent("root", Position3V.zero(), Position3V.zero());
@@ -60,6 +58,58 @@ final class JavaItemReader {
         }
         if (!root.getCubes().isEmpty()) item.getParents().add(root);
         return item;
+    }
+
+    private Parent readGroup(JavaItemModel item, JsonObject group, JsonArray elements, Set<Integer> grouped,
+                             Parent owner, int depth) {
+        if (depth >= 128) throw new IllegalArgumentException("Java model groups nested too deeply");
+        Parent parent = new Parent(group.has("name") ? group.get("name").getAsString() : "group",
+                pivot(group), Position3V.zero());
+        if (owner != null) parent.setParent(owner.getName());
+        item.getParents().add(parent);
+        JsonObject fields = new JsonObject();
+        group.entrySet().forEach(entry -> {
+            if (!entry.getKey().equals("children")) fields.add(entry.getKey(), entry.getValue().deepCopy());
+        });
+        metadata.put(parent, fields);
+        if (group.get("children") instanceof JsonArray children) {
+            for (int i = 0; i < children.size(); i++) {
+                JsonElement child = children.get(i);
+                if (child instanceof JsonObject subgroup) {
+                    Parent nestedGroup = readGroup(item, subgroup, elements, grouped, parent, depth + 1);
+                    nested.computeIfAbsent(parent, key -> new ArrayList<>()).add(new Child(nestedGroup, i));
+                } else if (child.isJsonPrimitive() && child.getAsJsonPrimitive().isNumber()) {
+                    int index = child.getAsInt();
+                    if (index >= 0 && index < elements.size() && grouped.add(index))
+                        add(item, parent, index, elements.get(index).getAsJsonObject());
+                }
+            }
+        }
+        return parent;
+    }
+
+    JsonObject groupFields(Parent parent) {
+        JsonObject fields = metadata.get(parent);
+        return fields == null ? new JsonObject() : fields.deepCopy();
+    }
+
+    // Use object identity so siblings with the same display name cannot steal each other's cubes.
+    JsonArray groups(List<Parent> parents, Map<Parent, JsonObject> compiled) {
+        Set<Parent> embedded = new HashSet<>();
+        nested.forEach((owner, children) -> {
+            if (!compiled.containsKey(owner)) return;
+            var target = compiled.get(owner).getAsJsonArray("children").asList();
+            for (Child child : children) {
+                if (!compiled.containsKey(child.group())) continue;
+                target.add(Math.min(target.size(), child.position()), compiled.get(child.group()));
+                embedded.add(child.group());
+            }
+        });
+        JsonArray groups = new JsonArray();
+        for (Parent parent : parents) {
+            if (!embedded.contains(parent)) groups.add(compiled.get(parent));
+        }
+        return groups;
     }
 
     private static Position3V pivot(final JsonObject data) {

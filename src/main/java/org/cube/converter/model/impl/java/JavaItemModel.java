@@ -16,6 +16,7 @@ import org.cube.converter.util.math.MathUtil;
 import org.cube.converter.util.minecraft.Transformation;
 
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
@@ -30,7 +31,7 @@ public final class JavaItemModel extends GeneralModel {
     private float scale = 1;
 
     public JavaItemModel(final Map<Direction, String> textures, final Position2V textureSize) {
-        super(textureSize);
+        super(textureSize.clone());
         this.textures.putAll(textures);
         this.defaultTransformation = null;
     }
@@ -39,7 +40,7 @@ public final class JavaItemModel extends GeneralModel {
     final JavaItemReader imported = new JavaItemReader();
 
     public JavaItemModel(final String texture, final Position2V textureSize) {
-        super(textureSize);
+        super(textureSize.clone());
         for (Direction direction : Direction.values()) {
             this.textures.put(direction, texture);
         }
@@ -47,7 +48,7 @@ public final class JavaItemModel extends GeneralModel {
     }
 
     public JavaItemModel(final String texture, final Position2V textureSize, final Transformation transformation) {
-        super(textureSize);
+        super(textureSize.clone());
         for (Direction direction : Direction.values()) {
             this.textures.put(direction, texture);
         }
@@ -74,13 +75,13 @@ public final class JavaItemModel extends GeneralModel {
         json.add("textures", textures);
 
         final JsonArray elements = new JsonArray();
-        final JsonArray groups = new JsonArray();
+        final Map<Parent, JsonObject> groups = new IdentityHashMap<>();
 
         for (Parent group : this.getParents()) {
-            final JsonObject parent = new JsonObject();
+            final JsonObject parent = imported.groupFields(group);
             parent.addProperty("name", group.getName());
             parent.add("origin", group.getPivot().withJavaOffset().toJson());
-            parent.addProperty("color", 0);
+            if (!parent.has("color")) parent.addProperty("color", 0);
 
             // Children.
             final JsonArray children = new JsonArray();
@@ -126,12 +127,12 @@ public final class JavaItemModel extends GeneralModel {
                 elements.add(element);
             }
 
-            groups.add(parent);
+            groups.put(group, parent);
         }
 
         if (!display.isEmpty()) json.add("display", display.deepCopy());
         json.add("elements", elements);
-        json.add("groups", groups);
+        json.add("groups", imported.groups(getParents(), groups));
 
         return json;
     }
