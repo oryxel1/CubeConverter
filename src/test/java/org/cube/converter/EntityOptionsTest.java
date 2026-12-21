@@ -9,6 +9,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class EntityOptionsTest {
     @Test
+    void scalarInitializationIsOneStatementForActorsAndAttachables() {
+        var entity = BedrockDataParser.parseEntity("""
+                {"minecraft:client_entity":{"description":{"identifier":"test:actor",
+                  "scripts":{"initialize":"v.x=1;v.y=2;"}}}}
+                """);
+        var attachable = BedrockDataParser.parseAttachable("""
+                {"minecraft:attachable":{"description":{"identifier":"test:hat",
+                  "scripts":{"initialize":"v.x=1;v.y=2;"}}}}
+                """);
+        assertEquals(List.of("v.x=1;v.y=2;"), entity.getScripts().initialize());
+        assertEquals(entity.getScripts().initialize(), attachable.getScripts().initialize());
+        var array = BedrockDataParser.parseEntity("""
+                {"minecraft:client_entity":{"description":{"identifier":"test:actor",
+                  "scripts":{"initialize":["v.x=1;","v.y=2;"]}}}}
+                """);
+        assertEquals(List.of("v.x=1;", "v.y=2;"), array.getScripts().initialize());
+    }
+
+    @Test
     void keepsConditionalEquipmentInPackOrderAndAcceptsScalarSetup() {
         var armor = BedrockDataParser.parseAttachable("""
                 {"minecraft:attachable":{"description":{"identifier":"test:armor.stand",

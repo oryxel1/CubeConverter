@@ -134,7 +134,8 @@ public class BedrockEntityData {
         }
 
         public static Scripts parse(final JsonObject object) {
-            final List<String> initialize = arrayToList(object.getAsJsonArray("initialize"));
+            final JsonElement setup = object.get("initialize");
+            final List<String> initialize = setup instanceof JsonArray lines ? arrayToList(lines) : expressions(setup);
             final List<String> preAnimation = expressions(object.get("pre_animation"));
             final Scale scale = new Scale(getOrDefault(object.get("scale"), "1"), axis(object, "X"),
                     axis(object, "Y"), axis(object, "Z"));
