@@ -61,19 +61,21 @@ public class BedrockControllerParser {
             final BedrockRenderController.UvAnimation uvAnimation = uvAnimation(object.get("uv_anim"));
             final List<BedrockRenderController.BoneVisibility> partVisibility = partVisibility(object.get("part_visibility"));
             final JsonObject arrays = object.getAsJsonObject("arrays");
-            if (arrays == null) {
-                list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, List.of(), List.of(), List.of(), ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility, colors(object)));
-                continue;
-            }
-
-            final List<BedrockRenderController.Array> textures = BedrockRenderController.Array.parse(arrays.getAsJsonObject("textures"));
-            final List<BedrockRenderController.Array> geometries = BedrockRenderController.Array.parse(arrays.getAsJsonObject("geometries"));
-            final List<BedrockRenderController.Array> materials = BedrockRenderController.Array.parse(arrays.getAsJsonObject("materials"));
-
-            list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries, ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility, colors(object)));
+            list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions,
+                    arrayBindings(arrays, "materials"), arrayBindings(arrays, "textures"), arrayBindings(arrays, "geometries"),
+                    ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility, colors(object),
+                    flag(object, "filter_lighting"), flag(object, "rebuild_animation_matrices")));
         }
 
         return list;
+    }
+
+    private static List<BedrockRenderController.Array> arrayBindings(JsonObject arrays, String key) {
+        return arrays == null ? List.of() : BedrockRenderController.Array.parse(arrays.getAsJsonObject(key));
+    }
+
+    private static Boolean flag(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsBoolean() : null;
     }
 
     private static Map<String, BedrockRenderController.Color> colors(final JsonObject controller) {
