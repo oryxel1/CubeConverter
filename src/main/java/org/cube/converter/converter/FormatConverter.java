@@ -1,6 +1,7 @@
 package org.cube.converter.converter;
 
 import org.cube.converter.converter.enums.RotationType;
+import org.cube.converter.model.element.BoneTransforms;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
@@ -16,6 +17,7 @@ import org.joml.Vector3d;
 import java.util.*;
 
 public class FormatConverter {
+    private static final Matrix4d IDENTITY = new Matrix4d();
     public static List<JavaItemModel> geometryToMultiItemModel(final String texture, final BedrockGeometryModel geometry) {
         final List<JavaItemModel> models = new ArrayList<>();
 
@@ -114,14 +116,15 @@ public class FormatConverter {
         final List<Parent> parents = new ArrayList<>();
         for (final Parent old : geometry.getParents()) {
             final Parent parent = javaCopy(old, geometry);
-            final Matrix4d pose = bonePose(old, bones);
+            final Matrix4d pose = BoneTransforms.javaPose(old, bones);
+            final boolean transformed = !pose.equals(IDENTITY);
 
             PolygonExporter.append(parent, geometry.getTextureSize(), false);
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
                 final Cube cube = entry.getValue();
 
                 cube.inflate();
-                if (pose != null) {
+                if (transformed) {
                     applyBonePose(cube, pose);
                 }
                 cube.getPivot().setX(-cube.getPivot().getX());
@@ -177,30 +180,6 @@ public class FormatConverter {
         return copy;
     }
 
-    private static Matrix4d bonePose(Parent bone, final Map<String, Parent> bones) {
-        final Set<Parent> visited = new HashSet<>();
-        Matrix4d pose = null;
-        while (bone != null) {
-            if (!visited.add(bone)) {
-                throw new IllegalArgumentException("Cyclic bone hierarchy at " + bone.getName());
-            }
-            if (!bone.getRotation().isZero()) {
-                final Position3V pivot = bone.getPivot();
-                final Matrix4d local = rotate(new Matrix4d().translate(-pivot.getX(), pivot.getY(), pivot.getZ()), bone.getRotation())
-                        .translate(pivot.getX(), -pivot.getY(), -pivot.getZ());
-                pose = pose == null ? local : local.mul(pose);
-            }
-            final String name = bone.getParent();
-            bone = name == null || name.isEmpty() ? null : bones.get(name);
-        }
-        return pose;
-    }
-
-    private static Matrix4d rotate(final Matrix4d matrix, final Position3V angles) {
-        // Java applies X, then Y, then Z. Use Java axis signs before composing.
-        return matrix.rotateZYX(Math.toRadians(angles.getZ()), Math.toRadians(-angles.getY()), Math.toRadians(-angles.getX()));
-    }
-
     private static void applyBonePose(final Cube cube, final Matrix4d pose) {
         // Move the pivot and unrotated box together. The element rotation then
         // applies the local cube rotation followed by all ancestor rotations.
@@ -210,7 +189,7 @@ public class FormatConverter {
         cube.getPosition().set(cube.getPosition().add(target.subtract(pivot)));
         pivot.set(target);
 
-        final Matrix4d rotation = rotate(new Matrix4d(pose), cube.getRotation());
+        final Matrix4d rotation = BoneTransforms.rotateJava(new Matrix4d(pose), cube.getRotation());
         final double cosY = Math.hypot(rotation.m00(), rotation.m01());
         final double y = Math.atan2(-rotation.m02(), cosY);
         // At +/-90 degrees only the combined X/Z rotation is observable.
