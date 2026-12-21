@@ -10,6 +10,39 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoxExportTest {
     @Test
+    void resizingDepthKeepsTheBoxOriginAndReflowsTheJavaFaces() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"arm","cubes":[{"size":[2,4,3],"uv":[1,1]}]}]}}
+                """).get(0);
+        var cube = model.getParents().get(0).getCubes().get(0);
+        cube.getSize().setZ(5);
+        var saved = BedrockGeometryModel.fromJson(model.compile()).get(0);
+        assertEquals(6F, saved.getParents().get(0).getCubes().get(0).getUvMap().getUvMap().get(Direction.NORTH)[0]);
+        for (var item : new JavaItemModel[]{model.toJavaItemModel("base", RotationType.POST_1_21_11),
+                model.toJavaMultiItemModel("base").get(0)}) {
+            var faces = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+            assertEquals(1.5F, faces.getAsJsonObject("north").getAsJsonArray("uv").get(0).getAsFloat());
+        }
+    }
+
+    @Test
+    void editedBoxFacesSurviveBedrockExport() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"arm","cubes":[{"size":[2,4,3],"uv":[1,1]}]}]}}
+                """).get(0);
+        var map = model.getParents().get(0).getCubes().get(0).getUvMap();
+        map.getUvMap().remove(Direction.WEST);
+        map.rotate(Direction.UP, 1);
+        map.getMaterialInstances().put(Direction.SOUTH, "gold");
+        map.getUvMap().get(Direction.NORTH)[0] = 9F;
+        var saved = BedrockGeometryModel.fromJson(model.compile()).get(0).getParents().get(0).getCubes().get(0).getUvMap();
+        assertFalse(saved.getUvMap().containsKey(Direction.WEST));
+        assertEquals(90F, saved.getUvRotation().get(Direction.UP));
+        assertEquals("gold", saved.getMaterialInstances().get(Direction.SOUTH));
+        assertEquals(9F, saved.getUvMap().get(Direction.NORTH)[0]);
+    }
+
+    @Test
     void swapsMirroredSideStripsWithoutReflectingTheSourceTwice() {
         var model = BedrockGeometryModel.fromJson("""
                 {"minecraft:geometry":[{"description":{"texture_width":16,"texture_height":16},

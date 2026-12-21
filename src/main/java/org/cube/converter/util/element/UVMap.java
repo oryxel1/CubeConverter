@@ -2,8 +2,10 @@ package org.cube.converter.util.element;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import lombok.AccessLevel;
 import lombok.Getter;
 
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +16,9 @@ import org.cube.converter.util.minecraft.UVUtil;
 @Getter
 public final class UVMap {
     private final UVType uvType;
+    private record Box(float x, float y, float z, float u, float v, boolean mirror) {}
+    @Getter(AccessLevel.NONE)
+    private Box box;
     private final Map<Direction, Float[]> uvMap = new EnumMap<>(Direction.class);
     private final Map<Direction, Float> uvRotation = new EnumMap<>(Direction.class);
 
@@ -91,12 +96,32 @@ public final class UVMap {
 
     public static UVMap fromBoxUV(final Position3V size, final Float[] offset, final boolean mirror) {
         final UVMap map = new UVMap(UVType.BOX);
+        map.box = new Box(size.getX(), size.getY(), size.getZ(), offset[0], offset[1], mirror);
         final List<UVUtil.Face> faces = UVUtil.toUvFaces(size, mirror);
 
         for (UVUtil.Face face : faces) {
             map.getUvMap().put(face.getDirection(), new Float[] { face.getStart().getX() + offset[0], face.getStart().getY() + offset[1], face.getEnd().getX() + offset[0], face.getEnd().getY() + offset[1] });
         }
         return map;
+    }
+
+    /** A face edit takes precedence over the compact box layout. */
+    public Position2V boxOrigin() {
+        if (box == null || !uvRotation.isEmpty() || !materialInstances.isEmpty()) return null;
+        final UVMap original = fromBoxUV(new Position3V(box.x, box.y, box.z), new Float[]{box.u, box.v}, box.mirror);
+        for (Direction side : Direction.values()) {
+            if (!Arrays.equals(uvMap.get(side), original.uvMap.get(side))) return null;
+        }
+        return new Position2V(box.u, box.v);
+    }
+
+    /** Refresh a copy before inflation, which changes bounds but not texture dimensions. */
+    public void resizeBox(Position3V size) {
+        if (box == null || (size.getX() == box.x && size.getY() == box.y && size.getZ() == box.z)) return;
+        if (boxOrigin() == null) return;
+        final UVMap resized = fromBoxUV(size, new Float[]{box.u, box.v}, box.mirror);
+        uvMap.putAll(resized.uvMap);
+        box = resized.box;
     }
 
     public static UVMap fromPerfaceUV(final JsonObject object) {
@@ -141,6 +166,7 @@ public final class UVMap {
     @Override
     public UVMap clone() {
         final UVMap map = new UVMap(this.uvType);
+        map.box = box;
 
         for (final Map.Entry<Direction, Float[]> entry : this.uvMap.entrySet()) {
             if (entry.getValue() == null) {

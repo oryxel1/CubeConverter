@@ -167,6 +167,7 @@ public class FormatConverter {
         final Parent copy = source.clone();
         if (source.getGeometry().neverRender()) copy.getCubes().clear();
         for (final Cube cube : copy.getCubes().values()) {
+            cube.getUvMap().resizeBox(cube.getSize());
             if (cube.isMirror()) cube.getUvMap().mirrorForJava();
         }
         return copy;
