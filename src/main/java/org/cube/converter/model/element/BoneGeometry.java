@@ -54,6 +54,11 @@ public final class BoneGeometry {
         final List<TextureMesh> result = new ArrayList<>();
         if (fields.get("texture_meshes") instanceof JsonArray meshes) {
             for (JsonElement element : meshes) {
+                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                    result.add(new TextureMesh(element.getAsString(), Position3V.zero(), Position3V.zero(),
+                            new Position3V(1, 1, 1), Position3V.zero(), false));
+                    continue;
+                }
                 final JsonObject mesh = element.getAsJsonObject();
                 final JsonElement scale = mesh.get("scale");
                 final float uniform = scale != null && scale.isJsonPrimitive() ? scale.getAsFloat() : 1;
