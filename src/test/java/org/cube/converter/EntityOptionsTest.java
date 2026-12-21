@@ -9,6 +9,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class EntityOptionsTest {
     @Test
+    void readsSulfurCubeHeldItemScaleAndDefaultsInvalidFactorsToOne() {
+        var entity = BedrockDataParser.parseEntity("""
+                {"minecraft:client_entity":{"description":{"identifier":"minecraft:sulfur_cube","held_item_scale":2.678}}}
+                """);
+        assertEquals(2.678F, entity.getOptions().heldItemScale());
+        for (String field : List.of("", ",\"held_item_scale\":0", ",\"held_item_scale\":-1", ",\"held_item_scale\":null")) {
+            var other = BedrockDataParser.parseEntity("""
+                    {"minecraft:client_entity":{"description":{"identifier":"test:mob"%s}}}
+                    """.formatted(field));
+            assertEquals(1F, other.getOptions().heldItemScale());
+        }
+    }
+
+    @Test
     void scalarInitializationIsOneStatementForActorsAndAttachables() {
         var entity = BedrockDataParser.parseEntity("""
                 {"minecraft:client_entity":{"description":{"identifier":"test:actor",
