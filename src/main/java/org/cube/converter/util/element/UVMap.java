@@ -32,6 +32,8 @@ public final class UVMap {
         if (uvType == UVType.BOX) {
             // Box expansion already reversed U within each face. Exchange the side strips once.
             swapSides(uvMap);
+            swapSides(uvRotation);
+            swapSides(materialInstances);
         } else {
             mirrorPerFace();
         }
@@ -42,6 +44,18 @@ public final class UVMap {
         swapSides(uvMap);
         swapSides(uvRotation);
         swapSides(materialInstances);
+        reflectU();
+    }
+
+    /** Box expansion pre-reflects U, whereas explicit faces leave that to the cube mirror flag. */
+    public UVMap authoredFaces() {
+        if (box == null || !box.mirror) return this;
+        final UVMap copy = clone();
+        copy.reflectU();
+        return copy;
+    }
+
+    private void reflectU() {
         uvMap.forEach((face, uv) -> {
             if (uv == null) return;
             final Float u = uv[0];

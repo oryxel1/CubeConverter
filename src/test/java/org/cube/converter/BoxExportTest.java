@@ -10,6 +10,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoxExportTest {
     @Test
+    void aMirroredBoxKeepsEditedFacesWhenSavedAsExplicitUvs() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"arm","mirror":true,"cubes":[{"size":[3,2,1],"uv":[0,0]}]}]}}
+                """).get(0);
+        var map = model.getParents().get(0).getCubes().get(0).getUvMap();
+        map.rotate(Direction.NORTH, 1);
+        map.rotate(Direction.EAST, 3);
+        map.getMaterialInstances().put(Direction.EAST, "trim");
+        map.getUvMap().remove(Direction.WEST);
+        var saved = BedrockGeometryModel.fromJson(model.compile()).get(0);
+        var before = model.toJavaItemModel("base", RotationType.POST_1_21_11);
+        var after = saved.toJavaItemModel("base", RotationType.POST_1_21_11);
+        before.getMaterialTextures().put("trim", "gold");
+        after.getMaterialTextures().put("trim", "gold");
+        assertEquals(before.compile().get("elements"), after.compile().get("elements"));
+        assertEquals(90F, map.getUvRotation().get(Direction.NORTH));
+        assertEquals(4F, map.getUvMap().get(Direction.NORTH)[0]);
+    }
+
+    @Test
     void resizingDepthKeepsTheBoxOriginAndReflowsTheJavaFaces() {
         var model = BedrockGeometryModel.fromJson("""
                 {"geometry.test":{"bones":[{"name":"arm","cubes":[{"size":[2,4,3],"uv":[1,1]}]}]}}
