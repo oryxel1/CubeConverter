@@ -15,6 +15,7 @@ import org.cube.converter.util.element.Position3V;
 import org.cube.converter.util.math.MathUtil;
 import org.cube.converter.util.minecraft.Transformation;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -75,6 +76,7 @@ public final class JavaItemModel extends GeneralModel {
         json.add("textures", textures);
 
         final JsonArray elements = new JsonArray();
+        final var emitted = new ArrayList<Cube>();
         final Map<Parent, JsonObject> groups = new IdentityHashMap<>();
 
         for (Parent group : this.getParents()) {
@@ -125,14 +127,15 @@ public final class JavaItemModel extends GeneralModel {
                 element.add("faces", faces);
                 children.add(elements.size());
                 elements.add(element);
+                emitted.add(cube);
             }
 
             groups.put(group, parent);
         }
 
         if (!display.isEmpty()) json.add("display", display.deepCopy());
-        json.add("elements", elements);
-        json.add("groups", imported.groups(getParents(), groups));
+        if (!elements.isEmpty() || !imported.omitEmptyElements) json.add("elements", elements);
+        if (!groups.isEmpty() || !imported.omitEmptyGroups) json.add("groups", imported.groups(getParents(), groups, emitted));
 
         return json;
     }
@@ -171,10 +174,11 @@ public final class JavaItemModel extends GeneralModel {
             final JsonObject faceDirection = new JsonObject();
             // Scale into the output so repeated exports see the original Bedrock coordinates.
             final Float[] uv = entry.getValue();
+            final Float[] automatic = imported.automaticUv(element, entry.getKey(), uv);
             final JsonArray array = new JsonArray(4);
             for (int i = 0; i < 4; i++) {
                 final float dimension = i % 2 == 0 ? textureWidth : textureHeight;
-                array.add(MathUtil.clamp(uv[i] * 16 / dimension, 0f, 16f));
+                array.add(automatic == null ? MathUtil.clamp(uv[i] * 16 / dimension, 0f, 16f) : automatic[i]);
             }
 
             faceDirection.add("uv", array);
