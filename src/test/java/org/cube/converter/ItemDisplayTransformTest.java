@@ -8,6 +8,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ItemDisplayTransformTest {
     @Test
+    void declaresTheRequiredVersionOnlyWhileDisplayTransformsArePresent() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"minecraft:geometry":[{"item_display_transforms":{"gui":{"scale":[2,2,2]}}}]}
+                """).get(0);
+        var saved = model.compile();
+        assertEquals("1.21.20", saved.get("format_version").getAsString());
+        assertEquals(2F, BedrockGeometryModel.fromJson(saved).get(0).getItemDisplayTransforms().get("gui").scale().getX());
+        model.getItemDisplayTransforms().clear();
+        assertEquals("1.21.0", model.compile().get("format_version").getAsString());
+    }
+
+    @Test
     void foldsSeparatePivotsIntoTranslationWithoutLosingBedrockOnlyContexts() {
         var source = BedrockGeometryModel.fromJson("""
                 {"minecraft:geometry":[{"bones":[{"name":"b","cubes":[{"size":[1,2,3],"uv":[0,0]}]}],

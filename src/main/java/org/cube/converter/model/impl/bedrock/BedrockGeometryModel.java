@@ -65,7 +65,7 @@ public final class BedrockGeometryModel extends GeneralModel {
         final JsonArray models = new JsonArray();
         models.add(geometry);
         final JsonObject result = new JsonObject();
-        result.addProperty("format_version", "1.21.0");
+        result.addProperty("format_version", itemDisplayTransforms.isEmpty() ? "1.21.0" : "1.21.20");
         result.add("minecraft:geometry", models);
         return result;
     }
