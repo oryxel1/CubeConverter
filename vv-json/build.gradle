@@ -7,7 +7,11 @@ repositories {
 }
 
 dependencies {
-    api('com.viaversion:viaversion-common:5.9.1') {
+    def viaVersion = 'com.viaversion:viaversion-common:5.9.1'
+    compileOnly(viaVersion) {
+        transitive = false
+    }
+    testImplementation(viaVersion) {
         transitive = false
     }
 }

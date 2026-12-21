@@ -12,7 +12,7 @@ allprojects {
     }
 
     dependencies {
-        api 'org.joml:joml:1.10.8'
+        api 'org.joml:joml:1.10.9'
         compileOnly 'org.projectlombok:lombok:1.18.36'
         annotationProcessor 'org.projectlombok:lombok:1.18.36'
         testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
@@ -63,5 +63,5 @@ dependencies {
 }
 
 group = 'org.oryxel.cube'
-version = '1.4.0'
+version = '1.4.1'
 description = 'cubeconverter'
