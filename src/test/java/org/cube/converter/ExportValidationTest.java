@@ -2,11 +2,42 @@ package org.cube.converter;
 
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
+import org.cube.converter.model.impl.java.JavaItemModel;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExportValidationTest {
+    @Test
+    void overflowingBoxStripsStillProduceFiniteEndpoints() {
+        var geometry = BedrockGeometryModel.fromJson("""
+                {"geometry.test":{"bones":[{"name":"body","cubes":[{"size":[3e38,2,3e38],"uv":[0,0]}]}]}}
+                """).get(0);
+        var item = geometry.toJavaItemModel("base", RotationType.POST_1_21_11);
+        var faces = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        assertEquals(16F, faces.getAsJsonObject("north").getAsJsonArray("uv").get(2).getAsFloat());
+    }
+
+    @Test
+    void normalizationPreservesOutsideAndReversedTextureCoordinates() {
+        var geometry = BedrockGeometryModel.fromJson("""
+                {"minecraft:geometry":[{"description":{"texture_width":64,"texture_height":32},"bones":[
+                  {"name":"body","cubes":[{"size":[8,1,1],"uv":{"north":{"uv":[95,31],"uv_size":[8,1]},
+                  "east":{"uv":[2,33],"uv_size":[-6,-36]}}}]}]}]}
+                """).get(0);
+        for (var item : new JavaItemModel[]{geometry.toJavaItemModel("base", RotationType.POST_1_21_11),
+                geometry.toJavaMultiItemModel("base").get(0)}) {
+            var faces = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+            var north = faces.getAsJsonObject("north").getAsJsonArray("uv");
+            assertEquals(23.75F, north.get(0).getAsFloat());
+            assertEquals(25.75F, north.get(2).getAsFloat());
+            var east = faces.getAsJsonObject("east").getAsJsonArray("uv");
+            assertEquals(16.5F, east.get(1).getAsFloat());
+            assertEquals(-1F, east.get(2).getAsFloat());
+            assertEquals(-1.5F, east.get(3).getAsFloat());
+        }
+    }
+
     @Test
     void skipsInvisibleCubesButKeepsSingleFacePlanes() {
         var geometry = BedrockGeometryModel.fromJson("""
