@@ -3,6 +3,7 @@ package org.cube.converter.model.impl.java;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.util.element.Direction;
@@ -69,6 +70,9 @@ final class JavaItemReader {
             if (!grouped.contains(i)) add(item, root, i, elements.get(i).getAsJsonObject());
         }
         if (!root.getCubes().isEmpty()) item.getParents().add(root);
+        if (item.imported.properties.get("textures") instanceof JsonObject bindings) {
+            item.getMaterialTextures().keySet().forEach(name -> bindings.remove("material_" + name));
+        }
         return item;
     }
 
@@ -149,10 +153,22 @@ final class JavaItemReader {
         final Position3V angles = new Position3V(angle(pose, "x"), angle(pose, "y"), angle(pose, "z"));
         final UVMap map = UVMap.fromPerfaceUV(new JsonObject());
         final Map<Direction, Float[]> implicit = new EnumMap<>(Direction.class);
-        final JsonObject faces = element.getAsJsonObject("faces");
+        final JsonObject saved = element.deepCopy();
+        final JsonObject faces = saved.getAsJsonObject("faces");
+        final JsonObject textures = item.imported.properties.getAsJsonObject("textures");
         for (Direction direction : Direction.values()) {
             final String key = direction.name().toLowerCase(Locale.ROOT);
             if (faces == null || !(faces.get(key) instanceof JsonObject face)) continue;
+            if (textures != null && face.get("texture") instanceof JsonPrimitive texture) {
+                String alias = texture.getAsString();
+                if (alias.startsWith("#material_") && alias.length() > "#material_".length()
+                        && textures.get(alias.substring(1)) instanceof JsonPrimitive binding) {
+                    String material = alias.substring("#material_".length());
+                    item.getMaterialTextures().put(material, binding.getAsString());
+                    map.getMaterialInstances().put(direction, material);
+                    face.remove("texture");
+                }
+            }
             final Float[] uv = defaultUv(direction, from, to);
             for (int i = 0; i < 4; i++) {
                 if (face.get("uv") instanceof JsonArray explicit) uv[i] = explicit.get(i).getAsFloat();
@@ -166,7 +182,7 @@ final class JavaItemReader {
         if (!implicit.isEmpty()) item.imported.implicitUvs.put(cube, implicit);
         cube.setParent(parent.getName());
         parent.getCubes().put(index, cube);
-        item.imported.elements.put(cube, element.deepCopy());
+        item.imported.elements.put(cube, saved);
     }
 
     // A caller can replace or edit the exposed array. Only untouched defaults follow the bounds.
