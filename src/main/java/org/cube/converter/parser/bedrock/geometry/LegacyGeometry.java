@@ -2,19 +2,30 @@ package org.cube.converter.parser.bedrock.geometry;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import org.cube.converter.model.element.BoneGeometry;
-import org.cube.converter.util.element.Position2V;
+import org.cube.converter.model.element.PolygonMesh;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
 /** Resolve legacy child:parent keys before cube defaults and bind poses are parsed. */
-final class LegacyGeometry {
+public final class LegacyGeometry {
+    public record Limits(int depth, int bones, int cubesPerBone, int vertices, int faces) {
+        public Limits {
+            if (depth < 1 || bones < 0 || cubesPerBone < 0 || vertices < 0 || faces < 0)
+                throw new IllegalArgumentException("Invalid geometry limits");
+        }
+    }
+
+    /** Resolve just one chain to a detached legacy definition, keeping unrecognized fields. */
+    public static JsonObject resolve(JsonObject document, String name, Function<String, JsonObject> lookup, Limits limits) {
+        var resolver = new LegacyGeometry(document, lookup, limits);
+        return resolver.resolve(name, resolver.definitions, new HashSet<>());
+    }
+
     private record Definition(JsonObject model, String parent) {}
 
     private static final class MissingParent extends IllegalArgumentException {
@@ -27,7 +38,14 @@ final class LegacyGeometry {
     private final Map<String, Definition> definitions;
     private final Function<String, JsonObject> lookup;
 
+    private final Limits limits;
+
     LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup) {
+        this(document, lookup, new Limits(64, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    private LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup, Limits limits) {
+        this.limits = limits;
         this.document = document;
         this.lookup = lookup;
         definitions = index(document);
@@ -52,7 +70,9 @@ final class LegacyGeometry {
         MissingParent missing = null;
         for (String name : definitions.keySet()) {
             try {
-                result.put(name, resolve(name, definitions, new HashSet<>()));
+                // Standalone models keep authored UV units until the caller chooses an atlas.
+                Definition definition = definitions.get(name);
+                result.put(name, definition.parent() == null ? definition.model() : resolve(name, definitions, new HashSet<>()));
             } catch (MissingParent e) {
                 if (missing == null) missing = e;
             }
@@ -82,7 +102,7 @@ final class LegacyGeometry {
     }
 
     private JsonObject resolve(String name, Map<String, Definition> scope, Set<String> chain) {
-        if (chain.size() >= 64 || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
+        if (chain.size() >= limits.depth() || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
         Definition definition = scope.get(name);
         if (definition == null) definition = modernDefinition(document, name, null);
         if (definition == null) {
@@ -94,8 +114,7 @@ final class LegacyGeometry {
             definition = modernDefinition(external, name, scope.get(name));
             if (definition == null) throw new MissingParent(name);
         }
-        if (definition.parent() == null) return definition.model();
-        JsonObject parent = resolve(definition.parent(), scope, chain);
+        JsonObject parent = definition.parent() == null ? new JsonObject() : resolve(definition.parent(), scope, chain);
         JsonObject merged = new JsonObject();
         parent.entrySet().forEach(entry -> {
             if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());
@@ -105,12 +124,17 @@ final class LegacyGeometry {
             if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());
         });
         Map<String, JsonObject> bones = new LinkedHashMap<>();
-        collect(parent, parent.getAsJsonArray("bones"), bones);
+        if (parent.get("bones") instanceof JsonArray inherited) {
+            for (var entry : inherited) {
+                var bone = entry.getAsJsonObject();
+                bones.put(boneKey(bone.get("name").getAsString()), bone);
+            }
+        }
         collect(merged, child.getAsJsonArray("bones"), bones);
         JsonArray array = new JsonArray();
         for (var bone : bones.values()) {
             if (bone.has("parent") && bone.get("parent").isJsonPrimitive()) {
-                var owner = bones.get(bone.get("parent").getAsString().toLowerCase(Locale.ROOT));
+                var owner = bones.get(boneKey(bone.get("parent").getAsString()));
                 if (owner != null) bone.add("parent", owner.get("name"));
             }
             array.add(bone);
@@ -119,18 +143,33 @@ final class LegacyGeometry {
         return merged;
     }
 
-    private static void collect(JsonObject model, JsonArray source, Map<String, JsonObject> bones) {
+    // Bedrock folds ASCII names only. Unicode case mapping can collapse distinct authored bones.
+    private static String boneKey(String name) {
+        char[] chars = name.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            if (chars[i] >= 'A' && chars[i] <= 'Z') chars[i] += 'a' - 'A';
+        }
+        return new String(chars);
+    }
+
+    private void collect(JsonObject model, JsonArray source, Map<String, JsonObject> bones) {
         if (source == null) return;
+        var local = new HashSet<String>();
         for (var element : source) {
             JsonObject bone = element.getAsJsonObject().deepCopy();
-            String key = bone.get("name").getAsString().toLowerCase(Locale.ROOT);
+            String key = boneKey(bone.get("name").getAsString());
+            if (key.isBlank() || !local.add(key)) throw new IllegalArgumentException("Invalid or duplicate bone " + key);
             JsonObject base = bones.put(key, bone);
+            if (bones.size() > limits.bones()) throw new IllegalArgumentException("Too many bones");
+            int count = bone.has("cubes") ? bone.getAsJsonArray("cubes").size() : 0;
+            if (count > limits.cubesPerBone()) throw new IllegalArgumentException("Too many cubes");
             JsonObject mesh = base == null ? null : base.getAsJsonObject("poly_mesh");
             if (bone.has("poly_mesh")) mesh = append(mesh, bone, model);
             if (mesh != null) bone.add("poly_mesh", mesh);
             if (base == null) continue;
             if (base.has("cubes") && !(bone.has("reset") && bone.get("reset").getAsBoolean())) {
                 JsonArray cubes = base.getAsJsonArray("cubes");
+                if (cubes.size() > limits.cubesPerBone() - count) throw new IllegalArgumentException("Too many cubes");
                 for (var value : cubes) {
                     JsonObject cube = value.getAsJsonObject();
                     if (!cube.has("mirror")) cube.addProperty("mirror", base.has("mirror") && base.get("mirror").getAsBoolean());
@@ -144,28 +183,12 @@ final class LegacyGeometry {
     }
 
     // Resolve each source against its own atlas before joining independent index spaces.
-    private static JsonObject append(JsonObject mesh, JsonObject bone, JsonObject model) {
-        var assets = new BoneGeometry();
-        assets.read(bone);
-        if (mesh == null) {
-            mesh = new JsonObject();
-            mesh.addProperty("normalized_uvs", true);
-            for (String field : new String[]{"positions", "normals", "uvs", "polys"}) mesh.add(field, new JsonArray());
-        }
-        for (var face : assets.polygons(dimension(model, "texturewidth"), dimension(model, "textureheight"))) {
-            var polygon = new JsonArray();
-            for (var vertex : face) {
-                int index = mesh.getAsJsonArray("positions").size();
-                mesh.getAsJsonArray("positions").add(vertex.position().toJson());
-                mesh.getAsJsonArray("normals").add(vertex.normal().toJson());
-                mesh.getAsJsonArray("uvs").add(new Position2V(vertex.u(), vertex.v()).toJson());
-                var corner = new JsonArray();
-                for (int i = 0; i < 3; i++) corner.add(index);
-                polygon.add(corner);
-            }
-            mesh.getAsJsonArray("polys").add(polygon);
-        }
-        return mesh;
+    private JsonObject append(JsonObject mesh, JsonObject bone, JsonObject model) {
+        var child = PolygonMesh.read(bone.getAsJsonObject("poly_mesh"), dimension(model, "texturewidth"),
+                dimension(model, "textureheight"), limits.vertices(), limits.faces());
+        if (mesh == null) return child.toJson();
+        return PolygonMesh.read(mesh, 1, 1, limits.vertices(), limits.faces())
+                .join(child, limits.vertices(), limits.faces()).toJson();
     }
 
     private static float dimension(JsonObject model, String key) {
