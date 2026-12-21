@@ -79,7 +79,8 @@ public class FormatConverter {
                 cube.getRotation().set(0, 0, 0);
                 cube.getPivot().setX(-cube.getPivot().getX());
 
-                final Parent newParent = new Parent("parent", Position3V.zero(), Position3V.zero());
+                final Parent newParent = new Parent(parent.getName(), Position3V.zero(), Position3V.zero());
+                cube.setParent(newParent.getName());
                 newParent.getCubes().put(1, cube);
                 model.getParents().add(newParent);
 

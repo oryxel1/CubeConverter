@@ -4,6 +4,7 @@ import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,20 @@ class MultiItemTransformTest {
                 """.formatted(bones)).get(0);
         final var transform = geometry.toJavaMultiItemModel("test").get(0).getDefaultTransformation();
         return point.rotate(transform.right()).mul(transform.scale()).rotate(transform.left()).add(transform.translation());
+    }
+
+    @Test
+    void splitElementsKeepTheirDirectOwnerWithoutDuplicatingTheHierarchy() {
+        var model = BedrockGeometryParser.parse("""
+                {"geometry.test":{"bones":[{"name":"body","rotation":[0,0,45]},
+                  {"name":"arm","parent":"body","cubes":[{"size":[1,2,3],"uv":[0,0]}]}]}}
+                """).get(0);
+        var item = model.toJavaMultiItemModel("base").get(0);
+        var bone = item.getParents().get(0);
+        assertEquals("arm", bone.getName());
+        assertEquals("", bone.getParent());
+        assertEquals("arm", bone.getCubes().values().iterator().next().getParent());
+        assertEquals("body", model.getParents().get(1).getParent());
     }
 
     @Test
