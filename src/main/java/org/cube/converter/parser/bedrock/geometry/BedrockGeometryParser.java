@@ -14,8 +14,8 @@ import org.cube.converter.util.element.UVMap;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
-// I am NOT cleaning this up lmao...
 public class BedrockGeometryParser {
     private static final int DEFAULT_TEXTURE_SIZE = 64;
 
@@ -24,6 +24,11 @@ public class BedrockGeometryParser {
     }
 
     public static List<BedrockGeometryModel> parse(JsonObject json) {
+        return parse(json, name -> null);
+    }
+
+    /** The optional lookup supplies parent documents from other files in a pack. */
+    public static List<BedrockGeometryModel> parse(JsonObject json, Function<String, JsonObject> lookup) {
         final List<BedrockGeometryModel> geometries = new ArrayList<>();
 
         if (json.has("minecraft:geometry")) {
@@ -54,21 +59,8 @@ public class BedrockGeometryParser {
             }
         }
 
-        for (String elementName : json.keySet()) {
-            JsonElement element = json.get(elementName);
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject object = element.getAsJsonObject();
-            if (!elementName.startsWith("geometry.")) {
-                continue;
-            }
-            final BedrockGeometryModel geometry = getGeometry(object, elementName, "texturewidth", "textureheight");
-            if (geometry == null) {
-                continue;
-            }
-            geometries.add(geometry);
-        }
+        new LegacyGeometry(json, lookup).resolve().forEach((name, model) ->
+                geometries.add(getGeometry(model, name, "texturewidth", "textureheight")));
 
         return geometries;
     }
@@ -166,6 +158,10 @@ public class BedrockGeometryParser {
 
         final BedrockGeometryModel geometryModel = new BedrockGeometryModel(identifier, new Position2V(
                 textureWidth > 0 ? textureWidth : DEFAULT_TEXTURE_SIZE, textureHeight > 0 ? textureHeight : DEFAULT_TEXTURE_SIZE));
+        for (String field : List.of("visible_bounds_width", "visible_bounds_height", "visible_bounds_offset")) {
+            if (description.has(field)) geometryModel.getVisibleBounds().add(field, description.get(field).deepCopy());
+        }
+        if (geometry.has("cape")) geometryModel.setCape(geometry.get("cape").getAsString());
         geometryModel.getParents().addAll(bones);
         return geometryModel;
     }

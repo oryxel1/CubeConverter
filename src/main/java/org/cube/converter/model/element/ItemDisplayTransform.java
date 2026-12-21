@@ -7,14 +7,20 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 public record ItemDisplayTransform(Position3V rotation, Position3V translation, Position3V scale,
-                                   Position3V rotationPivot, Position3V scalePivot) {
+                                   Position3V rotationPivot, Position3V scalePivot, Boolean fitToFrame) {
+    public ItemDisplayTransform(Position3V rotation, Position3V translation, Position3V scale,
+                                Position3V rotationPivot, Position3V scalePivot) {
+        this(rotation, translation, scale, rotationPivot, scalePivot, null);
+    }
+
     public static ItemDisplayTransform parse(JsonObject fields) {
         final JsonArray scale = fields.getAsJsonArray("scale");
         return new ItemDisplayTransform(new Position3V(fields.getAsJsonArray("rotation")),
                 new Position3V(fields.getAsJsonArray("translation")),
                 scale == null ? new Position3V(1, 1, 1) : new Position3V(scale),
                 new Position3V(fields.getAsJsonArray("rotation_pivot")),
-                new Position3V(fields.getAsJsonArray("scale_pivot")));
+                new Position3V(fields.getAsJsonArray("scale_pivot")),
+                fields.has("fit_to_frame") ? fields.get("fit_to_frame").getAsBoolean() : null);
     }
 
     public JsonObject toBedrock() {
@@ -24,6 +30,7 @@ public record ItemDisplayTransform(Position3V rotation, Position3V translation, 
         result.add("scale", scale.toJson());
         result.add("rotation_pivot", rotationPivot.toJson());
         result.add("scale_pivot", scalePivot.toJson());
+        if (fitToFrame != null) result.addProperty("fit_to_frame", fitToFrame);
         return result;
     }
 
