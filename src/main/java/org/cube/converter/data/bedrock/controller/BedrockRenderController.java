@@ -16,7 +16,17 @@ public record BedrockRenderController(String identifier, List<MaterialAssignment
                                       String geometryExpression, List<String> textureExpressions,
                                       List<Array> materials, List<Array> textures, List<Array> geometries,
                                       boolean ignoreLighting, String lightColorMultiplierExpression, UvAnimation uvAnimation,
+                                      List<BoneVisibility> partVisibility, Map<String, Color> colors,
+                                      Boolean filterLighting, Boolean rebuildAnimationMatrices) {
+    public BedrockRenderController(String identifier, List<MaterialAssignment> materialAssignments,
+                                      String geometryExpression, List<String> textureExpressions,
+                                      List<Array> materials, List<Array> textures, List<Array> geometries,
+                                      boolean ignoreLighting, String lightColorMultiplierExpression, UvAnimation uvAnimation,
                                       List<BoneVisibility> partVisibility, Map<String, Color> colors) {
+        this(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries,
+                ignoreLighting, lightColorMultiplierExpression, uvAnimation, partVisibility, colors, null, null);
+    }
+
     public BedrockRenderController(String identifier, List<MaterialAssignment> materialAssignments,
                                       String geometryExpression, List<String> textureExpressions,
                                       List<Array> materials, List<Array> textures, List<Array> geometries,
