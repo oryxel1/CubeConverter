@@ -7,6 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class BedrockGeometryBindPoseTest {
     @Test
+    void minecartWallsRotateAroundTheirCentersUnlessTheCubeSpecifiesAPivot() {
+        final var walls = BedrockGeometryParser.parse("""
+                {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.cart"},"bones":[
+                  {"name":"wall","pivot":[0,6,0],"cubes":[
+                    {"origin":[-17,2.5,-1],"size":[16,8,2],"rotation":[0,270,0],"uv":[0,0]},
+                    {"origin":[1,2.5,-1],"size":[16,8,2],"rotation":[0,90,0],"pivot":[0,0,0],"uv":[0,0]}]}]}]}
+                """).get(0).getParents().get(0).getCubes();
+        assertRotation(-9, 6.5F, 0, walls.get(0).getPivot());
+        assertRotation(0, 0, 0, walls.get(1).getPivot());
+    }
+
+    @Test
     void legacyBindPoseRotationLaysTheVillagerBrimFlat() {
         // geometry.villager_v2 from the vanilla resource pack, reduced to the head and brim.
         final var model = BedrockGeometryParser.parse("""

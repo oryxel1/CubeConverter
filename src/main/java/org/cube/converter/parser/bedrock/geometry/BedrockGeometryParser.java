@@ -121,12 +121,17 @@ public class BedrockGeometryParser {
                 final Position3V position = new Position3V(cubeObject.getAsJsonArray("origin"));
                 final Position3V size = new Position3V(cubeObject.getAsJsonArray("size"));
                 final boolean bindPose = bindPoseRotation != null && !(cubeObject.get("rotation") instanceof JsonArray);
-                final Position3V pivot = bindPose ? parentPivot.clone() : new Position3V(cubeObject.getAsJsonArray("pivot"));
                 final Position3V rotation = new Position3V(bindPose ? bindPoseRotation : cubeObject.getAsJsonArray("rotation"));
-                // pivot.setX(-pivot.getX());
-
-                // rotation.setX(-rotation.getX());
-                // rotation.setY(-rotation.getY());
+                final Position3V pivot;
+                if (bindPose) {
+                    pivot = parentPivot.clone();
+                } else if (cubeObject.has("rotation") && !cubeObject.has("pivot")) {
+                    // A local rotation without an explicit pivot turns around the uninflated cube center.
+                    pivot = new Position3V(position.getX() + size.getX() / 2F, position.getY() + size.getY() / 2F,
+                            position.getZ() + size.getZ() / 2F);
+                } else {
+                    pivot = new Position3V(cubeObject.getAsJsonArray("pivot"));
+                }
 
                 boolean mirror = false;
                 if (cubeObject.has("mirror")) {
