@@ -9,6 +9,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GeometryInheritanceTest {
     @Test
+    void missingParentSkipsOnlyTheDependentChain() {
+        var models = BedrockGeometryParser.parse("""
+                {"geometry.bad:geometry.missing":{},"geometry.leaf:geometry.bad":{},
+                 "geometry.good:geometry.base":{},"geometry.base":{"texturewidth":32}}
+                """);
+        assertEquals(2, models.size());
+        assertEquals("geometry.good", models.get(0).getIdentifier());
+        assertEquals(32, models.get(0).getTextureSize().getX());
+        assertEquals("geometry.base", models.get(1).getIdentifier());
+    }
+
+    @Test
+    void rejectsAmbiguousExternalParentsInEitherFormat() {
+        var child = JsonParser.parseString("""
+                {"geometry.child:geometry.base":{}}
+                """).getAsJsonObject();
+        for (String library : new String[]{
+                """
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.base","texture_width":64}},
+                                       {"description":{"identifier":"geometry.base","texture_width":128}}]}
+                """,
+                """
+                {"geometry.base":{},"geometry.base:geometry.other":{}}
+                """}) {
+            assertThrows(IllegalArgumentException.class, () -> BedrockGeometryParser.parse(child,
+                    name -> JsonParser.parseString(library).getAsJsonObject()));
+        }
+    }
+
+    @Test
     void childBeforeParentInheritsAtlasAndAppendsOrResetsCubes() {
         var models = BedrockGeometryParser.parse("""
                 {"geometry.child:geometry.base":{"bones":[
