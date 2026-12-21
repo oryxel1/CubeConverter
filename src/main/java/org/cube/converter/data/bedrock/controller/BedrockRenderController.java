@@ -12,15 +12,28 @@ import java.util.List;
 
 import static org.cube.converter.util.GsonUtil.*;
 
-// TODO: hurt color, overlay color, etc....
 public record BedrockRenderController(String identifier, List<MaterialAssignment> materialAssignments,
                                       String geometryExpression, List<String> textureExpressions,
                                       List<Array> materials, List<Array> textures, List<Array> geometries,
                                       boolean ignoreLighting, String lightColorMultiplierExpression, UvAnimation uvAnimation,
+                                      List<BoneVisibility> partVisibility, Map<String, Color> colors) {
+    public BedrockRenderController(String identifier, List<MaterialAssignment> materialAssignments,
+                                      String geometryExpression, List<String> textureExpressions,
+                                      List<Array> materials, List<Array> textures, List<Array> geometries,
+                                      boolean ignoreLighting, String lightColorMultiplierExpression, UvAnimation uvAnimation,
                                       List<BoneVisibility> partVisibility) {
+        this(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries,
+                ignoreLighting, lightColorMultiplierExpression, uvAnimation, partVisibility, Map.of());
+    }
+
+    /** Unset channels stay absent so the renderer can inherit the current tint. */
+    public record Color(String red, String green, String blue, String alpha) {
+    }
+
     public BedrockRenderController {
         materialAssignments = List.copyOf(materialAssignments);
         partVisibility = List.copyOf(partVisibility);
+        colors = Map.copyOf(colors);
     }
 
     public BedrockRenderController(String identifier, List<MaterialAssignment> materialAssignments,

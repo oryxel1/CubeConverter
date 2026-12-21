@@ -8,6 +8,8 @@ import org.cube.converter.util.GsonUtil;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 
 public class BedrockControllerParser {
@@ -60,7 +62,7 @@ public class BedrockControllerParser {
             final List<BedrockRenderController.BoneVisibility> partVisibility = partVisibility(object.get("part_visibility"));
             final JsonObject arrays = object.getAsJsonObject("arrays");
             if (arrays == null) {
-                list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, List.of(), List.of(), List.of(), ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility));
+                list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, List.of(), List.of(), List.of(), ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility, colors(object)));
                 continue;
             }
 
@@ -68,10 +70,26 @@ public class BedrockControllerParser {
             final List<BedrockRenderController.Array> geometries = BedrockRenderController.Array.parse(arrays.getAsJsonObject("geometries"));
             final List<BedrockRenderController.Array> materials = BedrockRenderController.Array.parse(arrays.getAsJsonObject("materials"));
 
-            list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries, ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility));
+            list.add(new BedrockRenderController(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries, ignoreLighting, lightColorMultiplier, uvAnimation, partVisibility, colors(object)));
         }
 
         return list;
+    }
+
+    private static Map<String, BedrockRenderController.Color> colors(final JsonObject controller) {
+        final Map<String, BedrockRenderController.Color> colors = new LinkedHashMap<>();
+        for (String key : List.of("color", "overlay_color", "is_hurt_color", "on_fire_color", "hurt_color")) {
+            if (controller.get(key) instanceof JsonObject color) {
+                colors.put(key, new BedrockRenderController.Color(channel(color, "r"), channel(color, "g"),
+                        channel(color, "b"), channel(color, "a")));
+            }
+        }
+        return colors;
+    }
+
+    private static String channel(final JsonObject color, final String key) {
+        final JsonElement channel = color.get(key);
+        return channel != null && channel.isJsonPrimitive() ? channel.getAsString() : null;
     }
 
     /** Parses ordered visibility declarations without selecting a renderer or variable scope. */
