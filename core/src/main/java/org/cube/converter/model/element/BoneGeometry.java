@@ -51,12 +51,16 @@ public final class BoneGeometry {
     }
 
     public List<TextureMesh> textureMeshes() {
+        return textureMeshes(false);
+    }
+
+    public List<TextureMesh> textureMeshes(boolean defaultPixelDepth) {
         final List<TextureMesh> result = new ArrayList<>();
         if (fields.get("texture_meshes") instanceof JsonArray meshes) {
             for (JsonElement element : meshes) {
                 if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
                     result.add(new TextureMesh(element.getAsString(), Position3V.zero(), Position3V.zero(),
-                            new Position3V(1, 1, 1), Position3V.zero(), false));
+                            new Position3V(1, 1, 1), Position3V.zero(), defaultPixelDepth));
                     continue;
                 }
                 final JsonObject mesh = element.getAsJsonObject();
@@ -64,7 +68,7 @@ public final class BoneGeometry {
                 final float uniform = scale != null && scale.isJsonPrimitive() ? scale.getAsFloat() : 1;
                 result.add(new TextureMesh(mesh.get("texture").getAsString(), vector(mesh, "position"), vector(mesh, "rotation"),
                         scale instanceof JsonArray values ? new Position3V(values) : new Position3V(uniform, uniform, uniform),
-                        vector(mesh, "local_pivot"), mesh.has("use_pixel_depth") && mesh.get("use_pixel_depth").getAsBoolean()));
+                        vector(mesh, "local_pivot"), mesh.has("use_pixel_depth") ? mesh.get("use_pixel_depth").getAsBoolean() : defaultPixelDepth));
             }
         }
         return result;
