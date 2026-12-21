@@ -5,11 +5,60 @@ import com.google.gson.JsonParser;
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.model.impl.java.JavaItemModel;
+import org.cube.converter.util.element.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModelEditingTest {
+    @Test
+    void implicitFacesFollowResizedBoundsUnlessEdited() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"texture_size":[64,32],"elements":[{"from":[2,1,1],"to":[8,5,4],
+                 "faces":{"up":{"texture":"#a"},"down":{"texture":"#a","uv":[2,3,4,5]},"south":{"texture":"#a"}}}]}
+                """).getAsJsonObject());
+        var cube = item.getParents().get(0).getCubes().get(0);
+        cube.getSize().setX(7);
+        cube.getUvMap().getUvMap().get(Direction.SOUTH)[0] = 12F;
+        var faces = item.compile().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        assertEquals(JsonParser.parseString("[1,1,8,4]"), faces.getAsJsonObject("up").get("uv"));
+        assertEquals(JsonParser.parseString("[2,3,4,5]"), faces.getAsJsonObject("down").get("uv"));
+        assertEquals(3F, faces.getAsJsonObject("south").getAsJsonArray("uv").get(0).getAsFloat());
+    }
+
+    @Test
+    void removingAnImportedBindingKeepsOnlyTheOtherAliases() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"textures":{"NORTH":"stone","layer0":"iron"}}
+                """).getAsJsonObject());
+        item.getTextures().remove(Direction.NORTH);
+        assertEquals(JsonParser.parseString("{\"layer0\":\"iron\"}"), item.compile().get("textures"));
+    }
+
+    @Test
+    void preservesAbsentAndExplicitEmptyGeometryOnParentReferences() {
+        for (String json : new String[]{"{\"parent\":\"block/cube\"}",
+                "{\"parent\":\"block/cube\",\"elements\":[],\"groups\":[]}"}) {
+            var input = JsonParser.parseString(json).getAsJsonObject();
+            var out = JavaItemModel.fromJson(input).compile();
+            assertEquals(input.get("elements"), out.get("elements"));
+            assertEquals(input.get("groups"), out.get("groups"));
+        }
+    }
+
+    @Test
+    void deletingAnEarlierCubeDoesNotMoveTheNextCubeAheadOfANestedGroup() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"groups":[{"name":"arm","children":[0,{"name":"hand","children":[]},1]}],
+                 "elements":[{"from":[0,1,2],"to":[2,2,3],"faces":{"up":{"texture":"#a"}}},
+                 {"from":[3,4,5],"to":[5,5,6],"faces":{"east":{"texture":"#b"}}}]}
+                """).getAsJsonObject());
+        item.getParents().get(0).getCubes().remove(0);
+        var children = item.compile().getAsJsonArray("groups").get(0).getAsJsonObject().getAsJsonArray("children");
+        assertEquals("hand", children.get(0).getAsJsonObject().get("name").getAsString());
+        assertEquals(0, children.get(1).getAsInt());
+    }
+
     @Test
     void editingAnExportDoesNotRescaleTheSourceOrSiblingUvs() {
         var source = BedrockGeometryModel.fromJson("""
