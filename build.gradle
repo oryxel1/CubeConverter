@@ -65,3 +65,7 @@ dependencies {
 group = 'org.oryxel.cube'
 version = '1.4.1'
 description = 'cubeconverter'
+
+// Keep the existing distributions self-contained, including their source jars.
+sourceSets.main.java.srcDir 'core/src/main/java'
+sourceSets.test.java.srcDir 'core/src/test/java'

@@ -1,0 +1,7 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Geometry primitives and transforms without parsers or exporters'
+
+dependencies {
+    api 'com.google.code.gson:gson:2.11.0'
+}
