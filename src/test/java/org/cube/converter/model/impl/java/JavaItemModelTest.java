@@ -13,6 +13,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaItemModelTest {
 
     @Test
+    void movesBothCornersEquallyForPositiveAndNegativeInflation() {
+        for (float amount : new float[]{0.5F, -0.5F}) {
+            final var model = geometry("""
+                    {"origin":[-4,2,-4],"size":[8,8,8],"inflate":%s,"uv":[0,0]}
+                    """.formatted(amount)).toJavaItemModel("test", RotationType.POST_1_21_11);
+            final var element = model.compile().getAsJsonArray("elements").get(0).getAsJsonObject();
+            for (int axis = 0; axis < 3; axis++) {
+                final float start = axis == 1 ? 2 : 4;
+                assertEquals(start - amount, element.getAsJsonArray("from").get(axis).getAsFloat());
+                assertEquals(start + 8 + amount, element.getAsJsonArray("to").get(axis).getAsFloat());
+            }
+        }
+    }
+
+    @Test
     void exportsReinsertedCubeLast() {
         final var geometry = geometry("""
             {"origin":[0,0,0],"size":[2,2,2],"uv":{"north":{"uv":[0,0]}}},
