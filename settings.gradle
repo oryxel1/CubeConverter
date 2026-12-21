@@ -5,3 +5,4 @@
 rootProject.name = 'cubeconverter'
 
 include 'vv-json'
+include 'core'
