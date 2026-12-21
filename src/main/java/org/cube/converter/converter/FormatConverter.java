@@ -47,6 +47,7 @@ public class FormatConverter {
 
             Collections.reverse(rotations);
 
+            PolygonExporter.append(parent, geometry.getTextureSize(), true);
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
                 final Cube cube = entry.getValue();
 
@@ -115,6 +116,7 @@ public class FormatConverter {
             final Parent parent = javaCopy(old, geometry);
             final Matrix4d pose = bonePose(old, bones);
 
+            PolygonExporter.append(parent, geometry.getTextureSize(), false);
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
                 final Cube cube = entry.getValue();
 
