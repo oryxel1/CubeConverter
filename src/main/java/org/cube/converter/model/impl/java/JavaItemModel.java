@@ -114,8 +114,10 @@ public final class JavaItemModel extends GeneralModel {
                     if (original.get("rotation") instanceof JsonObject pose && pose.has("rescale")) {
                         element.getAsJsonObject("rotation").add("rescale", pose.get("rescale"));
                     }
+                    final JsonObject originalFaces = original.getAsJsonObject("faces");
                     for (var faceEntry : faces.entrySet()) {
-                        final JsonObject authored = original.getAsJsonObject("faces").getAsJsonObject(faceEntry.getKey());
+                        if (originalFaces == null) break;
+                        final JsonObject authored = originalFaces.getAsJsonObject(faceEntry.getKey());
                         if (authored == null) continue;
                         final Direction side = Direction.valueOf(faceEntry.getKey().toUpperCase(Locale.ROOT));
                         final String material = cube.getUvMap().getMaterialInstances().get(side);
