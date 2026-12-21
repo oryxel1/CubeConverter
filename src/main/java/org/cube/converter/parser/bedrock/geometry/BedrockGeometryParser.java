@@ -149,7 +149,7 @@ public class BedrockGeometryParser {
                     cube = new Cube(pivot, position, size, rotation, mirror, UVMap.fromPerfaceUV(cubeObject));
                 }
 
-                cube.setParent(bone.getParent());
+                cube.setParent(bone.getName());
                 cube.setInflate(cubeObject.has("inflate") ? cubeObject.get("inflate").getAsFloat() : boneInflate);
 
                 bone.getCubes().put(i, cube);
