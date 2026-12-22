@@ -23,22 +23,22 @@ package org.cube.converter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.cube.converter.render.MaterialLibrary;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 
 /** Later documents replace definitions by name. Missing or cyclic parents resolve to null. */
 public final class ActorMaterials {
-    private final Map<String, Definition> definitions = new HashMap<>();
+    private final MaterialLibrary<Effective> definitions = new MaterialLibrary<>(
+            new Effective(null, null, "Less", Set.of(), Set.of(), null, null, true));
 
     public boolean contains(String name) {
-        return definitions.containsKey(name);
+        return definitions.contains(name);
     }
 
     public Effective resolve(String name) {
-        return resolve(name, new HashSet<>());
+        return definitions.resolve(name);
     }
 
     public void add(final JsonObject document) {
@@ -50,18 +50,12 @@ public final class ActorMaterials {
             final int separator = entry.getKey().indexOf(':');
             final String name = separator < 0 ? entry.getKey() : entry.getKey().substring(0, separator);
             final String parent = separator < 0 ? null : entry.getKey().substring(separator + 1);
-            this.definitions.put(name, new Definition(parent, entry.getValue().getAsJsonObject().deepCopy()));
+            final JsonObject fields = entry.getValue().getAsJsonObject().deepCopy();
+            this.definitions.put(name, parent, inherited -> apply(fields, inherited));
         }
     }
 
-    private Effective resolve(final String name, final Set<String> ancestors) {
-        final Definition definition = this.definitions.get(name);
-        if (definition == null || ancestors.size() >= 128 || !ancestors.add(name)) return null;
-        final Effective parent = definition.parent == null ? new Effective(null, null, "Less", Set.of(), Set.of(), null, null, true)
-            : this.resolve(definition.parent, ancestors);
-        ancestors.remove(name);
-        if (parent == null) return null;
-        final JsonObject fields = definition.fields;
+    private static Effective apply(JsonObject fields, Effective parent) {
         try {
             boolean verified = parent.verifiedFields;
             for (String key : fields.keySet()) {
@@ -100,7 +94,6 @@ public final class ActorMaterials {
         return result;
     }
 
-    private record Definition(String parent, JsonObject fields) {}
     public record Effective(String vertexShader, String fragmentShader, String depthFunction, Set<String> defines,
                              Set<String> states, String blendSource, String blendDestination, boolean verifiedFields) {}
 }

@@ -1,0 +1,7 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Render array evaluation and material rules'
+
+dependencies {
+    api project(':molang-api')
+}
