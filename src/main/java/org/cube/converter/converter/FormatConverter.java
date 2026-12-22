@@ -106,6 +106,30 @@ public class FormatConverter {
     }
 
     public static JavaItemModel geometryToItemModel(final Map<Direction, String> textureMap, final BedrockGeometryModel geometry, final RotationType type) {
+        return geometryToItemModel(textureMap, geometry, type, Fitting.JAVA_ITEM);
+    }
+
+    /** Available distances from the model origin, before adding Java's horizontal offset. */
+    public record Fitting(float horizontal, float below, float above) {
+        public static final Fitting JAVA_ITEM = new Fitting(24, 16, 32);
+        public static final Fitting UNBOUNDED = new Fitting(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
+
+        public Fitting {
+            if (!(horizontal > 0 && below > 0 && above > 0)
+                    || !Float.isFinite(horizontal) || !Float.isFinite(below) || !Float.isFinite(above))
+                throw new IllegalArgumentException("Expected positive finite fitting limits");
+        }
+
+        private float fit(Position3V point) {
+            float extent = Math.max(Math.abs(point.getX()), Math.abs(point.getZ()));
+            float vertical = point.getY() < 0 ? below : above;
+            return Math.min(horizontal / Math.max(horizontal, extent), vertical / Math.max(vertical, Math.abs(point.getY())));
+        }
+    }
+
+    public static JavaItemModel geometryToItemModel(Map<Direction, String> textureMap, BedrockGeometryModel geometry,
+                                                    RotationType type, Fitting fitting) {
+        Objects.requireNonNull(fitting);
         float scale = 1;
 
         final Map<String, Parent> bones = new HashMap<>();
@@ -143,7 +167,7 @@ public class FormatConverter {
 
                 if (cube.getUvMap().getUvMap().values().stream().anyMatch(Objects::nonNull)) {
                     final Position3V from = cube.getPosition();
-                    scale = Math.min(scale, Math.min(fit(from), fit(from.add(cube.getSize()))));
+                    scale = Math.min(scale, Math.min(fitting.fit(from), fitting.fit(from.add(cube.getSize()))));
                 }
             }
 
@@ -212,14 +236,6 @@ public class FormatConverter {
         cube.getPosition().scale(scale);
         cube.getSize().scale(scale);
         cube.getPivot().scale(scale);
-    }
-
-    private static float fit(final Position3V point) {
-        // Java adds (8, 0, 8) after scaling. Both horizontal axes have 24 units
-        // in either direction, while Y has 16 below the origin and 32 above it.
-        final float horizontal = Math.max(Math.abs(point.getX()), Math.abs(point.getZ()));
-        final float vertical = point.getY() < 0 ? -point.getY() * 2 : point.getY();
-        return Math.min(24 / Math.max(24, horizontal), 32 / Math.max(32, vertical));
     }
 
     // Find the largest angle and use that one.
