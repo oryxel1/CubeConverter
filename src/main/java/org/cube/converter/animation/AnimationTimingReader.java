@@ -1,11 +1,10 @@
 package org.cube.converter.animation;
 
 import com.google.gson.JsonObject;
+import org.cube.converter.animation.AnimationTiming.Loop;
 
-/** Null duration means infer it from channels and events. Null timeUpdate uses the player clock. */
-public record AnimationTiming(Float duration, Loop loop, boolean overridePrevious, Expression weight,
-                              Expression timeUpdate, Expression startDelay, Expression loopDelay) {
-    public enum Loop { ONCE, REPEAT, HOLD }
+public final class AnimationTimingReader {
+    private AnimationTimingReader() {}
 
     public static AnimationTiming read(JsonObject source) {
         Float duration = source.has("animation_length") ? source.get("animation_length").getAsFloat() : null;

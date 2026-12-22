@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChannelSamplerTest {
     @Test
     void samplesTheCorrectSideOfAJumpAndUsesSplineNeighbors() {
-        var track = BoneTrack.read(JsonParser.parseString("""
+        var track = BoneTrackReader.read(JsonParser.parseString("""
                 {"position":{"0":0,"1":{"pre":4,"post":9},"2":"q.key_frame_lerp_time"},
                  "scale":{"0":0,"1":{"post":8,"lerp_mode":"catmullrom"},"2":0}}
                 """).getAsJsonObject(), 4, 3);

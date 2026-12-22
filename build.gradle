@@ -74,7 +74,7 @@ sourceSets.test.java.srcDir 'core/src/test/java'
 
 // Both legacy artifacts include the same runtime bytecode. File dependencies keep
 // the internal projects out of the published POM and Gradle module metadata.
-def runtimeModules = [':molang-api']
+def runtimeModules = [':animation', ':molang-api']
 configure([rootProject, project(':vv-json')]) {
     runtimeModules.each { path ->
         def shared = project(path).sourceSets.main

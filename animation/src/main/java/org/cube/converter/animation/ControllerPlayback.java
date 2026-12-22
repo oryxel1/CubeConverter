@@ -2,6 +2,7 @@ package org.cube.converter.animation;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 /** One instance per actor. The host owns the Molang variable scope and the child animation clocks. */
@@ -10,13 +11,43 @@ public final class ControllerPlayback {
     public record Frame(String current, String outgoing, float outgoingWeight, boolean shortestPath,
                         List<Weighted> animations) {}
 
-    private final AnimationController controller;
+    public interface Definition {
+        String initial();
+        Map<String, ? extends State> states();
+    }
+
+    public interface State {
+        List<? extends Reference> animations();
+        List<? extends Transition> transitions();
+        Map<String, ? extends Variable> variables();
+        List<String> entry();
+        List<String> exit();
+        float blend();
+        boolean shortestPath();
+    }
+
+    public interface Reference {
+        String name();
+        Expression weight();
+    }
+
+    public interface Transition {
+        String target();
+        Expression condition();
+    }
+
+    public interface Variable {
+        Expression input();
+        float remap(float value);
+    }
+
+    private final Definition controller;
     private String current;
     private String outgoing;
     private float elapsed;
     private boolean needsReset;
 
-    public ControllerPlayback(AnimationController controller) {
+    public ControllerPlayback(Definition controller) {
         this.controller = controller;
     }
 
@@ -69,7 +100,7 @@ public final class ControllerPlayback {
         return new Frame(current, outgoing, oldWeight, shortest, List.copyOf(animations));
     }
 
-    private static <E extends Exception> void sample(AnimationController.State state, float weight,
+    private static <E extends Exception> void sample(State state, float weight,
             Molang.Numbers<E> engine, BiConsumer<String, Float> variables, List<Weighted> output) throws E {
         if (weight == 0) return;
         for (var entry : state.variables().entrySet()) {
