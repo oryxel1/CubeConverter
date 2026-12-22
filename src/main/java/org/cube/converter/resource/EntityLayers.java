@@ -20,37 +20,19 @@ package org.cube.converter.resource;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import java.util.Arrays;
-
 /** Select the highest compatible definition within each pack, then inherit across packs. */
 public final class EntityLayers {
     private static final String LEGACY_ROOTS = "animation_controllers";
-    private final int[] target;
+    private final EntityVersions versions;
     private JsonObject resolved;
 
     public EntityLayers(int[] target) {
-        if (target.length != 3 || Arrays.stream(target).anyMatch(n -> n < 0))
-            throw new IllegalArgumentException("Expected a nonnegative engine version triple");
-        this.target = target.clone();
+        versions = new EntityVersions(target);
     }
 
     public void add(Iterable<JsonObject> candidates) {
-        JsonObject best = null;
-        int[] selected = null;
-        boolean conflict = false;
-        for (var candidate : candidates) {
-            var version = engineVersion(candidate.getAsJsonObject("description").get("min_engine_version"));
-            if (Arrays.compare(version, target) > 0) continue;
-            int order = selected == null ? 1 : Arrays.compare(version, selected);
-            if (order > 0) {
-                best = candidate;
-                selected = version;
-                conflict = false;
-            } else if (order == 0 && !best.equals(candidate)) {
-                conflict = true;
-            }
-        }
-        if (conflict) throw new IllegalArgumentException("Ambiguous client entity version");
+        var best = versions.select(candidates, candidate ->
+                engineVersion(candidate.getAsJsonObject("description").get("min_engine_version")));
         if (best == null) return;
         var lower = resolved == null ? null : resolved.getAsJsonObject("description");
         var description = mergeDescriptions(lower, best.getAsJsonObject("description"));

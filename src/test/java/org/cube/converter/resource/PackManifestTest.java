@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PackManifestTest {
     @Test void resolvesExactPackVersionsBeforeDependentsAndIgnoresScriptModules() {
-        var child = PackManifest.read(JsonParser.parseString("""
+        var child = PackManifestReader.read(JsonParser.parseString("""
                 {"header":{"uuid":"00000000-0000-0000-0000-000000000002","version":[1,0,0]},
                 "dependencies":[{"module_name":"@minecraft/server","version":"2.0.0"},
                 {"uuid":"00000000-0000-0000-0000-000000000001","version":"1.0.0"}]}

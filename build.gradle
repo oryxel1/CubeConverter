@@ -70,7 +70,7 @@ description = 'cubeconverter'
 
 // Both legacy artifacts include the same runtime bytecode. File dependencies keep
 // the internal projects out of the published POM and Gradle module metadata.
-def runtimeModules = [':core', ':geometry', ':animation', ':molang-api']
+def runtimeModules = [':resources', ':core', ':geometry', ':animation', ':molang-api']
 configure([rootProject, project(':vv-json')]) {
     def bundled = runtimeModules + (project == rootProject ? [':model-json'] : [])
     bundled.each { path ->
