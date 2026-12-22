@@ -12,6 +12,7 @@ import { actorFor, flags, inputs as actorInputs } from "./actors";
 import { type Preview, prepare, pairedTexture, textureURL } from "./preview";
 import { gallery } from "./example";
 import { defaults, downloadModel, ExportControls } from "./exports";
+import particleLicense from "../../bedrock-json/src/main/resources/META-INF/licenses/brarchive-extractor.txt?url&no-inline";
 import "./style.css";
 
 type Display = ReturnType<typeof mount>;
@@ -964,6 +965,7 @@ function App() {
             its own.
           </p>
           <Callout title="Local preview">
+            The compiled particle reader uses <a href={particleLicense}>brarchive-extractor</a>.
             Files stay in this tab. The studio fetches referenced vanilla controllers and animations
             from Mojang. Pack files take priority. Select a geometry or texture to inspect it
             manually. Enable Follow render controllers to resume automatic selection. Choose an item

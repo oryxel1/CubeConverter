@@ -1136,3 +1136,49 @@ test("Java model import retains implicit UVs, aliases and display transforms", a
   expect(item.textures).toMatchObject(model.textures);
   expect(item.display).toEqual(model.display);
 });
+
+test("a wrapped pack replaces geometry and loads TGA textures from a selected subpack", async ({
+  page,
+}) => {
+  const model = (name: string) =>
+    strToU8(
+      JSON.stringify({
+        format_version: "1.12.0",
+        "minecraft:geometry": [
+          {
+            description: { identifier: "geometry." + name, texture_width: 1, texture_height: 1 },
+            bones: [{ name: "body", cubes: [{ origin: [0, 0, 0], size: [1, 1, 1], uv: [0, 0] }] }],
+          },
+        ],
+      }),
+    );
+  const pack = zipSync({
+    "wrap/manifest.json": strToU8(
+      JSON.stringify({
+        header: { uuid: "eca21e70-23dd-4e8f-8562-98ef4614733f", version: [1, 0, 0] },
+        subpacks: [{ folder_name: "winter/high" }],
+      }),
+    ),
+    "wrap/models/body.json": model("base"),
+    "wrap/subpacks/winter/high/models/body.json": model("winter"),
+    "wrap/subpacks/winter/high/textures/winter.tga": new Uint8Array([
+      0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 128, 0, 0, 255,
+    ]),
+  });
+  await page.goto("/?example=pip");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "winter.mcpack",
+      mimeType: "application/zip",
+      buffer: Buffer.from(pack),
+    });
+  await expect(page.locator("small")).toContainText("geometry.base");
+  await page.getByLabel("Subpack 1").selectOption("winter/high");
+  await expect(page.locator("small")).toContainText("geometry.winter");
+  await expect(page.getByLabel("Texture", { exact: true }).locator("option:checked")).toContainText(
+    "winter.tga",
+  );
+  await page.getByLabel("Subpack 1").selectOption("");
+  await expect(page.locator("small")).toContainText("geometry.base");
+});

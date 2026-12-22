@@ -12,8 +12,10 @@ public final class PackLayout {
     private final String prefix;
 
     public PackLayout(String folder) {
-        if (folder.contains("/") || folder.contains("\\") || folder.equals(".") || folder.equals(".."))
-            throw new IllegalArgumentException("Invalid subpack folder");
+        if (!folder.isEmpty()) for (String part : folder.split("/", -1)) {
+            if (part.isEmpty() || part.contains("\\") || part.equals(".") || part.equals(".."))
+                throw new IllegalArgumentException("Invalid subpack folder");
+        }
         this.folder = folder;
         this.prefix = folder.isEmpty() ? "" : SUBPACKS + folder + "/";
     }

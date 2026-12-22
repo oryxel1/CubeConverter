@@ -1,7 +1,7 @@
 package net.pistonmaster.cubeconverter.demo;
 
 import net.pistonmaster.cubeconverter.data.bedrock.controller.RenderEvaluation;
-import net.pistonmaster.cubeconverter.resource.TgaImage;
+import net.pistonmaster.cubeconverter.resource.TgaTexture;
 import org.teavm.jso.JSExportClasses;
 import org.teavm.jso.typedarrays.Int32Array;
 import org.teavm.jso.JSObject;
@@ -34,7 +34,7 @@ public final class Browser {
         return result;
     }
 
-    static JSObject image(TgaImage image) {
+    static JSObject image(TgaTexture image) {
         JSMapLike<JSObject> result = JSObjects.createWithoutProto();
         result.set("width", JSNumber.valueOf(image.width()));
         result.set("height", JSNumber.valueOf(image.height()));

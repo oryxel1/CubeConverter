@@ -18,6 +18,14 @@ class PosePlaybackTest {
         assertEquals(170, before.rotation().x());
     }
 
+    @Test void delayConsumesOnlyTheWaitingPartOfTheFirstActiveTick() {
+        var clock = new ClipClock(1, AnimationTiming.Loop.ONCE);
+        assertNull(clock.tick(.25F, () -> .5, Float::sum, () -> 0));
+        var active = clock.tick(.5F, () -> .5, Float::sum, () -> 0);
+        assertEquals(.25F, active.delta());
+        assertEquals(.25F, active.to());
+    }
+
     @Test void ticksDispatchOnceAtTheBoundaryAndRestartTheWindowAfterWrapping() {
         var clock = new ClipClock(1, AnimationTiming.Loop.REPEAT);
         var first = clock.tick(1, () -> 1, Float::sum, () -> 0);

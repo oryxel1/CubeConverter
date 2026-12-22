@@ -21,7 +21,7 @@ package net.pistonmaster.cubeconverter.resource;
  * Decodes TGA textures with the rules of the stb_image loader in the native client: true-color, grayscale and
  * color-mapped images, each optionally run-length encoded.
  */
-public final class TgaImage {
+public final class TgaTexture {
 
     private static final int HEADER_SIZE = 18;
 
@@ -29,7 +29,7 @@ public final class TgaImage {
     private final int height;
     private final int[] argb;
 
-    private TgaImage(int width, int height, int[] argb) {
+    private TgaTexture(int width, int height, int[] argb) {
         this.width = width;
         this.height = height;
         this.argb = argb;
@@ -41,7 +41,7 @@ public final class TgaImage {
     /** Caller-owned pixels, top row first, with eight bits per channel. */
     public int[] argb() { return argb; }
 
-    public static TgaImage read(final byte[] data, final long maxPixels) {
+    public static TgaTexture read(final byte[] data, final long maxPixels) {
         if (data.length < HEADER_SIZE) {
             throw new IllegalArgumentException("Truncated TGA header");
         }
@@ -104,7 +104,7 @@ public final class TgaImage {
                 pixels[y * width + x] = color;
             }
         }
-        return new TgaImage(width, height, pixels);
+        return new TgaTexture(width, height, pixels);
     }
 
     private static boolean supportedDepth(final int bits, final boolean grey) {

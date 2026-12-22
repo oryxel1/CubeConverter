@@ -6,7 +6,7 @@
  * Copyright (C) 2023-2026 ViaVersion and contributors
  *
  * MCB decoding derives from brarchive-extractor under the MIT license.
- * See assets/viafabricplus-bedrock/licenses/brarchive-extractor.txt.
+ * See META-INF/licenses/brarchive-extractor.txt.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by

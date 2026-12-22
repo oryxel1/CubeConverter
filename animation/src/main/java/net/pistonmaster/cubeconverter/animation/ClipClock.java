@@ -9,7 +9,7 @@ public final class ClipClock {
         float time(float previous, float delta);
     }
 
-    public record Window(float from, float to) {
+    public record Window(float from, float to, float delta) {
         public boolean contains(float time) { return from < time && time <= to; }
     }
 
@@ -65,7 +65,7 @@ public final class ClipClock {
             }
         }
         if (stopped()) return null;
-        Window window = new Window(previous, time);
+        Window window = new Window(previous, time, delta);
         previous = time;
         return window;
     }

@@ -42,7 +42,7 @@ import net.pistonmaster.cubeconverter.resource.ModelComposition;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
 import net.pistonmaster.cubeconverter.resource.ResourceStack;
-import net.pistonmaster.cubeconverter.resource.TgaImage;
+import net.pistonmaster.cubeconverter.resource.TgaTexture;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
@@ -274,7 +274,7 @@ public final class Viewer {
 
     @JSExport
     public static JSObject tga(byte[] bytes, int maxPixels) {
-        return Browser.image(TgaImage.read(bytes, maxPixels));
+        return Browser.image(TgaTexture.read(bytes, maxPixels));
     }
 
     @JSExport
