@@ -43,22 +43,48 @@ export async function prepare(
   texture: number,
   automatic: boolean,
   follow: boolean,
+  manual = false,
+  composition?: { index: number; parent: string },
 ) {
   const Viewer = await runtime;
   const entry = pack.models[index];
   const java = await run(() => new Viewer(entry.doc, entry.index));
-  const actor = automatic ? actorFor(pack, index) : undefined;
+  const actor = actorFor(pack, index);
   const data = actor && description(actor);
   const scenes: Scene[] = [];
   const names = new Set(Object.values(data?.geometry ?? {}));
-  const fallback = pack.textures[texture]?.url;
-  const variants = follow ? pack.models.filter((m) => m !== entry && names.has(m.label)) : [];
+  const query = data?.queryable_geometry;
+  const queryId = query && (data?.geometry?.[query.replace(/^geometry[.]/i, "")] ?? query);
+  const variants = pack.models.filter(
+    (m) => m !== entry && ((automatic && follow && names.has(m.label)) || m.label === queryId),
+  );
+  const skeleton = pack.skeletons?.find((m) => m.label === queryId);
+  if (skeleton) variants.push(skeleton);
+  let fallback: string | undefined = pack.textures[texture]?.url;
+  const graph = actor ? await resources(pack, actor, automatic) : undefined;
+  if (graph) {
+    await run(() => java.actor(graph));
+    await run(() => java.follow(follow && automatic));
+    if (!manual) {
+      const pairs: Record<string, string[]> = JSON.parse(await run(() => java.bindings()));
+      const choices = new Set(
+        (pairs[entry.label] ?? []).map((path) => textureURL(pack, path)).filter(Boolean),
+      );
+      if (choices.size === 1) fallback = [...choices][0];
+    }
+  }
   if (variants.length > 64) throw Error("Too many geometry variants for this actor.");
   for (const item of [entry, ...variants]) {
     if (item !== entry) await run(() => java.variant(item.doc, item.index));
-    if (item.doc.includes("texture_meshes")) {
-      const doc = JSON.parse(item.doc);
-      const geometry = doc["minecraft:geometry"]?.[item.index] ?? doc[item.label];
+    if (composition && item === entry) {
+      const part = pack.models[composition.index];
+      await run(() => java.compose(part.doc, part.index, composition.parent));
+    }
+    const parts = composition && item === entry ? [item, pack.models[composition.index]] : [item];
+    for (const source of parts) {
+      if (!source.doc.includes("texture_meshes")) continue;
+      const doc = JSON.parse(source.doc);
+      const geometry = doc["minecraft:geometry"]?.[source.index] ?? doc[source.label];
       const aliases = new Set<string>();
       for (const bone of geometry?.bones ?? [])
         for (const mesh of bone.texture_meshes ?? []) {
@@ -72,17 +98,21 @@ export async function prepare(
     }
     scenes.push(JSON.parse(await run(() => java.scene())));
   }
-  if (!scenes.some((s) => s.bones.some((b) => b.boxes.length)))
-    throw Error("No visible cubes in this model.");
-  if (actor) {
-    const graph = await resources(pack, actor, follow);
-    await run(() => java.actor(graph));
-  }
+  if (!scenes.some((s) => s.bones.some((b) => b.boxes.length || b.polygons.length)))
+    throw Error("No visible geometry in this model.");
+  const options: { heldItemScale: number; heldItemIgnoresLighting?: boolean; hideArmor?: boolean } =
+    JSON.parse(await run(() => java.options()));
   const materials: Record<
     string,
-    { defines: string[]; states: string[]; blendDestination?: string; depthFunction?: string }
+    {
+      defines: string[];
+      states: string[];
+      blendSource?: string;
+      blendDestination?: string;
+      depthFunction?: string;
+    }
   > = JSON.parse(await run(() => java.materials()));
-  return { java, scenes, data, pack, materials, fallback, follow: follow && automatic };
+  return { java, scenes, options, data, pack, materials, fallback, follow: follow && automatic };
 }
 
 export type Preview = Awaited<ReturnType<typeof prepare>>;

@@ -486,3 +486,242 @@ test("a dependent pack inherits geometry from its base when opened first", async
   await expect(page.locator("small")).toContainText("geometry.child · 2 bones · 2 cubes");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("polygon-only packs respect depth, custom blending and actor tints", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const json = (doc: unknown) => strToU8(JSON.stringify(doc));
+  const files = zipSync({
+    "mesh.json": json({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.flag", texture_width: 16, texture_height: 16 },
+          bones: [
+            {
+              name: "flag",
+              pivot: [0, 0, 0],
+              poly_mesh: {
+                positions: [
+                  [-4, 0, 0],
+                  [-4, 8, 0],
+                  [4, 8, 0],
+                  [4, 0, 0],
+                ],
+                normals: [[0, 0, -1]],
+                uvs: [
+                  [0, 16],
+                  [0, 0],
+                  [16, 0],
+                  [16, 16],
+                ],
+                polys: [
+                  [
+                    [0, 0, 0],
+                    [1, 0, 1],
+                    [2, 0, 2],
+                    [3, 0, 3],
+                  ],
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }),
+    "actor.json": json({
+      "minecraft:client_entity": {
+        description: {
+          identifier: "demo:flag",
+          geometry: { default: "geometry.flag" },
+          textures: { default: "textures/flag" },
+          materials: { base: "flag", hidden: "never", clear: "clear" },
+          render_controllers: ["controller.render.flag"],
+        },
+      },
+    }),
+    "flag.material": json({
+      materials: {
+        flag: { defines: ["EMISSIVE"], states: ["DisableCulling"] },
+        "never:flag": { depthFunc: "Never" },
+        "clear:flag": { blendSrc: "Zero", blendDst: "One" },
+      },
+    }),
+    "render.json": json({
+      render_controllers: {
+        "controller.render.flag": {
+          geometry: "Geometry.default",
+          textures: ["Texture.default"],
+          arrays: {
+            materials: { "Array.look": ["Material.base", "Material.hidden", "Material.clear"] },
+          },
+          materials: [{ "*": "Array.look[q.is_sneaking + 2*q.is_sprinting]" }],
+          is_hurt_color: { r: 1, g: 0, b: 0, a: 1 },
+          on_fire_color: { r: 0, g: 1, b: 0, a: 1 },
+        },
+      },
+    }),
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "flag.zip", mimeType: "application/zip", buffer: Buffer.from(files) });
+  await expect(page.locator("small")).toContainText("0 cubes · 1 polygons", { timeout: 30000 });
+  const canvas = page.locator("canvas");
+  await page.getByRole("button", { name: "Actor inputs" }).click();
+  const check = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  const plain = await canvas.screenshot();
+  await check("Hurt").check();
+  await expect.poll(async () => (await canvas.screenshot()).equals(plain)).toBe(false);
+  const hurt = await canvas.screenshot();
+  await check("On fire").check();
+  await expect.poll(async () => (await canvas.screenshot()).equals(hurt)).toBe(false);
+  const fire = await canvas.screenshot();
+  await check("Sneaking").check();
+  await expect(page.getByLabel("Rendered layers")).toContainText("never");
+  const hidden = await canvas.screenshot();
+  expect(hidden.equals(fire)).toBe(false);
+  await check("Sneaking").uncheck();
+  await check("Sprinting").check();
+  await expect(page.getByLabel("Rendered layers")).toContainText("clear");
+  await expect.poll(async () => (await canvas.screenshot()).equals(hidden)).toBe(true);
+});
+
+test("equipped geometry follows the slot binding and shared atlas composition exports both parts", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const json = (doc: unknown) => strToU8(JSON.stringify(doc));
+  const bone = (name: string, x: number) => ({
+    name,
+    pivot: [x, 0, 0],
+    cubes: [{ origin: [x, 0, 0], size: [2, 2, 2], uv: [0, 0] }],
+  });
+  const files = zipSync({
+    "models.json": json({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.owner", texture_width: 16, texture_height: 16 },
+          bones: [bone("leftitem", -3), bone("rightitem", 3)],
+        },
+        {
+          description: { identifier: "geometry.tool", texture_width: 16, texture_height: 16 },
+          bones: [
+            {
+              ...bone("grip", 0),
+              binding: "q.item_slot_to_bone_name(c.item_slot)",
+              cubes: [{ origin: [0, 0, 0], size: [1, 6, 1], uv: [0, 0] }],
+            },
+          ],
+        },
+      ],
+    }),
+    "tool.json": json({
+      "minecraft:attachable": {
+        description: {
+          identifier: "demo:tool",
+          geometry: { default: "geometry.tool" },
+          item: { "demo:tool": "1" },
+        },
+      },
+    }),
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "tool.zip", mimeType: "application/zip", buffer: Buffer.from(files) });
+  await expect(page.locator("small")).toContainText("geometry.owner", { timeout: 30000 });
+  await page.getByRole("button", { name: "Attachments and effects" }).click();
+  await page.getByLabel("Equipment", { exact: true }).selectOption("2");
+  const anchor = page.getByLabel("Attach to", { exact: true });
+  await expect(anchor).toHaveValue("Bone · rightitem");
+  await expect(page.getByLabel("Bound item")).toHaveText("demo:tool");
+  const right = await page.locator("canvas").screenshot();
+  await page.getByLabel("Item slot").selectOption("slot.weapon.offhand");
+  await expect(anchor).toHaveValue("Bone · leftitem");
+  await expect
+    .poll(async () => (await page.locator("canvas").screenshot()).equals(right))
+    .toBe(false);
+  await page.getByRole("checkbox", { name: "Compose with shared atlas" }).check();
+  await expect(page.locator("small")).toContainText("3 bones · 3 cubes");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export Java" }).click();
+  expect(JSON.parse(await readFile(await (await download).path(), "utf8")).elements).toHaveLength(
+    3,
+  );
+});
+
+test("manual inspection pairs different aliases, honors explicit texture choices and stops one-shot clips", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const json = (doc: unknown) => strToU8(JSON.stringify(doc));
+  const png = Buffer.from(
+    await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]),
+    "base64",
+  );
+  const files = zipSync({
+    "models.json": json({
+      format_version: "1.12.0",
+      "minecraft:geometry": ["one", "two"].map((id, i) => ({
+        description: { identifier: "geometry." + id, texture_width: 16, texture_height: 16 },
+        bones: [
+          {
+            name: "body",
+            pivot: [i, 0, 0],
+            cubes: [{ origin: [0, 0, 0], size: [2, 2, 2], uv: [0, 0] }],
+          },
+        ],
+      })),
+    }),
+    "textures/two.png": png,
+    "textures/stripe.png": png,
+    "actor.json": json({
+      "minecraft:client_entity": {
+        description: {
+          identifier: "demo:layers",
+          geometry: { a: "geometry.one", b: "geometry.two" },
+          textures: { red: "textures/two", blue: "textures/stripe" },
+          render_controllers: ["controller.render.pair"],
+        },
+      },
+    }),
+    "render.json": json({
+      render_controllers: {
+        "controller.render.pair": {
+          arrays: {
+            geometries: { "Array.models": ["Geometry.a", "Geometry.b"] },
+            textures: { "Array.skins": ["Texture.red", "Texture.blue"] },
+          },
+          geometry: "Array.models[q.variant]",
+          textures: ["Array.skins[q.variant]"],
+        },
+      },
+    }),
+    "motion.json": json({
+      animations: {
+        "animation.jump": {
+          animation_length: 0.25,
+          start_delay: 0.25,
+          bones: { body: { position: [0, 1, 0] } },
+        },
+      },
+    }),
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "pair.zip", mimeType: "application/zip", buffer: Buffer.from(files) });
+  await expect(page.locator("small")).toContainText("geometry.one", { timeout: 30000 });
+  await page.getByLabel("Geometry", { exact: true }).selectOption("1");
+  await expect(page.locator("small")).toContainText("geometry.two");
+  const texture = page.getByLabel("Texture", { exact: true });
+  await expect(texture.locator("option:checked")).toHaveText("textures/stripe.png");
+  await texture.selectOption("0");
+  await page.getByLabel("Animation", { exact: true }).selectOption("0");
+  await expect(page.locator(".time output")).toContainText("0.00 / 0.50");
+  await expect(texture.locator("option:checked")).toHaveText("textures/two.png");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator(".time output")).toContainText("0.50 / 0.50");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+});

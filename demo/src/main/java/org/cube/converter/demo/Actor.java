@@ -6,7 +6,6 @@ import org.cube.converter.animation.AnimationClip;
 import org.cube.converter.animation.AnimationController;
 import org.cube.converter.animation.AnimationEvents;
 import org.cube.converter.animation.AnimationGraph;
-import org.cube.converter.animation.AnimationTiming;
 import org.cube.converter.animation.ControllerPlayback;
 import org.cube.converter.animation.Molang;
 import org.cube.converter.data.bedrock.BedrockEntityData;
@@ -108,20 +107,19 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
     }
 
     private final class Child {
-        final AnimationClip clip;
+        final ClipPlayer clip;
         final Player player;
-        float clock;
         boolean finished;
-        boolean initialized;
 
         Child(String id) {
-            clip = resolvedClip(id);
+            var animation = resolvedClip(id);
+            clip = animation == null ? null : new ClipPlayer(viewer, animation);
             player = resolvedController(id) == null ? null : new Player(id);
         }
 
         void reset() {
-            clock = 0;
-            finished = initialized = false;
+            finished = false;
+            if (clip != null) clip.reset();
             if (player != null) player.reset();
         }
 
@@ -135,29 +133,8 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
                 if (before != null) pose.weight(before, weight);
                 states.add(player.id.substring(player.id.lastIndexOf('.') + 1) + " / " + player.current().name);
             } else if (clip != null) {
-                var timing = clip.timing();
-                if (!initialized) clock = -engine.value(timing.startDelay());
-                float from = initialized ? clock : -1;
-                initialized = true;
-                viewer.query("anim_time", clock);
-                clock = timing.timeUpdate() == null ? clock + delta : engine.value(timing.timeUpdate());
-                if (clock < 0) return;
-                float length = clip.length();
-                finished = length > 0 && clock >= length;
-                viewer.events(clip.events(), from, length > 0 ? Math.min(clock, length) : clock);
-                if (finished && timing.loop() == AnimationTiming.Loop.REPEAT) {
-                    float delay = Math.max(0, engine.value(timing.loopDelay()));
-                    // A seek can cross several complete loops. Bound script execution for tiny durations.
-                    float period = length + delay;
-                    int loops = (int) ((clock - length) / period);
-                    for (int i = 0; i < Math.min(loops, 32); i++) viewer.events(clip.events(), -1, length);
-                    clock = (clock - length) % period - delay;
-                    if (clock >= 0) viewer.events(clip.events(), -1, clock);
-                    if (clock < 0) return;
-                } else if (finished && timing.loop() == AnimationTiming.Loop.ONCE && clock > length) return;
-                float time = length > 0 ? Math.min(length, clock) : clock;
-                viewer.query("anim_time", time);
-                pose.apply(clip, time, weight * engine.value(timing.weight()));
+                clip.play(delta, weight, pose);
+                finished = clip.finished;
             }
         }
     }

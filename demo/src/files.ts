@@ -6,6 +6,7 @@ import type { example } from "./example";
 
 export type Pack = typeof example & {
   library?: Library;
+  skeletons?: typeof example.models;
   paths?: Record<string, string>;
   sounds?: Record<string, string>;
   soundNames?: Record<string, string>;
@@ -65,15 +66,14 @@ export async function read(files: FileList) {
     if (models || Object.keys(json).some((k) => k.startsWith("geometry."))) geometry.add(doc);
     if (Array.isArray(models))
       models.forEach((g, index) => {
-        if (
-          typeof g?.description?.identifier === "string" &&
-          Array.isArray(g.bones) &&
-          g.bones.some(
-            (b: { cubes?: unknown[]; texture_meshes?: unknown[] }) =>
-              b?.cubes?.length || b?.texture_meshes?.length,
-          )
-        )
-          pack.models.push({ label: g.description.identifier, index, doc });
+        if (typeof g?.description?.identifier !== "string" || !Array.isArray(g.bones)) return;
+        const drawable = g.bones.some(
+          (b: { cubes?: unknown[]; texture_meshes?: unknown[]; poly_mesh?: unknown }) =>
+            b?.cubes?.length || b?.texture_meshes?.length || b?.poly_mesh,
+        );
+        // Query geometry can be a skeleton with no drawable elements.
+        const list = drawable ? pack.models : (pack.skeletons ??= []);
+        list.push({ label: g.description.identifier, index, doc });
       });
     for (const key of Object.keys(json)) {
       if (key.startsWith("geometry.") && key.includes(":geometry.")) {

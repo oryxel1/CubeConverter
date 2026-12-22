@@ -12,8 +12,10 @@ import org.cube.converter.animation.Expression.Constant;
 import org.cube.converter.animation.Expression.Script;
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.data.bedrock.BedrockEntityData;
+import org.cube.converter.data.bedrock.BedrockEntityOptions;
 import org.cube.converter.geometry.PoseTransforms;
 import org.cube.converter.model.GeometryQueries;
+import org.cube.converter.model.element.BoneGeometry;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.model.element.TextureMeshExtruder;
@@ -26,6 +28,7 @@ import org.cube.converter.molang.runtime.value.Function;
 import org.cube.converter.molang.runtime.value.MutableObjectBinding;
 import org.cube.converter.molang.runtime.value.Value;
 import org.cube.converter.resource.BoneMaterials;
+import org.cube.converter.resource.ModelComposition;
 import org.cube.converter.resource.PackManifest;
 import org.cube.converter.resource.PackManifestReader;
 import org.cube.converter.resource.ResourceStack;
@@ -57,10 +60,15 @@ public final class Viewer {
     private final MutableObjectBinding queries = new MutableObjectBinding();
     private final Map<String, List<Expression>> scripts = new HashMap<>();
     private final MoLangEngine.Evaluation evaluator;
-    private AnimationClip clip;
+    private ClipPlayer player;
+    private boolean repeat;
+    private boolean following = true;
+    private Map<String, GeometryQueries.Pivot> pivots;
+    private final MutableObjectBinding context = new MutableObjectBinding();
+    private BedrockEntityOptions options = BedrockEntityOptions.EMPTY;
+    private String hideHeldItems;
     private Actor actor;
     private float previous;
-    private float clipTime;
     private float distance;
     private MutableObjectBinding variables = new MutableObjectBinding();
     private final Map<String, BedrockGeometryModel> models = new LinkedHashMap<>();
@@ -69,14 +77,15 @@ public final class Viewer {
     private final List<Effect> effects = new ArrayList<>();
     private record Effect(String kind, String id, String locator, boolean attached) {}
     private record Frame(Map<String, float[][]> poses, Map<String, Map<String, float[]>> locators,
-                         List<Surfaces.Layer> layers, List<Effect> effects, String state) {}
-    private boolean sampled;
+                         List<Surfaces.Layer> layers, List<Effect> effects, String state, boolean finished, boolean hideItem,
+                         boolean hurt, boolean onFire, String item) {}
 
     public static String resolve(String input) { return Library.resolve(input).toString(); }
 
     public void variant(String document, int index) {
         selected = BedrockGeometryModel.fromJson(document).get(index);
         models.put(selected.getIdentifier(), selected);
+        resolvePivots();
     }
 
     List<String> boneNames(String id) {
@@ -86,6 +95,57 @@ public final class Viewer {
 
     void surfaces(BedrockEntityData data, JsonObject resources) {
         surfaces = new Surfaces(this, scope, data, resources);
+        options = data.getOptions();
+        hideHeldItems = data.getScripts().hideHeldItems();
+        resolvePivots();
+    }
+
+    private void resolvePivots() {
+        if (surfaces == null) return;
+        var data = surfaces.entity();
+        String id = options.queryableGeometry();
+        if (id != null) {
+            String alias = id.toLowerCase(Locale.ROOT);
+            if (alias.startsWith("geometry.")) alias = alias.substring(9);
+            pivots = GeometryQueries.pivots(models.getOrDefault(data.getGeometries().getOrDefault(alias, id), model));
+        }
+    }
+
+    public String options() {
+        return JSON.toJson(options);
+    }
+
+    public void follow(boolean enabled) {
+        following = enabled;
+    }
+
+    public String bindings() {
+        return surfaces == null ? "{}" : JSON.toJson(surfaces.bindings());
+    }
+
+    private String activeItem() {
+        for (var entry : options.itemBindings().entrySet()) {
+            if (entry.getValue().isBlank() || number(entry.getValue()) != 0) return entry.getKey();
+        }
+        return options.itemBindings().isEmpty() ? null : "";
+    }
+
+    public String itemBone(String slot) {
+        context.set("is_first_person", Value.of(false));
+        context.set("item_slot", Value.of(slot));
+        for (var bone : model.getParents()) {
+            var fields = bone.getGeometry().toJson();
+            if (fields.has("binding")) return name(fields.get("binding").getAsString());
+        }
+        return "";
+    }
+
+    public void compose(String doc, int index, String parent) {
+        var part = BedrockGeometryModel.fromJson(doc).get(index);
+        selected = ModelComposition.attach(selected, part, "part.", parent);
+        models.put(selected.getIdentifier(), selected);
+        pivots = GeometryQueries.pivots(selected);
+        resolvePivots();
     }
 
     public String materials() {
@@ -110,7 +170,7 @@ public final class Viewer {
         model = BedrockGeometryModel.fromJson(document).get(index);
         selected = model;
         models.put(model.getIdentifier(), model);
-        var pivots = GeometryQueries.pivots(model);
+        pivots = GeometryQueries.pivots(model);
         queries.set("get_default_bone_pivot", (Function<Object>) (ctx, args) -> {
             if (args.length() != 2) return Value.of(0);
             var bone = args.next().eval();
@@ -123,7 +183,15 @@ public final class Viewer {
         scope.set("query", queries);
         scope.set("variable", variables);
         scope.set("v", variables);
-        var context = new MutableObjectBinding();
+        queries.set("item_slot_to_bone_name", (Function<Object>) (ctx, args) -> {
+            if (args.length() != 1) return Value.of("");
+            return Value.of(switch (args.next().eval().getAsString()) {
+                case "slot.weapon.mainhand" -> "rightitem";
+                case "slot.weapon.offhand" -> "leftitem";
+                case "slot.armor.head" -> "head";
+                default -> "";
+            });
+        });
         context.set("is_first_person", Value.of(true));
         scope.set("c", context);
         scope.set("context", context);
@@ -148,7 +216,7 @@ public final class Viewer {
 
     private record Box(Position3V position, Position3V size, Position3V pivot, Position3V rotation, float inflate,
                        Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv, String texture) {}
-    private record Bone(String name, String parent, Position3V pivot, List<Box> boxes) {}
+    private record Bone(String name, String parent, Position3V pivot, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
     private record Scene(String name, Position2V size, List<Bone> bones) {}
 
     private static Box box(Cube cube) {
@@ -193,7 +261,9 @@ public final class Viewer {
 
     public String scene() {
         return JSON.toJson(new Scene(selected.getIdentifier(), selected.getTextureSize(), selected.getParents().stream()
-                .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), boxes(bone))).toList()));
+                .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), boxes(bone),
+                        bone.getGeometry().neverRender() ? List.of() : bone.getGeometry().polygons(
+                                selected.getTextureSize().getX(), selected.getTextureSize().getY(), 65536, 65536))).toList()));
     }
 
     public String select(String geometry, String pattern) {
@@ -202,12 +272,17 @@ public final class Viewer {
     }
 
     public float animate(String body) {
-        clip = body.isEmpty() ? null : AnimationClip.read(JsonParser.parseString(body).getAsJsonObject(),
+        actor = null;
+        surfaces = null;
+        var clip = body.isEmpty() ? null : AnimationClip.read(JsonParser.parseString(body).getAsJsonObject(),
                 1024, 4096, 1024, 3600);
+        player = clip == null ? null : new ClipPlayer(this, clip);
+        repeat = clip != null && clip.timing().loop() == AnimationTiming.Loop.REPEAT;
         if (clip == null) return 0;
         // Expression-driven loops often have no last key. Give them a scrub window.
-        return clip.length() == 0 && clip.timing().loop() == AnimationTiming.Loop.REPEAT
-                ? 4 : clip.length();
+        float start = clip.timing().startDelay() instanceof Constant c ? Math.max(0, c.value()) : 0;
+        float gap = repeat && clip.timing().loopDelay() instanceof Constant c ? Math.max(0, c.value()) : 0;
+        return start + (clip.length() == 0 && repeat ? 4 : clip.length()) + gap;
     }
 
     public void actor(String resources) {
@@ -264,7 +339,7 @@ public final class Viewer {
     public String draw(float time, float speed, String inputs) {
         effects.clear();
         if (time < previous) {
-            sampled = false;
+            if (player != null) player.reset();
             previous = distance = 0;
             if (actor != null) actor.reset();
             query("any_animation_finished", 0);
@@ -273,8 +348,6 @@ public final class Viewer {
             scope.set("variable", variables);
             scope.set("v", variables);
         }
-        float from = sampled ? clipTime : -1;
-        sampled = true;
         float delta = time - previous;
         previous = time;
         distance += speed * delta;
@@ -297,12 +370,8 @@ public final class Viewer {
                 actor.reset();
                 throw failure;
             }
-        } else if (clip != null) {
-            if (clip.timing().timeUpdate() instanceof Script update) time = evaluate(update, time, 0);
-            query("anim_time", time);
-            events(clip.events(), time < from ? -1 : from, time);
-            clipTime = time;
-            pose.apply(clip, time, 1);
+        } else if (player != null) {
+            player.play(delta, 1, pose);
         }
         return JSON.toJson(pose.render());
     }
@@ -430,8 +499,11 @@ public final class Viewer {
                 locators.put(geometry.getIdentifier(), points);
                 poses.put(geometry.getIdentifier(), matrices);
             }
-            return new Frame(poses, locators, surfaces != null && surfaces.available() ? surfaces.evaluate() : null,
-                    effects, status());
+            return new Frame(poses, locators, following && surfaces != null && surfaces.available() ? surfaces.evaluate() : null,
+                    effects, status(), player != null && player.finished && !repeat,
+                    Boolean.FALSE.equals(options.enableAttachables()) ||
+                            (hideHeldItems != null && !hideHeldItems.isBlank() && number(hideHeldItems) != 0),
+                    number("q.is_hurt") != 0, number("q.is_on_fire") != 0, activeItem());
         }
     }
 

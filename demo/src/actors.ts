@@ -3,6 +3,11 @@ import { parse } from "jsonc-parser";
 import { index, revision } from "./vanilla.json";
 
 type Description = {
+  queryable_geometry?: string;
+  held_item_scale?: number;
+  held_item_ignores_lighting?: boolean;
+  hide_armor?: boolean;
+  enable_attachables?: boolean;
   render_controllers?: (string | Record<string, string>)[];
   textures?: Record<string, string>;
   sound_effects?: Record<string, string>;
@@ -10,7 +15,7 @@ type Description = {
   geometry?: Record<string, string>;
   animations?: Record<string, string>;
   animation_controllers?: Record<string, string>[];
-  scripts?: { animate?: unknown[] };
+  scripts?: { animate?: unknown[]; hide_held_items?: string };
   identifier: string;
 };
 type Actor = { description: Description };
@@ -59,7 +64,14 @@ export function actorFor(pack: Pack, model: number) {
   return pack.library?.actors.find((doc) => {
     const data = description(doc)!;
     return (
-      (data.render_controllers?.length ||
+      (doc["minecraft:attachable"] ||
+        data.queryable_geometry ||
+        data.held_item_scale ||
+        data.held_item_ignores_lighting ||
+        data.hide_armor ||
+        data.enable_attachables !== undefined ||
+        data.scripts?.hide_held_items ||
+        data.render_controllers?.length ||
         data.scripts?.animate?.length ||
         data.animation_controllers?.length) &&
       Object.values(data.geometry ?? {}).includes(pack.models[model].label)
@@ -97,14 +109,16 @@ function vanilla(path: string) {
   return request;
 }
 
-export async function resources(pack: Pack, actor: Document, follow: boolean) {
+export async function resources(pack: Pack, actor: Document, playback: boolean) {
   const data = description(actor)!;
   const ids = [
-    ...Object.values(data.animations ?? {}),
-    ...(follow ? (data.render_controllers ?? []) : []).flatMap((ref) =>
+    ...Object.values(playback ? (data.animations ?? {}) : {}),
+    ...(data.render_controllers ?? []).flatMap((ref) =>
       typeof ref === "string" ? [ref] : Object.keys(ref),
     ),
-    ...(data.animation_controllers ?? []).flatMap((entry) => Object.values(entry)),
+    ...(playback ? (data.animation_controllers ?? []) : []).flatMap((entry) =>
+      Object.values(entry),
+    ),
   ];
   const needed = new Set(ids);
   const clips = Object.fromEntries(
@@ -151,6 +165,7 @@ export async function resources(pack: Pack, actor: Document, follow: boolean) {
 export const flags = {
   is_enchanted: "Enchanted",
   is_chested: "Chested",
+  is_hurt: "Hurt",
   is_on_fire: "On fire",
   is_swimming: "Swimming",
   is_attacking: "Attacking",

@@ -3,6 +3,7 @@ package org.cube.converter.demo;
 import com.google.gson.JsonObject;
 import org.cube.converter.data.bedrock.BedrockEntityData;
 import org.cube.converter.data.bedrock.controller.BedrockRenderController;
+import org.cube.converter.data.bedrock.controller.ModelBindings;
 import org.cube.converter.data.bedrock.controller.RenderEvaluation;
 import org.cube.converter.molang.runtime.Scope;
 import org.cube.converter.molang.runtime.value.MutableObjectBinding;
@@ -44,6 +45,18 @@ final class Surfaces {
         values.forEach((key, value) -> binding.set(key, Value.of(value)));
         scope.set(name, binding);
     }
+
+    Map<String, List<String>> bindings() {
+        var result = new HashMap<String, List<String>>();
+        for (var pair : ModelBindings.collect(entity, definitions::get)) {
+            String id = entity.getGeometries().get(pair.geometry());
+            String path = entity.getTextures().get(pair.texture());
+            if (id != null && path != null) result.computeIfAbsent(id, k -> new ArrayList<>()).add(path);
+        }
+        return result;
+    }
+
+    BedrockEntityData entity() { return entity; }
 
     boolean available() {
         return entity.getControllers().stream().anyMatch(ref -> definitions.containsKey(ref.identifier()));

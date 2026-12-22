@@ -14,10 +14,11 @@ interface Box {
   faces: Record<string, number[]>;
   turns: Record<string, number>;
 }
+type Vertex = { position: Point; normal: Point; u: number; v: number };
 export interface Scene {
   name: string;
   size: { x: number; y: number };
-  bones: { name: string; pivot: Point; parent: string; boxes: Box[] }[];
+  bones: { name: string; pivot: Point; parent: string; boxes: Box[]; polygons: Vertex[][] }[];
 }
 const vector = (p: Point) => new T.Vector3(p.x, p.y, p.z);
 
@@ -78,6 +79,11 @@ interface Effect {
   attached: boolean;
 }
 export interface Frame {
+  item?: string;
+  finished: boolean;
+  hideItem: boolean;
+  hurt: boolean;
+  onFire: boolean;
   poses: Record<string, number[][]>;
   locators: Record<string, Record<string, number[]>>;
   layers?: Layer[];
@@ -85,7 +91,47 @@ export interface Frame {
   state: string;
 }
 type Surface = T.MeshBasicMaterial | T.MeshLambertMaterial;
-type Part = { scene: Scene; matrices: number[][]; url?: string; grip: number };
+function polygons(faces: Vertex[][]) {
+  const vertices: number[] = [],
+    normals: number[] = [],
+    uv: number[] = [];
+  for (const face of faces) {
+    for (const i of face.length === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]) {
+      const { position: p, normal: n, u, v } = face[i];
+      vertices.push(p.x, p.y, p.z);
+      normals.push(n.x, n.y, n.z);
+      uv.push(u, 1 - v);
+    }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  return geo;
+}
+
+const factors: Record<string, T.BlendingDstFactor> = {
+  Zero: T.ZeroFactor,
+  One: T.OneFactor,
+  SrcAlpha: T.SrcAlphaFactor,
+  OneMinusSrcAlpha: T.OneMinusSrcAlphaFactor,
+  DstAlpha: T.DstAlphaFactor,
+  OneMinusDstAlpha: T.OneMinusDstAlphaFactor,
+  SrcColor: T.SrcColorFactor,
+  OneMinusSrcColor: T.OneMinusSrcColorFactor,
+  DstColor: T.DstColorFactor,
+  OneMinusDstColor: T.OneMinusDstColorFactor,
+};
+const depth: Record<string, T.DepthModes> = {
+  Never: T.NeverDepth,
+  Less: T.LessDepth,
+  Equal: T.EqualDepth,
+  LessEqual: T.LessEqualDepth,
+  Greater: T.GreaterDepth,
+  NotEqual: T.NotEqualDepth,
+  GreaterEqual: T.GreaterEqualDepth,
+  Always: T.AlwaysDepth,
+};
 
 function surface(
   preview: Preview,
@@ -103,44 +149,45 @@ function surface(
     map.magFilter = map.minFilter = T.NearestFilter;
     map.wrapS = map.wrapT = T.RepeatWrapping;
   }
-  const translucent =
-    overlay || /blending|translucent/.test(features) || /alphablend|translucent/.test(id);
+  const hints = flags ? features : id.toLowerCase();
+  const custom = !!(flags?.blendSource || flags?.blendDestination);
+  const translucent = overlay || custom || /blending|translucent|alphablend/.test(hints);
   const Material =
-    unlit || /emissive|unlit/.test(features + " " + id)
-      ? T.MeshBasicMaterial
-      : T.MeshLambertMaterial;
+    unlit || /emissive|unlit/.test(hints) ? T.MeshBasicMaterial : T.MeshLambertMaterial;
   const material = new Material({
     map,
     transparent: translucent,
     alphaTest: translucent ? 0.001 : 0.1,
     depthWrite: !translucent && !features.includes("disabledepthwrite"),
-    side: /disableculling|double_side/.test(features + " " + id) ? T.DoubleSide : T.FrontSide,
-    blending: flags?.blendDestination === "One" ? T.AdditiveBlending : T.NormalBlending,
+    side: /disableculling|double_side/.test(hints) ? T.DoubleSide : T.FrontSide,
+    blending: custom ? T.CustomBlending : T.NormalBlending,
+    blendSrc: factors[flags?.blendSource ?? ""] ?? T.SrcAlphaFactor,
+    blendDst: factors[flags?.blendDestination ?? ""] ?? T.OneMinusSrcAlphaFactor,
     depthTest: !features.includes("disabledepthtest"),
-    depthFunc:
-      flags?.depthFunction === "Equal"
-        ? T.EqualDepth
-        : flags?.depthFunction === "Always"
-          ? T.AlwaysDepth
-          : T.LessEqualDepth,
+    depthFunc: depth[flags?.depthFunction ?? ""] ?? T.LessEqualDepth,
     polygonOffset: true,
   });
   material.userData.translucent = translucent;
   material.userData.depthWrite = material.depthWrite;
-  if (/glint|enchanted/.test(id) && material instanceof T.MeshLambertMaterial)
+  if (!flags && /glint|enchanted/.test(id) && material instanceof T.MeshLambertMaterial)
     material.emissive.setHex(0x482066);
   return material;
 }
 
-function shade(material: Surface, layer: Layer) {
+function shade(material: Surface, layer: Layer, frame: Frame) {
   const tint = layer.colors.color;
   material.color.setRGB(tint?.red ?? 1, tint?.green ?? 1, tint?.blue ?? 1);
-  const overlay = layer.colors.overlay_color;
-  if (overlay)
-    material.color.lerp(
-      new T.Color(overlay.red ?? 1, overlay.green ?? 1, overlay.blue ?? 1),
-      overlay.alpha ?? 1,
-    );
+  for (const overlay of [
+    layer.colors.overlay_color,
+    frame.hurt && (layer.colors.is_hurt_color ?? layer.colors.hurt_color),
+    frame.onFire && layer.colors.on_fire_color,
+  ]) {
+    if (overlay)
+      material.color.lerp(
+        new T.Color(overlay.red ?? 1, overlay.green ?? 1, overlay.blue ?? 1),
+        overlay.alpha ?? 1,
+      );
+  }
   material.color.multiplyScalar(layer.light);
   material.opacity = tint?.alpha ?? 1;
   const transparent = material.userData.translucent || material.opacity < 1;
@@ -156,65 +203,27 @@ function shade(material: Surface, layer: Layer) {
   }
 }
 
-export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Frame) {
-  const scene = new T.Scene();
-  const camera = new T.PerspectiveCamera(36, 1, 0.01, 10000);
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  const controls = new OrbitControls(camera, canvas);
-  const root = new T.Group();
-  const equipment = new T.Group();
-  const markers = new T.Group();
-  const light = new T.DirectionalLight(0xfff4e4, 2.1);
-  light.position.set(-4, 8, -6);
-  scene.add(root, equipment, markers, light, new T.AmbientLight(0xffffff, 1.9));
-  let disposed = false,
+function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = false) {
+  let signature = "",
     wire = false,
-    hidden = new Set<string>(),
-    anchor = "",
-    sound = false;
-  const draw = () => {
-    if (!disposed) renderer.render(scene, camera);
-  };
+    hidden = new Set<string>();
   const passes: { node: T.Group; bone: string; index: number; layer: number }[] = [];
   const surfaces = new Map<string, { material: Surface; layer: number }>();
-  const axes = new Map<string, T.AxesHelper>();
-  const anchors = new Map<string, T.Matrix4>();
-  const sounds = new Set<HTMLAudioElement>();
-  const sparks = new Map<
-    T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>,
-    { end: number; locator?: string }
-  >();
-  let angle = 0,
-    previousTime = 0;
-  let signature = "",
-    latest = initial,
-    summary = "";
-  markers.visible = false;
-  equipment.matrixAutoUpdate = false;
-
-  function clear(group: T.Group) {
-    group.traverse((object) => {
-      if (object instanceof T.Mesh) {
-        object.geometry.dispose();
-        if (group === equipment) {
-          object.material.map?.dispose();
-          object.material.dispose();
-        }
-      }
+  function clear() {
+    root.traverse((object) => {
+      if (object instanceof T.Mesh) object.geometry.dispose();
     });
-    group.clear();
-    if (group === root) {
-      for (const { material } of surfaces.values()) {
-        material.map?.dispose();
-        material.dispose();
-      }
-      surfaces.clear();
-      passes.length = 0;
+    root.clear();
+    for (const { material } of surfaces.values()) {
+      material.map?.dispose();
+      material.dispose();
     }
+    surfaces.clear();
+    passes.length = 0;
   }
 
   function build(layers: Layer[]) {
-    clear(root);
+    clear();
     let order = 0;
     layers.forEach((layer, l) => {
       const data = preview.scenes.find((s) => s.name === layer.geometry);
@@ -229,8 +238,8 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
           passes.push({ node, bone: bone.name, index: i, layer: l });
           root.add(node);
           const id = layer.materials[bone.name] ?? "";
-          for (const box of bone.boxes) {
-            const alias = box.texture && preview.data?.textures?.[box.texture];
+          for (const box of bone.polygons.length ? [...bone.boxes, undefined] : bone.boxes) {
+            const alias = box?.texture && preview.data?.textures?.[box.texture];
             const named =
               alias && preview.follow && pass === 0 ? textureURL(preview.pack, alias) : undefined;
             const key = JSON.stringify([l, pass, id, named ? alias : ""]);
@@ -240,7 +249,7 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
                 preview,
                 id,
                 named ?? texture ?? preview.fallback,
-                layer.unlit,
+                unlit || layer.unlit,
                 pass > 0 || l > 0,
                 draw,
               );
@@ -248,7 +257,10 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
               entry = { material, layer: l };
               surfaces.set(key, entry);
             }
-            const mesh = new T.Mesh(geometry(box, data.size), entry.material);
+            const mesh = new T.Mesh(
+              box ? geometry(box, data.size) : polygons(bone.polygons),
+              entry.material,
+            );
             const priority = ++order;
             mesh.renderOrder = priority;
             mesh.onBeforeRender = () => {
@@ -260,6 +272,80 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       });
     });
   }
+
+  const fallback: Layer = {
+    geometry: preview.scenes[0].name,
+    materials: {},
+    hidden: [],
+    textures: [],
+    uv: [0, 0, 1, 1],
+    colors: {},
+    light: 1,
+    unlit: false,
+  };
+  function update(frame: Frame) {
+    const layers = preview.follow && frame.layers ? frame.layers : [fallback];
+    const next = JSON.stringify(layers.map((l) => [l.geometry, l.textures, l.materials, l.unlit]));
+    if (signature !== next) {
+      build(layers);
+      signature = next;
+    }
+    for (const pass of passes) {
+      const layer = layers[pass.layer];
+      pass.node.matrix.fromArray(frame.poses[layer.geometry][pass.index]);
+      pass.node.matrixWorldNeedsUpdate = true;
+      pass.node.visible = !hidden.has(pass.bone) && !layer.hidden.includes(pass.bone);
+    }
+    for (const entry of surfaces.values()) shade(entry.material, layers[entry.layer], frame);
+    return layers;
+  }
+  return {
+    update,
+    clear,
+    visibility(names: Set<string>) {
+      hidden = names;
+    },
+    wireframe(value: boolean) {
+      wire = value;
+      for (const entry of surfaces.values()) entry.material.wireframe = value;
+    },
+  };
+}
+
+export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Frame) {
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(36, 1, 0.01, 10000);
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const controls = new OrbitControls(camera, canvas);
+  const root = new T.Group();
+  const equipment = new T.Group();
+  const markers = new T.Group();
+  const light = new T.DirectionalLight(0xfff4e4, 2.1);
+  light.position.set(-4, 8, -6);
+  scene.add(root, equipment, markers, light, new T.AmbientLight(0xffffff, 1.9));
+  let disposed = false,
+    anchor = "",
+    sound = false;
+  const draw = () => {
+    if (!disposed) renderer.render(scene, camera);
+  };
+  const base = modelGroup(root, preview, draw);
+  let attached: ReturnType<typeof modelGroup> | undefined;
+  let grip = 0,
+    itemActive = true;
+  const axes = new Map<string, T.AxesHelper>();
+  const anchors = new Map<string, T.Matrix4>();
+  const sounds = new Set<HTMLAudioElement>();
+  const sparks = new Map<
+    T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>,
+    { end: number; locator?: string }
+  >();
+  let angle = 0,
+    previousTime = 0;
+  let latest = initial,
+    summary = "";
+  markers.visible = false;
+  equipment.matrixAutoUpdate = false;
 
   function position(frame: Frame, layers: Layer[]) {
     anchors.clear();
@@ -293,9 +379,13 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       marker.matrixWorldNeedsUpdate = true;
     }
     const transform = anchors.get(anchor);
-    equipment.visible = !!transform;
+    equipment.visible = itemActive && !!transform && !frame.hideItem;
     if (transform) {
-      equipment.matrix.copy(transform).multiply(new T.Matrix4().makeRotationZ(angle));
+      equipment.matrix
+        .copy(transform)
+        .multiply(new T.Matrix4().makeRotationZ(angle))
+        .scale(new T.Vector3().setScalar(preview.options.heldItemScale))
+        .multiply(new T.Matrix4().makeTranslation(0, -grip, 0));
       equipment.matrixWorldNeedsUpdate = true;
     }
   }
@@ -356,31 +446,9 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     }
   }
 
-  const fallback: Layer = {
-    geometry: preview.scenes[0].name,
-    materials: {},
-    hidden: [],
-    textures: [],
-    uv: [0, 0, 1, 1],
-    colors: {},
-    light: 1,
-    unlit: false,
-  };
   function update(frame: Frame, time: number) {
     latest = frame;
-    const layers = preview.follow && frame.layers ? frame.layers : [fallback];
-    const next = JSON.stringify(layers.map((l) => [l.geometry, l.textures, l.materials, l.unlit]));
-    if (signature !== next) {
-      build(layers);
-      signature = next;
-    }
-    for (const pass of passes) {
-      const layer = layers[pass.layer];
-      pass.node.matrix.fromArray(frame.poses[layer.geometry][pass.index]);
-      pass.node.matrixWorldNeedsUpdate = true;
-      pass.node.visible = !hidden.has(pass.bone) && !layer.hidden.includes(pass.bone);
-    }
-    for (const entry of surfaces.values()) shade(entry.material, layers[entry.layer]);
+    const layers = base.update(frame);
     position(frame, layers);
     effects(frame, time);
     previousTime = time;
@@ -437,10 +505,11 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     update,
     reset,
     summary: () => summary,
+    finished: () => latest.finished,
     active: () => (preview.follow ? latest.layers?.[0] : undefined),
     angle(degrees: number) {
       angle = (degrees * Math.PI) / 180;
-      position(latest, preview.follow && latest.layers ? latest.layers : [fallback]);
+      position(latest, base.update(latest));
       draw();
     },
     anchors: () => [...anchors.keys()],
@@ -452,36 +521,30 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       sound = enable;
       if (!enable) stopSounds();
     },
-    equip(name: string, part?: Part) {
+    equip(name: string, part?: Preview, offset = 0) {
       anchor = name;
-      clear(equipment);
-      if (part) {
-        const material = surface(preview, "", part.url, false, false, draw);
-        part.scene.bones.forEach((bone, i) =>
-          bone.boxes.forEach((box) => {
-            const mesh = new T.Mesh(geometry(box, part.scene.size), material);
-            mesh.matrixAutoUpdate = false;
-            mesh.matrix
-              .makeTranslation(0, -part.grip, 0)
-              .multiply(new T.Matrix4().fromArray(part.matrices[i]));
-            equipment.add(mesh);
-          }),
-        );
-      }
-      position(latest, preview.follow && latest.layers ? latest.layers : [fallback]);
+      grip = offset;
+      attached?.clear();
+      attached = part
+        ? modelGroup(equipment, part, draw, preview.options.heldItemIgnoresLighting)
+        : undefined;
+      position(latest, base.update(latest));
+      draw();
+    },
+    item(frame: Frame) {
+      itemActive = frame.item !== "";
+      attached?.update(frame);
+      equipment.visible = itemActive && anchors.has(anchor) && !latest.hideItem;
       draw();
     },
     visibility(names: Set<string>) {
-      hidden = names;
-      const layers = preview.follow && latest.layers ? latest.layers : [fallback];
-      for (const pass of passes)
-        pass.node.visible =
-          !hidden.has(pass.bone) && !layers[pass.layer].hidden.includes(pass.bone);
+      base.visibility(names);
+      base.update(latest);
       draw();
     },
     wireframe(on: boolean) {
-      wire = on;
-      for (const { material } of surfaces.values()) material.wireframe = on;
+      base.wireframe(on);
+      attached?.wireframe(on);
       draw();
     },
     dispose() {
@@ -489,8 +552,8 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       observer.disconnect();
       controls.dispose();
       renderer.resetState();
-      clear(root);
-      clear(equipment);
+      base.clear();
+      attached?.clear();
       for (const marker of axes.values()) marker.dispose();
       for (const mesh of sparks.keys()) {
         mesh.geometry.dispose();

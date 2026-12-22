@@ -1,5 +1,10 @@
 export interface Model {
   variant(doc: string, index: number): Promise<void>;
+  follow(enabled: boolean): Promise<void>;
+  options(): Promise<string>;
+  itemBone(slot: string): Promise<string>;
+  bindings(): Promise<string>;
+  compose(doc: string, index: number, parent: string): Promise<void>;
   materials(): Promise<string>;
   texture(alias: string, width: number, height: number, mask: string): Promise<void>;
   scene(): Promise<string>;

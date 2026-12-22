@@ -226,4 +226,96 @@ class ViewerTest {
         assertEquals(2, result.getAsJsonObject("geometry").getAsJsonObject("geometry.child")
                 .getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones").size());
     }
+
+    @Test
+    void standaloneClipsRespectDelaysWeightAndLoopMode() {
+        var viewer = actorViewer();
+        assertEquals(2, viewer.animate("""
+                {"animation_length":1,"start_delay":0.5,"loop_delay":0.5,"loop":true,
+                 "blend_weight":0.25,"bones":{"arm":{"position":[0,8,0]}}}
+                """));
+        assertEquals(0, height(viewer, .1f, "{}"));
+        assertEquals(2, height(viewer, .75f, "{}"));
+        assertEquals(0, height(viewer, 1.75f, "{}"));
+        assertEquals(2, height(viewer, 2.1f, "{}"));
+        viewer = actorViewer();
+        viewer.animate("""
+                {"animation_length":1,"bones":{"arm":{"position":[0,4,0]}}}
+                """);
+        assertEquals(0, height(viewer, 1.1f, "{}"));
+        viewer = actorViewer();
+        viewer.animate("""
+                {"animation_length":1,"loop":"hold_on_last_frame","bones":{"arm":{"position":[0,"q.anim_time",0]}}}
+                """);
+        assertEquals(1, height(viewer, 1.1f, "{}"));
+    }
+
+    private static final String PART = """
+            {"format_version":"1.12.0","minecraft:geometry":[{
+              "description":{"identifier":"geometry.part","texture_width":16,"texture_height":16},
+              "bones":[{"name":"arm","pivot":[3,0,0],"binding":"q.item_slot_to_bone_name(c.item_slot)",
+              "cubes":[{"origin":[3,0,0],"size":[1,1,1],"uv":[0,0]}]}]}]}
+            """;
+
+    @Test
+    void authoredSlotBindingAndSharedAtlasCompositionKeepTheParentPose() {
+        var item = new Viewer(PART, 0);
+        assertEquals("rightitem", item.itemBone("slot.weapon.mainhand"));
+        assertEquals("leftitem", item.itemBone("slot.weapon.offhand"));
+        var viewer = actorViewer();
+        viewer.compose(PART, 0, "arm");
+        viewer.animate("""
+                {"bones":{"arm":{"position":[0,5,0]}}}
+                """);
+        var poses = JsonParser.parseString(viewer.draw(0, 0, "{}")).getAsJsonObject()
+                .getAsJsonObject("poses").getAsJsonArray("geometry.test");
+        assertEquals(5, poses.get(1).getAsJsonArray().get(13).getAsFloat());
+        assertEquals(2, JsonParser.parseString(viewer.exportGeometry("geometry.test"))
+                .getAsJsonObject().getAsJsonArray("elements").size());
+        assertThrows(IllegalArgumentException.class, () -> actorViewer().compose(
+                PART.replace("16", "32"), 0, "arm"));
+    }
+
+    @Test
+    void equipmentConditionsUseCurrentQueriesAndKeepAuthoredPriority() {
+        var item = new Viewer(PART, 0);
+        item.actor("""
+                {"actor":{"minecraft:attachable":{"description":{"identifier":"demo:tool",
+                 "item":{"demo:active":"q.is_using_item","demo:idle":"1"}}}}}
+                """);
+        assertEquals("demo:idle", JsonParser.parseString(item.draw(0, 0, "{}")).getAsJsonObject().get("item").getAsString());
+        var frame = JsonParser.parseString(item.draw(0, 0, "{\"is_using_item\":1}")).getAsJsonObject();
+        assertEquals("demo:active", frame.get("item").getAsString());
+        var host = actorViewer();
+        host.actor("""
+                {"actor":{"minecraft:client_entity":{"description":{"identifier":"demo:host",
+                 "held_item_scale":0.75,"held_item_ignores_lighting":true,
+                 "scripts":{"hide_held_items":"q.is_sneaking"}}}}}
+                """);
+        var options = JsonParser.parseString(host.options()).getAsJsonObject();
+        assertTrue(options.get("heldItemIgnoresLighting").getAsBoolean());
+        assertEquals(.75f, options.get("heldItemScale").getAsFloat());
+        var hidden = JsonParser.parseString(host.draw(0, 0, "{\"is_sneaking\":1}")).getAsJsonObject();
+        assertTrue(hidden.get("hideItem").getAsBoolean());
+    }
+
+    @Test
+    void geometryQueriesAndControllerBindingsFollowDifferentAliases() throws Exception {
+        var viewer = actorViewer();
+        viewer.actor("""
+                {"actor":{"minecraft:client_entity":{"description":{"identifier":"demo:test",
+                 "geometry":{"default":"geometry.test","alternate":"geometry.part"},
+                 "queryable_geometry":"Geometry.alternate","textures":{"skin":"a","fur":"b"},
+                 "render_controllers":["controller.render.test"]}}},
+                 "render_controllers":{"controller.render.test":{
+                   "arrays":{"geometries":{"Array.models":["Geometry.default","Geometry.alternate"]},
+                             "textures":{"Array.skins":["Texture.skin","Texture.fur"]}},
+                   "geometry":"Array.models[q.variant]","textures":["Array.skins[q.variant]"]}}}
+                """);
+        viewer.variant(PART, 0);
+        assertEquals(3, viewer.evaluate("q.get_default_bone_pivot('arm',0)", 0));
+        assertEquals(JsonParser.parseString("""
+                {"geometry.test":["a"],"geometry.part":["b"]}
+                """), JsonParser.parseString(viewer.bindings()));
+    }
 }

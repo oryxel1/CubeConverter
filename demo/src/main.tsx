@@ -8,8 +8,8 @@ import { run, type Model } from "./runtime";
 import { mount, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
-import { actorFor, flags, inputs } from "./actors";
-import { prepare, pairedTexture, sample, textureURL } from "./preview";
+import { actorFor, flags, inputs as actorInputs } from "./actors";
+import { type Preview, prepare, pairedTexture, sample, textureURL } from "./preview";
 import { gallery } from "./example";
 import "./style.css";
 
@@ -67,15 +67,22 @@ function App() {
   const [markers, setMarkers] = useState(false);
   const [sound, setSound] = useState(false);
   const [anchor, setAnchor] = useState("");
+  const [manual, setManual] = useState(false);
+  const [slot, setSlot] = useState("slot.weapon.mainhand");
+  const [binding, setBinding] = useState("");
+  const [bound, setBound] = useState("");
+  const [composition, setComposition] = useState<{ index: number; parent: string }>();
   const [equipment, equip] = useState(-1);
   const [layer, setLayer] = useState("");
   const [angle, setAngle] = useState(0);
   const [event, setEvent] = useState("");
   const [state, setState] = useState("");
   const input = (t: number) =>
-    inputs(t, { ...values, ground_speed: speed }, automatic ? actor : undefined);
+    actorInputs(t, { ...values, ground_speed: speed }, automatic ? actor : undefined);
   const [session, setSession] = useState<{
     java: Model;
+    preview: Preview;
+    item?: { part: Preview; actor: ReturnType<typeof actorFor> };
     scenes: Scene[];
     display: Display;
     duration: number;
@@ -95,7 +102,7 @@ function App() {
   const timeline = useRef<HTMLInputElement>(null);
   const clock = useRef<HTMLOutputElement>(null);
   const time = useRef(0);
-  const duration = session?.duration ?? 0;
+  const duration = session?.duration || (equipment > 0 && !composition ? 10 : 0);
 
   const visible = session?.display.active();
   const shownModel = visible ? pack.models.findIndex((m) => m.label === visible.geometry) : -1;
@@ -111,6 +118,10 @@ function App() {
       paired >= 0
         ? paired
         : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
+    setManual(false);
+    setComposition(undefined);
+    setBound("");
+    setSlot("slot.weapon.mainhand");
     setAnchor("");
     equip(-1);
     const clip = pack.clips.findIndex((c) =>
@@ -164,7 +175,7 @@ function App() {
     setResult("");
     async function start() {
       setStatus(automatic ? "Resolving actor resources…" : "Reading geometry…");
-      const preview = await prepare(pack, model, texture, automatic, follow);
+      const preview = await prepare(pack, model, texture, automatic, follow, manual, composition);
       if (disposed) return;
       const { java, scenes } = preview;
       const duration = automatic ? 10 : await run(() => java.animate(pack.clips[clip]?.body ?? ""));
@@ -177,7 +188,7 @@ function App() {
       setState(pose.state);
       setLayer(display.summary());
       setEvent(pose.effects.map((e) => e.kind + " · " + e.id).join(", "));
-      setSession({ java, scenes, display, duration, sampled });
+      setSession({ preview, java, scenes, display, duration, sampled });
       setStatus("");
     }
     start().catch((e) => {
@@ -190,30 +201,50 @@ function App() {
       disposed = true;
       display?.dispose();
     };
-  }, [pack, model, texture, clip, follow]);
+  }, [pack, model, texture, clip, follow, manual, composition]);
   useEffect(() => session?.display.markers(markers), [session, markers]);
   useEffect(() => session?.display.angle(angle), [session, angle]);
   useEffect(() => session?.display.sound(sound), [session, sound]);
   useEffect(() => {
     if (!session) return;
     let active = true;
-    const target = anchor || session.display.anchors()[0];
-    session.display.equip(target);
-    if (equipment < 0) return;
+    const owner = session;
+    owner.item = undefined;
+    setBinding("");
+    setBound("");
+    owner.display.equip(anchor || owner.display.anchors()[0]);
+    if (equipment < 0 || composition) return;
     async function attach() {
       const source = equipment === 0 ? gallery.sword : pack;
       const index = equipment === 0 ? 0 : equipment - 1;
-      const texture = Math.max(0, pairedTexture(source, index));
-      const part = await prepare(source, index, texture, false, false);
-      const frame = await sample(part.java, 0, 0, "{}");
-      const scene = part.scenes[0];
-      if (active)
-        session!.display.equip(target, {
-          scene,
-          matrices: frame.poses[scene.name],
-          url: part.fallback,
-          grip: equipment === 0 ? 4 : 0,
-        });
+      const itemActor = actorFor(source, index);
+      const part = await prepare(
+        source,
+        index,
+        Math.max(0, pairedTexture(source, index)),
+        !!itemActor,
+        true,
+      );
+      const bone = await run(() => part.java.itemBone(slot));
+      const anchors = owner.display.anchors();
+      const resolved =
+        bone && anchors.find((a) => a.toLowerCase() === ("Bone · " + bone).toLowerCase());
+      const target = anchor || resolved || anchors[0];
+      if (!target) return;
+      const time = owner.sampled.time;
+      const frame = await sample(
+        part.java,
+        time,
+        speed,
+        actorInputs(time, { ...values, ground_speed: speed }, itemActor),
+      );
+      if (!active) return;
+      if (slot === "slot.armor.head" && owner.preview.options.hideArmor) return;
+      setBound(target);
+      setBinding(frame.item ?? "");
+      owner.item = { part, actor: itemActor };
+      owner.display.equip(target, part, equipment === 0 ? 4 : 0);
+      owner.display.item(frame);
     }
     attach().catch((e) => {
       if (active) setError(describeError(e));
@@ -221,7 +252,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [session, anchor, equipment, pack]);
+  }, [session, anchor, equipment, pack, slot, composition]);
   useEffect(() => session?.display.visibility(hidden), [session, hidden]);
   useEffect(() => session?.display.wireframe(wire), [session, wire]);
   useEffect(() => {
@@ -247,7 +278,6 @@ function App() {
       const now = performance.now();
       if (playing && duration) {
         time.current += (now - last) / 1000;
-        if (!automatic) time.current %= duration;
       }
       last = now;
       if (previous !== time.current) {
@@ -259,6 +289,21 @@ function App() {
           if (!active) return;
           session!.sampled = { time: previous, inputs };
           session!.display.update(pose, previous);
+          const item = session!.item;
+          if (item) {
+            const frame = await sample(
+              item.part.java,
+              previous,
+              speed,
+              actorInputs(previous, { ...values, ground_speed: speed }, item.actor),
+            );
+            if (!active) return;
+            if (item === session!.item) {
+              session!.display.item(frame);
+              setBinding(frame.item ?? "");
+            }
+          }
+          if (pose.finished && playing) play(false);
           setState(pose.state);
           setLayer(session!.display.summary());
           if (pose.effects.length)
@@ -268,7 +313,11 @@ function App() {
                 .join(", "),
             );
         }
-        const shown = automatic && previous > duration ? previous % duration : previous;
+        const shown = session!.display.finished()
+          ? duration
+          : previous > duration && duration
+            ? previous % duration
+            : previous;
         timeline.current!.value = String(shown);
         clock.current!.value = shown.toFixed(2) + " / " + duration.toFixed(2) + " s";
       }
@@ -368,6 +417,8 @@ function App() {
                 <small>
                   {current.name} · {current.bones.length} bones ·{" "}
                   {current.bones.reduce((n, b) => n + b.boxes.length, 0)} cubes
+                  {current.bones.some((b) => b.polygons.length) &&
+                    " · " + current.bones.reduce((n, b) => n + b.polygons.length, 0) + " polygons"}
                 </small>
               )}
             </div>
@@ -375,7 +426,10 @@ function App() {
               <button
                 aria-label={playing ? "Pause" : "Play"}
                 disabled={!duration}
-                onClick={() => play(!playing)}
+                onClick={() => {
+                  if (!playing && session?.display.finished()) time.current = 0;
+                  play(!playing);
+                }}
               >
                 {playing ? <Pause /> : <Play />}
               </button>
@@ -409,10 +463,17 @@ function App() {
             <Picker
               label="Texture"
               items={pack.textures}
-              index={shownTexture >= 0 ? shownTexture : texture}
+              index={
+                shownTexture >= 0
+                  ? shownTexture
+                  : session?.preview.fallback
+                    ? pack.textures.findIndex((t) => t.url === session.preview.fallback)
+                    : texture
+              }
               onChange={(i) => {
                 setFollow(false);
                 if (shownModel >= 0) setModel(shownModel);
+                setManual(true);
                 setTexture(i);
               }}
               empty="Untextured"
@@ -465,8 +526,15 @@ function App() {
                   Attach to
                   <select
                     aria-label="Attach to"
-                    value={anchor || session?.display.anchors()[0] || ""}
-                    onChange={(e) => setAnchor(e.target.value)}
+                    value={
+                      composition
+                        ? "Bone · " + composition.parent
+                        : anchor || bound || session?.display.anchors()[0] || ""
+                    }
+                    onChange={(e) => {
+                      setComposition(undefined);
+                      setAnchor(e.target.value);
+                    }}
                   >
                     {session?.display.anchors().map((name) => (
                       <option key={name}>{name}</option>
@@ -477,10 +545,53 @@ function App() {
                   label="Equipment"
                   items={[{ label: "Tide blade" }, ...pack.models]}
                   index={equipment}
-                  onChange={equip}
+                  onChange={(i) => {
+                    setComposition(undefined);
+                    equip(i);
+                  }}
                   empty="None"
                 />
-                {equipment >= 0 && (
+                {binding && <output aria-label="Bound item">{binding}</output>}
+                {equipment > 0 && (
+                  <>
+                    <label>
+                      Item slot
+                      <select
+                        aria-label="Item slot"
+                        value={slot}
+                        onChange={(e) => {
+                          setAnchor("");
+                          setSlot(e.target.value);
+                          setComposition(undefined);
+                        }}
+                      >
+                        <option value="slot.weapon.mainhand">Main hand</option>
+                        <option value="slot.weapon.offhand">Off hand</option>
+                        <option value="slot.armor.head">Head</option>
+                      </select>
+                    </label>
+                    {(composition ||
+                      ((anchor || bound).startsWith("Bone · ") &&
+                        equipment - 1 !== model &&
+                        !session?.display.active())) && (
+                      <label className="toggle">
+                        <input
+                          type="checkbox"
+                          checked={!!composition}
+                          onChange={(e) =>
+                            setComposition(
+                              e.target.checked
+                                ? { index: equipment - 1, parent: (anchor || bound).slice(7) }
+                                : undefined,
+                            )
+                          }
+                        />{" "}
+                        Compose with shared atlas
+                      </label>
+                    )}
+                  </>
+                )}
+                {equipment >= 0 && !composition && (
                   <label>
                     Item rotation · {angle}°
                     <input
@@ -622,7 +733,7 @@ function App() {
           <p>
             Drop a Bedrock geometry JSON, PNG and animation JSON together, or open a ZIP or .mcpack.
             Use trusted files only. Choose a geometry, then check the texture and clip. The studio
-            suggests matches by name.
+            uses render controller bindings when available and falls back to matching names.
           </p>
           <p>
             Drag to orbit, scroll to zoom and right-drag to pan. Scrub to pause. Filter bones with a
@@ -635,9 +746,11 @@ function App() {
             Files stay in this tab. The studio loads CheerpJ and fetches referenced vanilla
             controllers and animations from Mojang. Pack files take priority. Select a geometry or
             texture to inspect it manually. Enable Follow render controllers to resume automatic
-            selection. Equipment uses its bind pose. Particle markers show event positions. Custom
-            shaders and particle simulations are outside this preview. Sample downloads contain
-            selected assets and credits.
+            selection. Choose an item slot to follow an attachable’s bone binding or select a
+            locator manually. For parts authored in the same coordinate space and atlas, turn off
+            controller selection, select a parent bone and compose the models to export them
+            together. Particle markers show event positions. Custom shaders and particle simulations
+            are outside this preview. Sample downloads contain selected assets and credits.
           </Callout>
           <p>
             Export Java converts the first visible geometry’s bind pose to a Java item model for
