@@ -11,6 +11,12 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ActorMaterialsTest {
+    @Test void starInsideBoneNameDoesNotConsumeTheWildcard() {
+        assertTrue(BoneMaterials.matches("*", "*arm"));
+        assertTrue(BoneMaterials.matches("*x", "*xx"));
+        assertFalse(BoneMaterials.matches("*x", "*arm"));
+    }
+
     @Test void overridesParentFlagsAndIsolatesCycles() {
         var library = new ActorMaterials();
         library.add(JsonParser.parseString("""
