@@ -9,7 +9,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -124,8 +123,11 @@ public final class PackManifestReader {
     private static String engineVersion(JsonElement value) {
         if (value == null) return null;
         if (!value.isJsonArray()) return version(value);
-        var result = new StringJoiner(".");
-        for (var item : value.getAsJsonArray()) result.add(Integer.toString(part(item)));
+        var result = new StringBuilder();
+        for (var item : value.getAsJsonArray()) {
+            if (result.length() != 0) result.append('.');
+            result.append(part(item));
+        }
         return result.toString();
     }
 
