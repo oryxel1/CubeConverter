@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ViewerTest {
     @Test
@@ -15,16 +16,18 @@ class ViewerTest {
                   "bones":[{"name":"arm","pivot":[2,0,0],"cubes":[{"origin":[1,0,0],"size":[2,2,2],"uv":[0,0]}]}]
                 }]}
                 """, 0);
-        String original = viewer.exportItem();
+        String original = viewer.exportGeometry("geometry.test");
         viewer.animate("""
                 {"bones":{"arm":{"position":[0,"q.anim_time * q.ground_speed",0],"scale":2}}}
                 """);
-        var pose = JsonParser.parseString(viewer.pose(1, 3)).getAsJsonArray().get(0).getAsJsonArray();
+        var pose = JsonParser.parseString(viewer.draw(1, 3, "{}")).getAsJsonObject()
+                .getAsJsonObject("poses").getAsJsonArray("geometry.test").get(0).getAsJsonArray();
         assertEquals(-2, pose.get(12).getAsFloat());
         assertEquals(3, pose.get(13).getAsFloat());
-        var next = JsonParser.parseString(viewer.pose(2, 4)).getAsJsonArray().get(0).getAsJsonArray();
+        var next = JsonParser.parseString(viewer.draw(2, 4, "{}")).getAsJsonObject()
+                .getAsJsonObject("poses").getAsJsonArray("geometry.test").get(0).getAsJsonArray();
         assertEquals(8, next.get(13).getAsFloat());
-        assertEquals(original, viewer.exportItem());
+        assertEquals(original, viewer.exportGeometry("geometry.test"));
     }
 
     @Test
@@ -39,7 +42,8 @@ class ViewerTest {
                 {"loop":true,"anim_time_update":"query.modified_distance_moved",
                  "bones":{"arm":{"rotation":[0,0,"-30 * query.anim_time"]}}}
                 """));
-        var pose = JsonParser.parseString(viewer.pose(1, 3)).getAsJsonArray().get(0).getAsJsonArray();
+        var pose = JsonParser.parseString(viewer.draw(1, 3, "{}")).getAsJsonObject()
+                .getAsJsonObject("poses").getAsJsonArray("geometry.test").get(0).getAsJsonArray();
         // The hand starts two units below the pivot and ends two units to its right.
         float handX = 5 * pose.get(0).getAsFloat() - 2 * pose.get(4).getAsFloat() + pose.get(12).getAsFloat();
         assertEquals(7, handX, 0.001f);
@@ -67,7 +71,8 @@ class ViewerTest {
     }
 
     private float height(Viewer viewer, float time, String inputs) {
-        return JsonParser.parseString(viewer.frame(time, 1, inputs)).getAsJsonArray().get(0)
+        return JsonParser.parseString(viewer.draw(time, 1, inputs)).getAsJsonObject()
+                .getAsJsonObject("poses").getAsJsonArray("geometry.test").get(0)
                 .getAsJsonArray().get(13).getAsFloat();
     }
 
@@ -120,5 +125,105 @@ class ViewerTest {
                  "versions":{},"controllers":{"controller.animation.self":{"states":{"default":{"animations":["self"]}}}},
                  "clips":{}}
                 """));
+    }
+
+    @Test
+    void renderLayersFollowScriptedArraysVisibilityMaterialsAndUv() {
+        var viewer = actorViewer();
+        viewer.actor("""
+                {"actor":{"minecraft:client_entity":{"description":{"identifier":"demo:test",
+                  "geometry":{"default":"geometry.test"},"textures":{"first":"skin","second":"armor"},
+                  "materials":{"default":"glow"},"render_controllers":["controller.render.test"]}}},
+                 "materials":[{"materials":{"base":{"defines":["EMISSIVE"]},"glow:base":{"+states":["Blending"]}}}],
+                 "render_controllers":{"controller.render.test":{
+                   "geometry":"Geometry.default","arrays":{"textures":{"Array.frames":["Texture.first","Texture.second"]}},
+                   "textures":["Array.frames[query.variant]","Texture.first"],"materials":[{"*":"Material.default"}],
+                   "part_visibility":[{"arm":"!q.is_sneaking"}],"uv_anim":{"offset":["q.life_time",0],"scale":[0.5,1]},
+                   "color":{"r":"q.variant","a":0.5},"ignore_lighting":true,"light_color_multiplier":0.75}}}
+                """);
+        var frame = JsonParser.parseString(viewer.draw(.25f, 0, "{\"variant\":1,\"is_sneaking\":1}")).getAsJsonObject();
+        var layer = frame.getAsJsonArray("layers").get(0).getAsJsonObject();
+        assertEquals("geometry.test", layer.get("geometry").getAsString());
+        assertEquals(JsonParser.parseString("[\"armor\",\"skin\"]"), layer.get("textures"));
+        assertEquals("glow", layer.getAsJsonObject("materials").get("arm").getAsString());
+        assertEquals("arm", layer.getAsJsonArray("hidden").get(0).getAsString());
+        assertEquals(JsonParser.parseString("[0.25,0,0.5,1]"), layer.get("uv"));
+        assertEquals(.75f, layer.get("light").getAsFloat());
+        assertTrue(layer.get("unlit").getAsBoolean());
+        assertEquals(.5f, layer.getAsJsonObject("colors").getAsJsonObject("color").get("alpha").getAsFloat());
+        var material = JsonParser.parseString(viewer.materials()).getAsJsonObject().getAsJsonObject("glow");
+        assertEquals("EMISSIVE", material.getAsJsonArray("defines").get(0).getAsString());
+        assertEquals("Blending", material.getAsJsonArray("states").get(0).getAsString());
+    }
+
+    @Test
+    void entityRelativeChildKeepsParentTranslationAndMovesItsLocator() throws Exception {
+        var viewer = new Viewer("""
+                {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.test"},
+                 "bones":[{"name":"root","pivot":[0,0,0]},{"name":"head","parent":"root","pivot":[2,0,0],
+                 "locators":{"hat":{"offset":[2,1,0],"ignore_inherited_scale":true}}}]}]}
+                """, 0);
+        viewer.animate("""
+                {"bones":{"root":{"rotation":[0,0,-90]},"head":{"relative_to":{"rotation":"entity"},"rotation":[0,0,0]}}}
+                """);
+        assertEquals(2, viewer.evaluate("q.get_default_bone_pivot('head', 0)", 0));
+        var frame = JsonParser.parseString(viewer.draw(0, 0, "{}")).getAsJsonObject();
+        var hat = frame.getAsJsonObject("locators").getAsJsonObject("geometry.test").getAsJsonArray("hat");
+        assertEquals(0, hat.get(12).getAsFloat(), .001f);
+        assertEquals(3, hat.get(13).getAsFloat(), .001f);
+        assertEquals(1, hat.get(0).getAsFloat(), .001f);
+    }
+
+    @Test
+    void proceduralTimelineUsesTheClipClockForBothEndsOfTheInterval() {
+        var viewer = actorViewer();
+        viewer.animate("""
+                {"animation_length":2,"anim_time_update":"q.modified_distance_moved",
+                 "sound_effects":{"1.0":{"effect":"step"}}}
+                """);
+        viewer.draw(0, 3, "{}");
+        assertEquals(1, JsonParser.parseString(viewer.draw(.4f, 3, "{}")).getAsJsonObject().getAsJsonArray("effects").size());
+        assertEquals(0, JsonParser.parseString(viewer.draw(.5f, 3, "{}")).getAsJsonObject().getAsJsonArray("effects").size());
+    }
+
+    @Test
+    void timelineAndLocatorEffectsFireOncePerCrossingAndRestartOnRewind() throws Exception {
+        var viewer = actorViewer();
+        viewer.animate("""
+                {"animation_length":1,"timeline":{"0.5":"v.hit = 7;"},
+                 "sound_effects":{"0.5":{"effect":"click"}},
+                 "particle_effects":{"0.5":{"effect":"spark","locator":"hand","pre_effect_script":"v.flash = 2;"}}}
+                """);
+        viewer.draw(0, 0, "{}");
+        var frame = JsonParser.parseString(viewer.draw(.6f, 0, "{}")).getAsJsonObject();
+        var effects = frame.getAsJsonArray("effects");
+        assertEquals(2, effects.size());
+        assertEquals("click", effects.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals("hand", effects.get(1).getAsJsonObject().get("locator").getAsString());
+        assertEquals(9, viewer.evaluate("v.hit + v.flash", .6f));
+        assertEquals(0, JsonParser.parseString(viewer.draw(.6f, 0, "{}")).getAsJsonObject().getAsJsonArray("effects").size());
+        viewer.draw(0, 0, "{}");
+        assertEquals(2, JsonParser.parseString(viewer.draw(.7f, 0, "{}")).getAsJsonObject().getAsJsonArray("effects").size());
+    }
+
+    @Test
+    void compatibleEntityInheritsAliasesAndGeometryAcrossPackFiles() {
+        var result = JsonParser.parseString(Viewer.resolve("""
+                {"actors":[[{"minecraft:client_entity":{"description":{"identifier":"demo:a","textures":{"skin":"base"}}}}],
+                  [{"minecraft:client_entity":{"description":{"identifier":"demo:a","min_engine_version":"1.20.0",
+                  "geometry":{"default":"geometry.child"}}}},
+                  {"minecraft:client_entity":{"description":{"identifier":"demo:a","min_engine_version":"9.0.0",
+                  "geometry":{"default":"geometry.future"}}}}]],
+                 "geometry":[{"geometry.base":{"texturewidth":16,"textureheight":16,
+                   "bones":[{"name":"body","pivot":[0,0,0]}]}},
+                   {"geometry.child:geometry.base":{"bones":[{"name":"head","pivot":[0,1,0]}]}}],
+                 "inherited":["geometry.child"]}
+                """)).getAsJsonObject();
+        var entity = result.getAsJsonArray("actors").get(0).getAsJsonObject()
+                .getAsJsonObject("minecraft:client_entity").getAsJsonObject("description");
+        assertEquals("base", entity.getAsJsonObject("textures").get("skin").getAsString());
+        assertEquals("geometry.child", entity.getAsJsonObject("geometry").get("default").getAsString());
+        assertEquals(2, result.getAsJsonObject("geometry").getAsJsonObject("geometry.child")
+                .getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones").size());
     }
 }

@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import org.cube.converter.animation.ActorPlayback;
 import org.cube.converter.animation.AnimationClip;
 import org.cube.converter.animation.AnimationController;
+import org.cube.converter.animation.AnimationEvents;
 import org.cube.converter.animation.AnimationGraph;
 import org.cube.converter.animation.AnimationTiming;
 import org.cube.converter.animation.ControllerPlayback;
@@ -43,6 +44,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         this.resources = resources;
         engine = viewer::number;
         scripts = data.getScripts();
+        viewer.surfaces(data, resources);
         for (var controller : data.getAnimationControllers()) add(controller.identifier(), true, "");
         for (var ref : scripts.animates()) add(ref.name(), false, ref.expression());
     }
@@ -135,15 +137,22 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
             } else if (clip != null) {
                 var timing = clip.timing();
                 if (!initialized) clock = -engine.value(timing.startDelay());
+                float from = initialized ? clock : -1;
                 initialized = true;
                 viewer.query("anim_time", clock);
                 clock = timing.timeUpdate() == null ? clock + delta : engine.value(timing.timeUpdate());
                 if (clock < 0) return;
                 float length = clip.length();
                 finished = length > 0 && clock >= length;
+                viewer.events(clip.events(), from, length > 0 ? Math.min(clock, length) : clock);
                 if (finished && timing.loop() == AnimationTiming.Loop.REPEAT) {
                     float delay = Math.max(0, engine.value(timing.loopDelay()));
-                    clock = clock % (length + delay) - delay;
+                    // A seek can cross several complete loops. Bound script execution for tiny durations.
+                    float period = length + delay;
+                    int loops = (int) ((clock - length) / period);
+                    for (int i = 0; i < Math.min(loops, 32); i++) viewer.events(clip.events(), -1, length);
+                    clock = (clock - length) % period - delay;
+                    if (clock >= 0) viewer.events(clip.events(), -1, clock);
                     if (clock < 0) return;
                 } else if (finished && timing.loop() == AnimationTiming.Loop.ONCE && clock > length) return;
                 float time = length > 0 ? Math.min(length, clock) : clock;
@@ -164,7 +173,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
             deferred = deferredEntry(resources.getAsJsonObject("versions").get(id).getAsString());
         }
 
-        @Override protected Layer createState(String name) { return new Layer(name, definition.states().get(name)); }
+        @Override protected Layer createState(String name) { return new Layer(id, name, definition.states().get(name)); }
         @Override protected Viewer.Pose emptyPose() { return viewer.new Pose(); }
         @Override protected void blend(Viewer.Pose out, Viewer.Pose before, Viewer.Pose after, float progress) {
             out.blend(before, after, progress);
@@ -182,7 +191,11 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         final List<Child> children = new ArrayList<>();
         private float previous;
 
-        Layer(String name, AnimationController.State state) {
+        final AnimationEvents events;
+
+        Layer(String id, String name, AnimationController.State state) {
+            events = AnimationEvents.read(resources.getAsJsonObject("controllers").getAsJsonObject(id)
+                    .getAsJsonObject("states").getAsJsonObject(name), true, 1024, 3600);
             this.name = name;
             this.state = state;
             for (var ref : state.animations()) children.add(new Child(Actor.this.name(ref.name(), false)));
@@ -201,7 +214,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
 
         @Override protected void enter() { state.entry().forEach(viewer::number); }
         @Override protected void exit() { state.exit().forEach(viewer::number); }
-        @Override protected void effects() { /* The viewer renders bones only. */ }
+        @Override protected void effects() { viewer.events(events, -1, 0); }
         @Override protected float blendDuration() { return state.blend(); }
         @Override protected boolean shortestPath() { return state.shortestPath(); }
 

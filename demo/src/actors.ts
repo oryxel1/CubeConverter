@@ -3,6 +3,10 @@ import { parse } from "jsonc-parser";
 import { index, revision } from "./vanilla.json";
 
 type Description = {
+  render_controllers?: (string | Record<string, string>)[];
+  textures?: Record<string, string>;
+  sound_effects?: Record<string, string>;
+  particle_effects?: Record<string, string>;
   geometry?: Record<string, string>;
   animations?: Record<string, string>;
   animation_controllers?: Record<string, string>[];
@@ -11,6 +15,8 @@ type Description = {
 };
 type Actor = { description: Description };
 type Document = {
+  render_controllers?: Record<string, unknown>;
+  materials?: Record<string, unknown>;
   "minecraft:client_entity"?: Actor;
   "minecraft:attachable"?: Actor;
   animation_controllers?: Record<string, unknown>;
@@ -20,19 +26,29 @@ type Document = {
 
 export type Library = {
   actors: Document[];
+  renders: Record<string, unknown>;
+  materials: Document[];
   controllers: Record<string, unknown>;
   versions: Record<string, string>;
 };
 
-function description(doc: Document) {
+export function description(doc: Document) {
   return (doc["minecraft:client_entity"] ?? doc["minecraft:attachable"])?.description;
 }
 
 export function collect(pack: Pack, doc: Document) {
   const entity = description(doc);
-  if (!entity && !doc.animation_controllers) return;
-  const library = (pack.library ??= { actors: [], controllers: {}, versions: {} } as Library);
+  if (!entity && !doc.animation_controllers && !doc.render_controllers && !doc.materials) return;
+  const library = (pack.library ??= {
+    actors: [],
+    controllers: {},
+    versions: {},
+    renders: {},
+    materials: [],
+  } as Library);
   if (entity) library.actors.push(doc);
+  if (doc.render_controllers) Object.assign(library.renders, doc.render_controllers);
+  if (doc.materials) library.materials.push(doc);
   for (const [id, controller] of Object.entries(doc.animation_controllers ?? {})) {
     library.controllers[id] = controller;
     library.versions[id] = doc.format_version ?? "1.10.0";
@@ -43,7 +59,9 @@ export function actorFor(pack: Pack, model: number) {
   return pack.library?.actors.find((doc) => {
     const data = description(doc)!;
     return (
-      (data.scripts?.animate?.length || data.animation_controllers?.length) &&
+      (data.render_controllers?.length ||
+        data.scripts?.animate?.length ||
+        data.animation_controllers?.length) &&
       Object.values(data.geometry ?? {}).includes(pack.models[model].label)
     );
   });
@@ -79,10 +97,13 @@ function vanilla(path: string) {
   return request;
 }
 
-export async function resources(pack: Pack, actor: Document) {
+export async function resources(pack: Pack, actor: Document, follow: boolean) {
   const data = description(actor)!;
   const ids = [
     ...Object.values(data.animations ?? {}),
+    ...(follow ? (data.render_controllers ?? []) : []).flatMap((ref) =>
+      typeof ref === "string" ? [ref] : Object.keys(ref),
+    ),
     ...(data.animation_controllers ?? []).flatMap((entry) => Object.values(entry)),
   ];
   const needed = new Set(ids);
@@ -92,11 +113,16 @@ export async function resources(pack: Pack, actor: Document) {
   const { controllers, versions } = pack.library!;
   const paths = new Set<string>();
   for (const id of needed) {
-    if (Object.hasOwn(controllers, id) || Object.hasOwn(clips, id)) continue;
+    if (
+      Object.hasOwn(pack.library!.renders, id) ||
+      Object.hasOwn(controllers, id) ||
+      Object.hasOwn(clips, id)
+    )
+      continue;
     const path = locations.get(id);
     if (path) paths.add(path);
   }
-  if (paths.size > 64) throw Error("Too many inherited animation files for this actor.");
+  if (paths.size > 64) throw Error("Too many inherited resource files for this actor.");
   const base: Pack = { models: [], textures: [], clips: [] };
   const inherited: Record<string, unknown> = {};
   for (const doc of await Promise.all([...paths].map(vanilla))) {
@@ -106,6 +132,12 @@ export async function resources(pack: Pack, actor: Document) {
   }
   return JSON.stringify({
     actor,
+    render_controllers: Object.fromEntries(
+      Object.entries({ ...base.library?.renders, ...pack.library!.renders }).filter(([id]) =>
+        needed.has(id),
+      ),
+    ),
+    materials: pack.library!.materials,
     clips: { ...inherited, ...clips },
     controllers: Object.fromEntries(
       Object.entries({ ...base.library?.controllers, ...controllers }).filter(([id]) =>
@@ -117,6 +149,9 @@ export async function resources(pack: Pack, actor: Document) {
 }
 
 export const flags = {
+  is_enchanted: "Enchanted",
+  is_chested: "Chested",
+  is_on_fire: "On fire",
   is_swimming: "Swimming",
   is_attacking: "Attacking",
   is_sneaking: "Sneaking",

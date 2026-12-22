@@ -371,3 +371,9 @@ article p {
   grid-template-columns: repeat(2, 1fr);
   margin-bottom: 14px;
 }
+aside .toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}

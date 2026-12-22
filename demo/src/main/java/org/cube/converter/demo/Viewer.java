@@ -1,15 +1,19 @@
 package org.cube.converter.demo;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.cube.converter.animation.AnimationClip;
+import org.cube.converter.animation.AnimationEvents;
 import org.cube.converter.animation.AnimationTiming;
 import org.cube.converter.animation.BoneTrack;
 import org.cube.converter.animation.ChannelSampler;
 import org.cube.converter.animation.Expression.Constant;
 import org.cube.converter.animation.Expression.Script;
 import org.cube.converter.converter.enums.RotationType;
+import org.cube.converter.data.bedrock.BedrockEntityData;
 import org.cube.converter.geometry.PoseTransforms;
+import org.cube.converter.model.GeometryQueries;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.model.element.TextureMeshExtruder;
@@ -18,6 +22,7 @@ import org.cube.converter.molang.MoLangEngine;
 import org.cube.converter.molang.parser.ast.Expression;
 import org.cube.converter.molang.runtime.MolangInterpreter;
 import org.cube.converter.molang.runtime.Scope;
+import org.cube.converter.molang.runtime.value.Function;
 import org.cube.converter.molang.runtime.value.MutableObjectBinding;
 import org.cube.converter.molang.runtime.value.Value;
 import org.cube.converter.resource.BoneMaterials;
@@ -36,8 +41,13 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** A browser session owns one model. Only strings cross the asynchronous JS boundary. */
 public final class Viewer {
@@ -50,12 +60,65 @@ public final class Viewer {
     private AnimationClip clip;
     private Actor actor;
     private float previous;
+    private float clipTime;
     private float distance;
     private MutableObjectBinding variables = new MutableObjectBinding();
-    private BedrockGeometryModel.Sprite sprite;
+    private final Map<String, BedrockGeometryModel> models = new LinkedHashMap<>();
+    private BedrockGeometryModel selected;
+    private Surfaces surfaces;
+    private final List<Effect> effects = new ArrayList<>();
+    private record Effect(String kind, String id, String locator, boolean attached) {}
+    private record Frame(Map<String, float[][]> poses, Map<String, Map<String, float[]>> locators,
+                         List<Surfaces.Layer> layers, List<Effect> effects, String state) {}
+    private boolean sampled;
+
+    public static String resolve(String input) { return Library.resolve(input).toString(); }
+
+    public void variant(String document, int index) {
+        selected = BedrockGeometryModel.fromJson(document).get(index);
+        models.put(selected.getIdentifier(), selected);
+    }
+
+    List<String> boneNames(String id) {
+        var geometry = models.get(id);
+        return geometry == null ? List.of() : geometry.getParents().stream().map(Parent::getName).toList();
+    }
+
+    void surfaces(BedrockEntityData data, JsonObject resources) {
+        surfaces = new Surfaces(this, scope, data, resources);
+    }
+
+    public String materials() {
+        return surfaces == null ? "{}" : JSON.toJson(surfaces.effective());
+    }
+
+    String name(String source) {
+        try {
+            var parsed = scripts.get(source);
+            if (parsed == null) {
+                parsed = MoLangEngine.parse(source);
+                scripts.put(source, parsed);
+            }
+            var value = evaluator.eval(parsed);
+            return value.isString() ? value.getAsString() : "";
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     public Viewer(String document, int index) {
         model = BedrockGeometryModel.fromJson(document).get(index);
+        selected = model;
+        models.put(model.getIdentifier(), model);
+        var pivots = GeometryQueries.pivots(model);
+        queries.set("get_default_bone_pivot", (Function<Object>) (ctx, args) -> {
+            if (args.length() != 2) return Value.of(0);
+            var bone = args.next().eval();
+            var axis = args.next().eval();
+            if (bone == null || axis == null) return Value.of(0);
+            return Value.of(GeometryQueries.pivot(pivots, List.of(bone.getAsString().toLowerCase(Locale.ROOT),
+                    axis.isString() ? axis.getAsString() : axis.getAsNumber())));
+        });
         scope.set("q", queries);
         scope.set("query", queries);
         scope.set("variable", variables);
@@ -84,54 +147,57 @@ public final class Viewer {
     }
 
     private record Box(Position3V position, Position3V size, Position3V pivot, Position3V rotation, float inflate,
-                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv) {}
-    private record Bone(String name, String parent, List<Box> boxes) {}
+                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv, String texture) {}
+    private record Bone(String name, String parent, Position3V pivot, List<Box> boxes) {}
     private record Scene(String name, Position2V size, List<Bone> bones) {}
 
     private static Box box(Cube cube) {
         var uv = cube.getUvMap().clone();
         if (cube.isMirror()) uv.mirrorForJava();
         return new Box(cube.getPosition(), cube.getSize(), cube.getPivot(), cube.getRotation(),
-                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX);
+                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, null);
     }
 
     /** The browser decodes the selected PNG. Only its opacity is needed for extrusion. */
-    public void texture(int width, int height, String mask) {
+    public void texture(String alias, int width, int height, String mask) {
         if (width <= 0 || height <= 0 || width > 512 || height > 512 || mask.length() != width * height)
             throw new IllegalArgumentException("Invalid texture mesh mask");
-        sprite = new BedrockGeometryModel.Sprite(width, height,
+        var sprite = new BedrockGeometryModel.Sprite(width, height,
                 (x, y) -> mask.charAt(y * width + x) == '1' ? 255 : 0);
-        for (var bone : model.getParents())
+        for (var bone : selected.getParents())
             for (var mesh : bone.getGeometry().textureMeshes())
-                model.getTextureMeshSprites().put(mesh.texture(), sprite);
+                if (alias.isEmpty() || alias.equals(mesh.texture()))
+                    selected.getTextureMeshSprites().put(mesh.texture(), sprite);
     }
 
     private List<Box> boxes(Parent bone) {
         if (bone.getGeometry().neverRender()) return List.of();
         var boxes = new ArrayList<Box>();
         bone.getCubes().values().forEach(cube -> boxes.add(box(cube)));
-        if (sprite == null) return boxes;
-        var size = model.getTextureSize();
+
+        var size = selected.getTextureSize();
         for (var mesh : bone.getGeometry().textureMeshes()) {
+            var sprite = selected.getTextureMeshSprites().get(mesh.texture());
+            if (sprite == null) continue;
             for (var pixel : TextureMeshExtruder.extrude(mesh, size.getX(), size.getY(),
                     sprite.width(), sprite.height(), sprite.alpha(), 4096)) {
                 var faces = new EnumMap<Direction, Float[]>(Direction.class);
                 for (var face : Direction.values())
                     faces.put(face, new Float[]{pixel.u(), pixel.v(), pixel.u(), pixel.v()});
                 boxes.add(new Box(pixel.origin(), pixel.size(), mesh.position(), mesh.rotation(),
-                        0, faces, Map.of(), false));
+                        0, faces, Map.of(), false, mesh.texture()));
             }
         }
         return boxes;
     }
 
     public String scene() {
-        return JSON.toJson(new Scene(model.getIdentifier(), model.getTextureSize(), model.getParents().stream()
-                .map(bone -> new Bone(bone.getName(), bone.getParent(), boxes(bone))).toList()));
+        return JSON.toJson(new Scene(selected.getIdentifier(), selected.getTextureSize(), selected.getParents().stream()
+                .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), boxes(bone))).toList()));
     }
 
-    public String select(String pattern) {
-        return JSON.toJson(model.getParents().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
+    public String select(String geometry, String pattern) {
+        return JSON.toJson(models.get(geometry).getParents().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
                 .map(b -> b.getName()).toList());
     }
 
@@ -152,7 +218,7 @@ public final class Viewer {
     void variable(String name, float value) { variables.set(name, Value.of(value)); }
     float number(String source) { return evaluate(new Script(source), 0, 0); }
 
-    public String status() { return actor == null ? "" : actor.status(); }
+    private String status() { return actor == null ? "" : actor.status(); }
 
     private float evaluate(Script script, float current, float fraction) {
         queries.set("key_frame_lerp_time", Value.of(fraction));
@@ -178,18 +244,37 @@ public final class Viewer {
         return MoLangEngine.eval(scope, expression).getAsNumber();
     }
 
-    public String pose(float time, float speed) {
-        return frame(time, speed, "{}");
+    void events(AnimationEvents events, float from, float to) {
+        // Events are sorted by clip time. Re-evaluating the same frame must not deliver them twice.
+        for (var script : events.scripts()) {
+            if (from < script.time() && script.time() <= to) number(script.source());
+        }
+        for (var sound : events.sounds()) {
+            if (from < sound.time() && sound.time() <= to)
+                effects.add(new Effect("sound", sound.effect(), sound.locator(), true));
+        }
+        for (var particle : events.particles()) {
+            if (from < particle.time() && particle.time() <= to) {
+                if (particle.initialization() instanceof Script init) number(init.source());
+                effects.add(new Effect("particle", particle.effect(), particle.locator(), particle.attached()));
+            }
+        }
     }
 
-    public String frame(float time, float speed, String inputs) {
+    public String draw(float time, float speed, String inputs) {
+        effects.clear();
         if (time < previous) {
+            sampled = false;
             previous = distance = 0;
             if (actor != null) actor.reset();
+            query("any_animation_finished", 0);
+            query("all_animations_finished", 0);
             variables = new MutableObjectBinding();
             scope.set("variable", variables);
             scope.set("v", variables);
         }
+        float from = sampled ? clipTime : -1;
+        sampled = true;
         float delta = time - previous;
         previous = time;
         distance += speed * delta;
@@ -215,9 +300,11 @@ public final class Viewer {
         } else if (clip != null) {
             if (clip.timing().timeUpdate() instanceof Script update) time = evaluate(update, time, 0);
             query("anim_time", time);
+            events(clip.events(), time < from ? -1 : from, time);
+            clipTime = time;
             pose.apply(clip, time, 1);
         }
-        return pose.matrices();
+        return JSON.toJson(pose.render());
     }
 
     private record Transform(Vector3f position, Vector3f angles, Vector3f scale) {
@@ -228,11 +315,13 @@ public final class Viewer {
     }
 
     final class Pose {
-        private final Map<String, Transform> bones = new HashMap<>();
+        private final Map<Parent, Transform> bones = new IdentityHashMap<>();
+        private final Set<Parent> relative = new HashSet<>();
         private final Vector3f rootScale = new Vector3f(1);
 
         Pose() {
-            for (var bone : model.getParents()) bones.put(bone.getName(), new Transform(bone));
+            for (var geometry : models.values())
+                for (var bone : geometry.getParents()) bones.put(bone, new Transform(bone));
         }
 
         void scale(float uniform, float x, float y, float z) {
@@ -240,14 +329,16 @@ public final class Viewer {
         }
 
         void apply(AnimationClip animation, float time, float weight) {
-            for (var bone : model.getParents()) {
+            for (var bone : bones.keySet()) {
                 var track = animation.bones().get(bone.getName());
                 if (track == null) continue;
-                var value = bones.get(bone.getName());
+                var value = bones.get(bone);
                 if (animation.timing().overridePrevious()) {
+                    relative.remove(bone);
                     value = new Transform(bone);
-                    bones.put(bone.getName(), value);
+                    bones.put(bone, value);
                 }
+                if (track.entityRelative() && weight != 0) relative.add(bone);
                 value.position.fma(weight, sample(track.position(), time, value.position));
                 value.angles.fma(weight, sample(track.rotation(), time, value.angles));
                 var factor = sample(track.scale(), time, value.scale);
@@ -257,6 +348,7 @@ public final class Viewer {
 
         Pose copy() {
             var copy = new Pose();
+            copy.relative.addAll(relative);
             for (var entry : bones.entrySet()) {
                 var out = copy.bones.get(entry.getKey());
                 var value = entry.getValue();
@@ -278,10 +370,12 @@ public final class Viewer {
         }
 
         void blend(Pose before, Pose after, float progress) {
-            for (var bone : model.getParents()) {
-                var out = bones.get(bone.getName());
-                var a = before.bones.get(bone.getName());
-                var b = after.bones.get(bone.getName());
+            relative.addAll(before.relative);
+            relative.addAll(after.relative);
+            for (var bone : bones.keySet()) {
+                var out = bones.get(bone);
+                var a = before.bones.get(bone);
+                var b = after.bones.get(bone);
                 out.position.add(a.position.lerp(b.position, progress));
                 out.scale.mul(a.scale.lerp(b.scale, progress));
                 var bind = new Transform(bone).angles;
@@ -292,28 +386,56 @@ public final class Viewer {
             }
         }
 
-        String matrices() {
-            var matrices = new float[bones.size()][16];
-            int i = 0;
-            for (var bone : model.getParents()) {
-                var pivot = bone.getPivot();
-                var value = bones.get(bone.getName());
-                var position = value.position;
-                var angles = value.angles;
-                var scale = value.scale;
-                float radians = (float) Math.PI / 180;
-                var local = PoseTransforms.compose(new Matrix4f(), pivot.getX() + position.x, pivot.getY() + position.y,
-                        pivot.getZ() + position.z, -angles.x * radians, angles.y * radians, -angles.z * radians,
-                        scale.x, scale.y, scale.z, false)
-                        .translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
-                if (!bones.containsKey(bone.getParent())) local.scaleLocal(rootScale.x, rootScale.y, rootScale.z);
-                local.get(matrices[i++]);
+        private Matrix4f world(Parent bone, Map<String, Parent> parents, Map<Parent, Matrix4f> cache, int depth) {
+            if (depth > 256) throw new IllegalArgumentException("Invalid bone hierarchy");
+            if (cache.containsKey(bone)) return cache.get(bone);
+            var parent = parents.get(bone.getParent());
+            var matrix = parent == null ? new Matrix4f() : new Matrix4f(world(parent, parents, cache, depth + 1));
+            var pivot = bone.getPivot();
+            var value = bones.get(bone);
+            var position = value.position;
+            var angles = value.angles;
+            var scale = value.scale;
+            float radians = (float) Math.PI / 180;
+            PoseTransforms.compose(matrix, pivot.getX() + position.x, pivot.getY() + position.y,
+                    pivot.getZ() + position.z, -angles.x * radians, angles.y * radians, -angles.z * radians,
+                    scale.x, scale.y, scale.z, relative.contains(bone))
+                    .translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
+            cache.put(bone, matrix);
+            return matrix;
+        }
+
+        Frame render() {
+            var poses = new LinkedHashMap<String, float[][]>();
+            var locators = new LinkedHashMap<String, Map<String, float[]>>();
+            for (var geometry : models.values()) {
+                var parents = new HashMap<String, Parent>();
+                for (var bone : geometry.getParents())
+                    if (parents.put(bone.getName(), bone) != null) throw new IllegalArgumentException("Duplicate bone");
+                var cache = new IdentityHashMap<Parent, Matrix4f>();
+                var matrices = new float[parents.size()][16];
+                int i = 0;
+                var points = new LinkedHashMap<String, float[]>();
+                for (var bone : geometry.getParents()) {
+                    var matrix = new Matrix4f(world(bone, parents, cache, 0)).scaleLocal(rootScale.x, rootScale.y, rootScale.z);
+                    matrix.get(matrices[i++]);
+                    bone.getGeometry().locators().forEach((name, locator) -> {
+                        var p = locator.offset();
+                        var r = locator.rotation();
+                        var attachment = new PoseTransforms.Attachment(p.getX(), p.getY(), p.getZ(),
+                                -r.getX(), r.getY(), -r.getZ(), locator.ignoreInheritedScale()).transform(matrix);
+                        if (attachment != null) points.put(name, attachment.get(new float[16]));
+                    });
+                }
+                locators.put(geometry.getIdentifier(), points);
+                poses.put(geometry.getIdentifier(), matrices);
             }
-            return JSON.toJson(matrices);
+            return new Frame(poses, locators, surfaces != null && surfaces.available() ? surfaces.evaluate() : null,
+                    effects, status());
         }
     }
 
-    public String exportItem() {
-        return model.toJavaItemModel("item/preview", RotationType.POST_1_21_11).compile().toString();
+    public String exportGeometry(String geometry) {
+        return models.get(geometry).toJavaItemModel("item/preview", RotationType.POST_1_21_11).compile().toString();
     }
 }

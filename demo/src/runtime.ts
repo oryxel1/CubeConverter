@@ -1,13 +1,14 @@
 export interface Model {
-  texture(width: number, height: number, mask: string): Promise<void>;
+  variant(doc: string, index: number): Promise<void>;
+  materials(): Promise<string>;
+  texture(alias: string, width: number, height: number, mask: string): Promise<void>;
   scene(): Promise<string>;
   actor(resources: string): Promise<void>;
-  status(): Promise<string>;
-  frame(time: number, speed: number, inputs: string): Promise<string>;
-  select(pattern: string): Promise<string>;
+  draw(time: number, speed: number, inputs: string): Promise<string>;
+  select(geometry: string, pattern: string): Promise<string>;
   animate(body: string): Promise<number>;
   evaluate(source: string, time: number): Promise<number>;
-  exportItem(): Promise<string>;
+  exportGeometry(geometry: string): Promise<string>;
 }
 declare function cheerpOSAddStringFile(path: string, data: Uint8Array): void;
 declare function cheerpjInit(options: { version: number; javaProperties: string[] }): Promise<void>;
@@ -18,6 +19,7 @@ declare function cheerpjRunLibrary(path: string): Promise<{
         demo: {
           Viewer: {
             new (doc: string, index: number): Promise<Model>;
+            resolve(input: string): Promise<string>;
             visible(packs: string): Promise<string>;
           };
         };

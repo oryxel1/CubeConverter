@@ -4,11 +4,13 @@ import { RootProvider } from "fumadocs-ui/provider/base";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Box, Boxes, Download, FileUp, Focus, Pause, Play, BookOpen } from "lucide-react";
-import { runtime, run, type Model } from "./runtime";
+import { run, type Model } from "./runtime";
 import { mount, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
-import { actorFor, flags, inputs, resources } from "./actors";
+import { actorFor, flags, inputs } from "./actors";
+import { prepare, pairedTexture, sample, textureURL } from "./preview";
+import { gallery } from "./example";
 import "./style.css";
 
 type Display = ReturnType<typeof mount>;
@@ -61,12 +63,20 @@ function App() {
   const actor = actorFor(pack, model);
   const automatic = !!actor && clip === pack.clips.length;
   const [values, setValues] = useState<Record<string, number>>({});
+  const [follow, setFollow] = useState(true);
+  const [markers, setMarkers] = useState(false);
+  const [sound, setSound] = useState(false);
+  const [anchor, setAnchor] = useState("");
+  const [equipment, equip] = useState(-1);
+  const [layer, setLayer] = useState("");
+  const [angle, setAngle] = useState(0);
+  const [event, setEvent] = useState("");
   const [state, setState] = useState("");
   const input = (t: number) =>
     inputs(t, { ...values, ground_speed: speed }, automatic ? actor : undefined);
   const [session, setSession] = useState<{
     java: Model;
-    scene: Scene;
+    scenes: Scene[];
     display: Display;
     duration: number;
     sampled: { time: number; inputs: string };
@@ -87,13 +97,22 @@ function App() {
   const time = useRef(0);
   const duration = session?.duration ?? 0;
 
+  const visible = session?.display.active();
+  const shownModel = visible ? pack.models.findIndex((m) => m.label === visible.geometry) : -1;
+  const shownTexture = visible?.textures[0]
+    ? pack.textures.findIndex((t) => t.url === textureURL(pack, visible.textures[0]))
+    : -1;
+  const current = session?.scenes.find((s) => s.name === visible?.geometry) ?? session?.scenes[0];
+
   function changeModel(pack: Pack, index: number) {
     const id = pack.models[index].label.split(".").pop()!.toLowerCase();
-    const texture = pack.textures.findIndex(
-      (t) =>
-        t.label.toLowerCase().split("/").pop() === id + ".png" ||
-        (id.startsWith("woc_bow_") && t.label.endsWith(id.slice(4) + ".png")),
-    );
+    const paired = pairedTexture(pack, index);
+    const texture =
+      paired >= 0
+        ? paired
+        : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
+    setAnchor("");
+    equip(-1);
     const clip = pack.clips.findIndex((c) =>
       c.label.toLowerCase().split(".").includes(id.split("_")[0]),
     );
@@ -119,6 +138,7 @@ function App() {
       url.hash = "";
       history.pushState(null, "", url);
     }
+    setFollow(true);
     setPack(next);
     changeModel(next, 0);
   }
@@ -143,45 +163,21 @@ function App() {
     setError("");
     setResult("");
     async function start() {
-      const Viewer = await runtime;
+      setStatus(automatic ? "Resolving actor resources…" : "Reading geometry…");
+      const preview = await prepare(pack, model, texture, automatic, follow);
       if (disposed) return;
-      setStatus("Reading geometry…");
-      const entry = pack.models[model];
-      const java = await run(() => new Viewer(entry.doc, entry.index));
-      if (disposed) return;
-      if (entry.doc.includes("texture_meshes") && pack.textures[texture]) {
-        const img = new Image();
-        img.src = pack.textures[texture].url;
-        await img.decode();
-        const { width, height } = img;
-        if (width > 512 || height > 512)
-          throw Error("Texture meshes support images up to 512 × 512.");
-        const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
-        ctx.drawImage(img, 0, 0);
-        const pixels = ctx.getImageData(0, 0, width, height).data;
-        let mask = "";
-        for (let i = 3; i < pixels.length; i += 4) mask += pixels[i] ? "1" : "0";
-        await run(() => java.texture(width, height, mask));
-      }
-      const scene: Scene = JSON.parse(await run(() => java.scene()));
-      if (!scene.bones.some((b) => b.boxes.length)) throw Error("No visible cubes in this model.");
-      if (disposed) return;
-      if (automatic) {
-        setStatus("Resolving animations…");
-        const graph = await resources(pack, actor);
-        if (disposed) return;
-        await run(() => java.actor(graph));
-      }
+      const { java, scenes } = preview;
       const duration = automatic ? 10 : await run(() => java.animate(pack.clips[clip]?.body ?? ""));
       if (disposed) return;
       const sampled = { time: 0, inputs: input(0) };
-      const pose = JSON.parse(await run(() => java.frame(0, speed, sampled.inputs)));
-      const initialState = automatic ? await run(() => java.status()) : "";
+      const pose = await sample(java, 0, speed, sampled.inputs);
       if (disposed) return;
-      display = mount(canvas.current!, scene, pack.textures[texture]?.url, pose);
+      display = mount(canvas.current!, preview, pose);
       time.current = 0;
-      setState(initialState);
-      setSession({ java, scene, display, duration, sampled });
+      setState(pose.state);
+      setLayer(display.summary());
+      setEvent(pose.effects.map((e) => e.kind + " · " + e.id).join(", "));
+      setSession({ java, scenes, display, duration, sampled });
       setStatus("");
     }
     start().catch((e) => {
@@ -194,13 +190,44 @@ function App() {
       disposed = true;
       display?.dispose();
     };
-  }, [pack, model, texture, clip]);
+  }, [pack, model, texture, clip, follow]);
+  useEffect(() => session?.display.markers(markers), [session, markers]);
+  useEffect(() => session?.display.angle(angle), [session, angle]);
+  useEffect(() => session?.display.sound(sound), [session, sound]);
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const target = anchor || session.display.anchors()[0];
+    session.display.equip(target);
+    if (equipment < 0) return;
+    async function attach() {
+      const source = equipment === 0 ? gallery.sword : pack;
+      const index = equipment === 0 ? 0 : equipment - 1;
+      const texture = Math.max(0, pairedTexture(source, index));
+      const part = await prepare(source, index, texture, false, false);
+      const frame = await sample(part.java, 0, 0, "{}");
+      const scene = part.scenes[0];
+      if (active)
+        session!.display.equip(target, {
+          scene,
+          matrices: frame.poses[scene.name],
+          url: part.fallback,
+          grip: equipment === 0 ? 4 : 0,
+        });
+    }
+    attach().catch((e) => {
+      if (active) setError(describeError(e));
+    });
+    return () => {
+      active = false;
+    };
+  }, [session, anchor, equipment, pack]);
   useEffect(() => session?.display.visibility(hidden), [session, hidden]);
   useEffect(() => session?.display.wireframe(wire), [session, wire]);
   useEffect(() => {
     let active = true;
     if (session)
-      run(() => session.java.select(pattern))
+      run(() => session.java.select(current!.name, pattern))
         .then((names) => {
           if (active) setMatches(JSON.parse(names));
         })
@@ -208,7 +235,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [session, pattern]);
+  }, [session, pattern, current]);
   useEffect(() => {
     if (!session) return;
 
@@ -228,14 +255,18 @@ function App() {
         const inputs = input(previous);
         // Pausing, resuming or mounting the canvas must not advance a controller twice.
         if (previous !== session!.sampled.time || inputs !== session!.sampled.inputs) {
-          const [pose, status] = await run(async () => [
-            await session!.java.frame(previous, speed, inputs),
-            automatic ? await session!.java.status() : "",
-          ]);
+          const pose = await sample(session!.java, previous, speed, inputs);
           if (!active) return;
           session!.sampled = { time: previous, inputs };
-          session!.display.update(JSON.parse(pose));
-          setState(status);
+          session!.display.update(pose, previous);
+          setState(pose.state);
+          setLayer(session!.display.summary());
+          if (pose.effects.length)
+            setEvent(
+              pose.effects
+                .map((e) => [e.kind, e.id, e.locator].filter(Boolean).join(" · "))
+                .join(", "),
+            );
         }
         const shown = automatic && previous > duration ? previous % duration : previous;
         timeline.current!.value = String(shown);
@@ -257,7 +288,9 @@ function App() {
     try {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(
-        new Blob([await run(() => session.java.exportItem())], { type: "application/json" }),
+        new Blob([await run(() => session.java.exportGeometry(current!.name))], {
+          type: "application/json",
+        }),
       );
       a.download = "item.json";
       a.click();
@@ -288,7 +321,7 @@ function App() {
               className="sr-only"
               type="file"
               multiple
-              accept=".json,.png,.zip,.mcpack"
+              accept=".json,.png,.zip,.mcpack,.material,.ogg,.wav,.mp3"
               onChange={async (e) => {
                 const input = e.currentTarget;
                 if (input.files?.length) await load(input.files);
@@ -331,10 +364,10 @@ function App() {
                 </button>
               </div>
               {status && <span role="status">{status}</span>}
-              {session && (
+              {current && (
                 <small>
-                  {session.scene.name} · {session.scene.bones.length} bones ·{" "}
-                  {session.scene.bones.reduce((n, b) => n + b.boxes.length, 0)} cubes
+                  {current.name} · {current.bones.length} bones ·{" "}
+                  {current.bones.reduce((n, b) => n + b.boxes.length, 0)} cubes
                 </small>
               )}
             </div>
@@ -367,14 +400,21 @@ function App() {
             <Picker
               label="Geometry"
               items={pack.models}
-              index={model}
-              onChange={(i) => changeModel(pack, i)}
+              index={shownModel >= 0 ? shownModel : model}
+              onChange={(i) => {
+                setFollow(false);
+                changeModel(pack, i);
+              }}
             />
             <Picker
               label="Texture"
               items={pack.textures}
-              index={texture}
-              onChange={setTexture}
+              index={shownTexture >= 0 ? shownTexture : texture}
+              onChange={(i) => {
+                setFollow(false);
+                if (shownModel >= 0) setModel(shownModel);
+                setTexture(i);
+              }}
               empty="Untextured"
             />
             <Picker
@@ -389,7 +429,79 @@ function App() {
                 {state || "Entity scripts"}
               </div>
             )}
+            {automatic && (
+              <>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={follow}
+                    onChange={(e) => setFollow(e.target.checked)}
+                  />{" "}
+                  Follow render controllers
+                </label>
+                {follow && (
+                  <div className="controller-state" aria-label="Rendered layers">
+                    {layer || "No active layers"}
+                  </div>
+                )}
+              </>
+            )}
+            {event && (
+              <div className="controller-state" aria-label="Latest effect">
+                {event}
+              </div>
+            )}
             <Accordions defaultValue={["bones"]}>
+              <Accordion title="Attachments and effects" value="attachments">
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={markers}
+                    onChange={(e) => setMarkers(e.target.checked)}
+                  />{" "}
+                  Show locators
+                </label>
+                <label>
+                  Attach to
+                  <select
+                    aria-label="Attach to"
+                    value={anchor || session?.display.anchors()[0] || ""}
+                    onChange={(e) => setAnchor(e.target.value)}
+                  >
+                    {session?.display.anchors().map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <Picker
+                  label="Equipment"
+                  items={[{ label: "Tide blade" }, ...pack.models]}
+                  index={equipment}
+                  onChange={equip}
+                  empty="None"
+                />
+                {equipment >= 0 && (
+                  <label>
+                    Item rotation · {angle}°
+                    <input
+                      aria-label="Item rotation"
+                      type="range"
+                      min="-180"
+                      max="180"
+                      value={angle}
+                      onChange={(e) => setAngle(+e.target.value)}
+                    />
+                  </label>
+                )}
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={sound}
+                    onChange={(e) => setSound(e.target.checked)}
+                  />{" "}
+                  Play pack sounds
+                </label>
+              </Accordion>
               {automatic && (
                 <Accordion title="Actor inputs" value="inputs">
                   <label>
@@ -425,6 +537,7 @@ function App() {
                   </div>
                   {(
                     [
+                      ["variant", "Variant", 0, 15],
                       ["target_x_rotation", "Look pitch", -90, 90],
                       ["target_y_rotation", "Look yaw", -180, 180],
                       ["wing_flap_speed", "Wing flap speed", 0, 30],
@@ -519,16 +632,17 @@ function App() {
             its own.
           </p>
           <Callout title="Local preview">
-            Files stay in this tab. The studio loads CheerpJ from its CDN. The viewer loads
-            supported vanilla animation dependencies from Mojang’s bedrock-samples repository. Pack
-            files override them. The viewer simulates game inputs and renders one texture without
-            particles, sound or material passes. Sample downloads include credits and selected
-            assets. They do not add spawnable entities.
+            Files stay in this tab. The studio loads CheerpJ and fetches referenced vanilla
+            controllers and animations from Mojang. Pack files take priority. Select a geometry or
+            texture to inspect it manually. Enable Follow render controllers to resume automatic
+            selection. Equipment uses its bind pose. Particle markers show event positions. Custom
+            shaders and particle simulations are outside this preview. Sample downloads contain
+            selected assets and credits.
           </Callout>
           <p>
-            Export Java converts the original bind pose to a Java item model for 1.21.11+. Supply
-            your own texture at <code>textures/item/preview.png</code>. Playback and hidden bones
-            only affect the preview.
+            Export Java converts the first visible geometry’s bind pose to a Java item model for
+            1.21.11+. Supply your own texture at <code>textures/item/preview.png</code>. Playback
+            and hidden bones only affect the preview.
           </p>
         </article>
       </main>

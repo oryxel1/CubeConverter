@@ -295,3 +295,194 @@ test("an uploaded controller overrides vanilla and receives the simulated game q
   await page.getByRole("checkbox", { name: "Attacking" }).check();
   await expect(state).toContainText("move / attack");
 });
+
+test("the bow follows its four authored draw stages, material and manual override", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=bow");
+  const layer = page.getByLabel("Rendered layers");
+  await expect(layer).toContainText("geometry.woc_bow_standby", { timeout: 90000 });
+  const canvas = page.locator("canvas");
+  const standby = await canvas.screenshot();
+  for (const [stage, time] of ["0.33", "0.67", "1"].entries()) {
+    await page.getByRole("slider", { name: "Time" }).evaluate((node: HTMLInputElement, t) => {
+      node.value = t;
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+    }, time);
+    await expect(layer).toContainText("geometry.woc_bow_pulling_" + stage);
+    await expect(layer).toContainText("mythril_bronze_bow_pulling_" + stage);
+    await expect(page.getByLabel("Geometry", { exact: true })).toHaveValue(String(stage + 1));
+    await expect(page.getByLabel("Texture", { exact: true })).toHaveValue(String(stage + 1));
+  }
+  expect(await canvas.screenshot()).not.toEqual(standby);
+  await page.getByRole("button", { name: "Actor inputs" }).click();
+  await page.getByRole("checkbox", { name: "Enchanted" }).check();
+  await expect(layer).toContainText("entity_alphatest_glint");
+  await page.getByLabel("Geometry", { exact: true }).selectOption("0");
+  await expect(page.getByRole("checkbox", { name: "Follow render controllers" })).not.toBeChecked();
+  await expect(page.locator("small")).toContainText("geometry.woc_bow_standby");
+});
+
+test("animated locators show axes and accept equipment independently of the model", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=eliza");
+  await expect(page.locator("small")).toContainText("geometry.eliza", { timeout: 90000 });
+  await page.getByRole("button", { name: "Attachments and effects" }).click();
+  await expect(page.getByLabel("Attach to", { exact: true })).toHaveValue("lead");
+  const canvas = page.locator("canvas");
+  const bare = await canvas.screenshot();
+  await page.getByRole("checkbox", { name: "Show locators" }).check();
+  const axes = await canvas.screenshot();
+  expect(axes).not.toEqual(bare);
+  await page.getByLabel("Equipment", { exact: true }).selectOption("0");
+  await expect.poll(async () => (await canvas.screenshot()).equals(axes)).toBe(false);
+  const equipped = await canvas.screenshot();
+  await page.getByRole("slider", { name: "Item rotation" }).press("End");
+  expect(await canvas.screenshot()).not.toEqual(equipped);
+  await page.getByLabel("Equipment", { exact: true }).selectOption("-1");
+  await page.getByRole("checkbox", { name: "Show locators" }).uncheck();
+  await expect.poll(async () => (await canvas.screenshot()).equals(bare)).toBe(true);
+});
+
+test("uploaded layers, visibility and timeline effects update the preview without a reload", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const json = (doc: unknown) => strToU8(JSON.stringify(doc));
+  const pixels = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 16;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 16, 16);
+    const base = canvas.toDataURL();
+    ctx.clearRect(0, 0, 16, 16);
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 16, 8);
+    return [base, canvas.toDataURL()].map((url) => url.split(",")[1]);
+  });
+  const archive = zipSync({
+    "textures/base.png": Buffer.from(pixels[0], "base64"),
+    "textures/overlay.png": Buffer.from(pixels[1], "base64"),
+    "models/test.json": json({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.test", texture_width: 16, texture_height: 16 },
+          bones: [
+            {
+              name: "body",
+              pivot: [0, 0, 0],
+              locators: { spark: [0, 3, -3] },
+              cubes: [{ origin: [-2, 0, -2], size: [4, 4, 4], uv: [0, 0] }],
+            },
+          ],
+        },
+      ],
+    }),
+    "entity/test.json": json({
+      "minecraft:client_entity": {
+        description: {
+          identifier: "test:actor",
+          geometry: { default: "geometry.test" },
+          materials: { default: "custom" },
+          textures: { default: "textures/base", overlay: "textures/overlay" },
+          render_controllers: ["controller.render.custom"],
+          animations: { demo: "animation.test" },
+          scripts: { animate: ["demo"] },
+        },
+      },
+    }),
+    "materials/test.material": json({ materials: { custom: { defines: ["EMISSIVE"] } } }),
+    "render_controllers/test.json": json({
+      render_controllers: {
+        "controller.render.custom": {
+          geometry: "geometry.default",
+          textures: ["texture.default", "texture.overlay"],
+          materials: [{ "*": "material.default" }],
+          part_visibility: [{ body: "!q.is_sneaking" }],
+          color: { r: "1-v.change", g: 1, b: 1, a: 1 },
+          uv_anim: { offset: [0, "q.life_time"], scale: [1, 1] },
+        },
+      },
+    }),
+    "animations/test.json": json({
+      animations: {
+        "animation.test": {
+          animation_length: 2,
+          timeline: { "0.25": "v.change = 1;" },
+          particle_effects: { "0.5": { effect: "flash", locator: "spark" } },
+          sound_effects: { "0.5": { effect: "click" } },
+        },
+      },
+    }),
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "effects.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+  await expect(page.getByLabel("Rendered layers")).toContainText(
+    "textures/base · textures/overlay · custom",
+    { timeout: 90000 },
+  );
+  const canvas = page.locator("canvas");
+  const before = await canvas.screenshot();
+  await page.getByRole("slider", { name: "Time" }).evaluate((node: HTMLInputElement) => {
+    node.value = "0.5";
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.getByLabel("Latest effect")).toContainText("particle · flash · spark");
+  await expect(page.getByLabel("Latest effect")).toContainText("sound · click");
+  const tinted = await canvas.screenshot();
+  expect(tinted).not.toEqual(before);
+  await page.getByRole("button", { name: "Actor inputs" }).click();
+  await page.getByRole("checkbox", { name: "Sneaking" }).check();
+  await expect.poll(async () => (await canvas.screenshot()).equals(tinted)).toBe(false);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a dependent pack inherits geometry from its base when opened first", async ({ page }) => {
+  await page.goto("/?example=pip");
+  const base = { uuid: "00000000-0000-0000-0000-000000000001", version: [1, 0, 0] };
+  const child = { ...base, uuid: "00000000-0000-0000-0000-000000000002" };
+  const pack = (name: string, manifest: unknown, geometry: unknown) => ({
+    name: name + ".mcpack",
+    mimeType: "application/zip",
+    buffer: Buffer.from(
+      zipSync({
+        "manifest.json": strToU8(JSON.stringify(manifest)),
+        ["models/" + name + ".json"]: strToU8(JSON.stringify(geometry)),
+      }),
+    ),
+  });
+  const bone = (name: string, y: number) => ({
+    name,
+    pivot: [0, y, 0],
+    cubes: [{ origin: [0, y, 0], size: [2, 2, 2], uv: [0, 0] }],
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles([
+      pack(
+        "extension",
+        { header: child, dependencies: [base] },
+        { "geometry.child:geometry.base": { bones: [bone("head", 2)] } },
+      ),
+      pack(
+        "base",
+        { header: base },
+        { "geometry.base": { texturewidth: 16, textureheight: 16, bones: [bone("body", 0)] } },
+      ),
+    ]);
+  await expect(page.locator("small")).toContainText("geometry.base · 1 bones · 1 cubes", {
+    timeout: 90000,
+  });
+  await page.getByLabel("Geometry", { exact: true }).selectOption({ label: "geometry.child" });
+  await expect(page.locator("small")).toContainText("geometry.child · 2 bones · 2 cubes");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

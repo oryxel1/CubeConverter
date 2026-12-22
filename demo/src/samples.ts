@@ -61,6 +61,7 @@ function sample(id: string, name: string, preferred: string, path = starter) {
     files[key.slice(prefix.length)] = Uint8Array.from(atob(url.split(",")[1]), (c) =>
       c.charCodeAt(0),
     );
+    (pack.paths ??= {})[key.slice(prefix.length, -4)] = url;
     pack.textures.push({ label: key.split("/").pop()!, url });
   }
   pack.clips.sort(

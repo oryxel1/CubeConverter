@@ -1159,6 +1159,568 @@
     "animation_controllers/zombie.animation_controllers.json": [
       "controller.animation.zombie.attack_bare_hand",
       "controller.animation.zombie.swimming"
+    ],
+    "render_controllers/agent.render_controllers.json": [
+      "controller.render.agent"
+    ],
+    "render_controllers/allay.render_controllers.json": [
+      "controller.render.allay"
+    ],
+    "render_controllers/armadillo.render_controllers.json": [
+      "controller.render.armadillo"
+    ],
+    "render_controllers/armadillo.v2.render_controllers.json": [
+      "controller.render.armadillo.v2"
+    ],
+    "render_controllers/armor.leather.render_controllers.json": [
+      "controller.render.armor.leather"
+    ],
+    "render_controllers/armor.player.render_controllers.json": [
+      "controller.render.armor.player"
+    ],
+    "render_controllers/armor.render_controllers.json": [
+      "controller.render.armor"
+    ],
+    "render_controllers/armor.v2.render_controllers.json": [
+      "controller.render.armor.v2"
+    ],
+    "render_controllers/armor_stand.render_controllers.json": [
+      "controller.render.armor_stand"
+    ],
+    "render_controllers/arrow.render_controllers.json": [
+      "controller.render.arrow"
+    ],
+    "render_controllers/axolotl.render_controllers.json": [
+      "controller.render.axolotl"
+    ],
+    "render_controllers/axolotl.v2.render_controllers.json": [
+      "controller.render.axolotl.v2"
+    ],
+    "render_controllers/bat.render_controllers.json": [
+      "controller.render.bat"
+    ],
+    "render_controllers/bee.render_controllers.json": [
+      "controller.render.bee"
+    ],
+    "render_controllers/bee.v2.render_controllers.json": [
+      "controller.render.bee.v2"
+    ],
+    "render_controllers/blaze.render_controllers.json": [
+      "controller.render.blaze"
+    ],
+    "render_controllers/bogged.render_controllers.json": [
+      "controller.render.bogged"
+    ],
+    "render_controllers/bogged_clothes.render_controllers.json": [
+      "controller.render.bogged_clothes"
+    ],
+    "render_controllers/bow.render_controllers.json": [
+      "controller.render.bow"
+    ],
+    "render_controllers/breeze.render_controllers.json": [
+      "controller.render.breeze",
+      "controller.render.breeze_eyes",
+      "controller.render.breeze_wind_top",
+      "controller.render.breeze_wind_mid",
+      "controller.render.breeze_wind_bottom"
+    ],
+    "render_controllers/camel.render_controllers.json": [
+      "controller.render.camel"
+    ],
+    "render_controllers/camel.v2.render_controllers.json": [
+      "controller.render.camel.v2"
+    ],
+    "render_controllers/camel_husk.render_controllers.json": [
+      "controller.render.camel_husk"
+    ],
+    "render_controllers/cape.render_controllers.json": [
+      "controller.render.player.cape"
+    ],
+    "render_controllers/cat.render_controllers.json": [
+      "controller.render.cat"
+    ],
+    "render_controllers/cat.v2.render_controllers.json": [
+      "controller.render.cat.v2"
+    ],
+    "render_controllers/chicken.render_controllers.json": [
+      "controller.render.chicken"
+    ],
+    "render_controllers/chicken.v2.render_controllers.json": [
+      "controller.render.chicken.v2"
+    ],
+    "render_controllers/chicken.v3.render_controllers.json": [
+      "controller.render.chicken.v3"
+    ],
+    "render_controllers/cod.render_controllers.json": [
+      "controller.render.cod"
+    ],
+    "render_controllers/copper_golem.render_controllers.json": [
+      "controller.render.copper_golem",
+      "controller.render.copper_golem_eyes",
+      "controller.render.copper_golem_flower"
+    ],
+    "render_controllers/cow.render_controllers.json": [
+      "controller.render.cow"
+    ],
+    "render_controllers/cow.v2.render_controllres.json": [
+      "controller.render.cow.v2"
+    ],
+    "render_controllers/cow.v3.render_controllers.json": [
+      "controller.render.cow.v3"
+    ],
+    "render_controllers/creaking.render_controllers.json": [
+      "controller.render.creaking",
+      "controller.render.creaking_eyes"
+    ],
+    "render_controllers/creeper.render_controllers.json": [
+      "controller.render.creeper"
+    ],
+    "render_controllers/creeper_armor.render_controllers.json": [
+      "controller.render.creeper_armor"
+    ],
+    "render_controllers/crossbow.render_controllers.json": [
+      "controller.render.crossbow"
+    ],
+    "render_controllers/cushion.render_controllers.json": [
+      "controller.render.cushion"
+    ],
+    "render_controllers/default.render_controllers.json": [
+      "controller.render.default"
+    ],
+    "render_controllers/dolphin.render_controllers.json": [
+      "controller.render.dolphin"
+    ],
+    "render_controllers/dolphin.v2.render_controllers.json": [
+      "controller.render.dolphin.v2"
+    ],
+    "render_controllers/donkey.v4.render_controllers .json": [
+      "controller.render.donkey.v4"
+    ],
+    "render_controllers/donkey_v1_and_v2.render_controllers.json": [
+      "controller.render.donkey.v1.and.v2"
+    ],
+    "render_controllers/donkey_v3.render_controllers .json": [
+      "controller.render.donkey.v3"
+    ],
+    "render_controllers/drowned.render_controllers.json": [
+      "controller.render.drowned"
+    ],
+    "render_controllers/egg.render_controllers.json": [
+      "controller.render.egg"
+    ],
+    "render_controllers/ender_crystal.render_controllers.json": [
+      "controller.render.ender_crystal"
+    ],
+    "render_controllers/ender_dragon.render_controllers.json": [
+      "controller.render.ender_dragon_default",
+      "controller.render.ender_dragon_death_pre_pass",
+      "controller.render.ender_dragon_death_main_pass"
+    ],
+    "render_controllers/enderman.render_controllers.json": [
+      "controller.render.enderman"
+    ],
+    "render_controllers/endermite.render_controllers.json": [
+      "controller.render.endermite"
+    ],
+    "render_controllers/evocation_fang.render_controllers.json": [
+      "controller.render.evocation_fang"
+    ],
+    "render_controllers/evoker.render_controllers.json": [
+      "controller.render.evoker"
+    ],
+    "render_controllers/experience_bottle.render_controllers.json": [
+      "controller.render.experience_bottle"
+    ],
+    "render_controllers/experience_orb.render_controllers.json": [
+      "controller.render.experience_orb"
+    ],
+    "render_controllers/fireball.render_controllers.json": [
+      "controller.render.fireball"
+    ],
+    "render_controllers/fireworks_rocket.render_controllers.json": [
+      "controller.render.fireworks_rocket"
+    ],
+    "render_controllers/fishing_hook.render_controllers.json": [
+      "controller.render.fishing_hook"
+    ],
+    "render_controllers/fox.render_controllers.json": [
+      "controller.render.fox"
+    ],
+    "render_controllers/fox.v2.render_controllers.json": [
+      "controller.render.fox.v2"
+    ],
+    "render_controllers/frog.render_controllers.json": [
+      "controller.render.frog"
+    ],
+    "render_controllers/frostbite.render_controllers.json": [
+      "controller.render.frostbite"
+    ],
+    "render_controllers/ghast.render_controllers.json": [
+      "controller.render.ghast"
+    ],
+    "render_controllers/glow_squid.render_controllers.json": [
+      "controller.render.glow_squid"
+    ],
+    "render_controllers/glow_squid.v2.render_controllers.json": [
+      "controller.render.glow_squid.v2"
+    ],
+    "render_controllers/goat.render_controllers.json": [
+      "controller.render.goat"
+    ],
+    "render_controllers/goat.v2.render_controllers.json": [
+      "controller.render.goat.v2"
+    ],
+    "render_controllers/guardian.render_controllers.json": [
+      "controller.render.guardian"
+    ],
+    "render_controllers/happy_ghast.render_controllers.json": [
+      "controller.render.happy_ghast",
+      "controller.render.happy_ghast_ropes"
+    ],
+    "render_controllers/harness.render_controllers.json": [
+      "controller.render.harness"
+    ],
+    "render_controllers/hoglin.render_controllers.json": [
+      "controller.render.hoglin"
+    ],
+    "render_controllers/hoglin.v2.render_controllers.json": [
+      "controller.render.hoglin.v2"
+    ],
+    "render_controllers/horse.v4.render_controllers.json": [
+      "controller.render.horse.v4"
+    ],
+    "render_controllers/horse_v1_and_v2.render_controllers.json": [
+      "controller.render.horse.v1.and.v2"
+    ],
+    "render_controllers/horse_v3.render_controllers.json": [
+      "controller.render.horse.v3"
+    ],
+    "render_controllers/husk.render_controllers.json": [
+      "controller.render.husk"
+    ],
+    "render_controllers/iron_golem.render_controllers.json": [
+      "controller.render.iron_golem_cracks"
+    ],
+    "render_controllers/item_default.render_controllers.json": [
+      "controller.render.item_default"
+    ],
+    "render_controllers/item_sprite.render_controllers.json": [
+      "controller.render.item_sprite"
+    ],
+    "render_controllers/leash_knot.render_controllers.json": [
+      "controller.render.leash_knot"
+    ],
+    "render_controllers/lingering_potion.render_controllers.json": [
+      "controller.render.lingering_potion"
+    ],
+    "render_controllers/llama.render_controllers.json": [
+      "controller.render.llama"
+    ],
+    "render_controllers/llama.v2.render_controllers.json": [
+      "controller.render.llama.v2"
+    ],
+    "render_controllers/llama_spit.render_controllers.json": [
+      "controller.render.llama_spit"
+    ],
+    "render_controllers/magma_cube.render_controllers.json": [
+      "controller.render.magma_cube"
+    ],
+    "render_controllers/minecart.render_controllers.json": [
+      "controller.render.minecart"
+    ],
+    "render_controllers/mooshroom.render_controllers.json": [
+      "controller.render.mooshroom"
+    ],
+    "render_controllers/mooshroom.v2.render_controllers.json": [
+      "controller.render.mooshroom.v2"
+    ],
+    "render_controllers/mule.v4.render_controllers.json": [
+      "controller.render.mule.v4"
+    ],
+    "render_controllers/mule_v1_and_v2.render_controllers.json": [
+      "controller.render.mule.v1.and.v2"
+    ],
+    "render_controllers/mule_v3.render_controllers.json": [
+      "controller.render.mule.v3"
+    ],
+    "render_controllers/nautilus.render_controllers.json": [
+      "controller.render.nautilus",
+      "controller.render.nautilus_saddle",
+      "controller.render.nautilus_armor"
+    ],
+    "render_controllers/npc.render_controllers.json": [
+      "controller.render.npc"
+    ],
+    "render_controllers/ocelot.render_controllers.json": [
+      "controller.render.ocelot"
+    ],
+    "render_controllers/ocelot.v2.render_controllers.json": [
+      "controller.render.ocelot.v2"
+    ],
+    "render_controllers/panda.render_controllers.json": [
+      "controller.render.panda"
+    ],
+    "render_controllers/panda.v2.render_controllers.json": [
+      "controller.render.panda.v2"
+    ],
+    "render_controllers/parrot.render_controllers.json": [
+      "controller.render.parrot"
+    ],
+    "render_controllers/persona.render_controllers.json": [
+      "controller.render.persona_animated_face.first_person",
+      "controller.render.persona_animated_32x32.first_person",
+      "controller.render.persona_animated_128x128.first_person",
+      "controller.render.persona_animated_face.third_person",
+      "controller.render.persona_animated_32x32.third_person",
+      "controller.render.persona_animated_128x128.third_person",
+      "controller.render.player.map.persona",
+      "controller.render.persona_lod.third_person"
+    ],
+    "render_controllers/phantom.render_controllers.json": [
+      "controller.render.phantom"
+    ],
+    "render_controllers/pig.render_controllers.json": [
+      "controller.render.pig"
+    ],
+    "render_controllers/pig.v3.render_controllers.json": [
+      "controller.render.pig.v3"
+    ],
+    "render_controllers/pig.v4.render_controllers.json": [
+      "controller.render.pig.v4"
+    ],
+    "render_controllers/piglin.render_controllers.json": [
+      "controller.render.piglin"
+    ],
+    "render_controllers/piglin.v2.render_controllers.json": [
+      "controller.render.piglin.v2"
+    ],
+    "render_controllers/piglin_brute.render_controllers.json": [
+      "controller.render.piglin_brute"
+    ],
+    "render_controllers/pillager.render_controllers.json": [
+      "controller.render.pillager"
+    ],
+    "render_controllers/player.render_controllers.json": [
+      "controller.render.player.first_person",
+      "controller.render.player.third_person",
+      "controller.render.player.first_person_spectator",
+      "controller.render.player.third_person_spectator",
+      "controller.render.player.map"
+    ],
+    "render_controllers/polar_bear.render_controllers.json": [
+      "controller.render.polarbear"
+    ],
+    "render_controllers/polar_bear.v2.render_controllers.json": [
+      "controller.render.polar_bear.v2"
+    ],
+    "render_controllers/pufferfish.render_controllers.json": [
+      "controller.render.pufferfish.small",
+      "controller.render.pufferfish.medium",
+      "controller.render.pufferfish.large"
+    ],
+    "render_controllers/rabbit.render_controllers.json": [
+      "controller.render.rabbit"
+    ],
+    "render_controllers/rabbit.v2.render_controllers.json": [
+      "controller.render.rabbit.v2"
+    ],
+    "render_controllers/ravager.render_controllers.json": [
+      "controller.render.ravager"
+    ],
+    "render_controllers/saddle.render_controllers.json": [
+      "controller.render.saddle"
+    ],
+    "render_controllers/salmon.render_controllers.json": [
+      "controller.render.salmon"
+    ],
+    "render_controllers/sheep.render_controllers.json": [
+      "controller.render.sheep"
+    ],
+    "render_controllers/sheep.v2.render_controllers.json": [
+      "controller.render.sheep.v2"
+    ],
+    "render_controllers/shield.render_controllers.json": [
+      "controller.render.shield"
+    ],
+    "render_controllers/shulker.render_controllers.json": [
+      "controller.render.shulker"
+    ],
+    "render_controllers/shulker_bullet.render_controllers.json": [
+      "controller.render.shulker_bullet"
+    ],
+    "render_controllers/silverfish.render_controllers.json": [
+      "controller.render.silverfish"
+    ],
+    "render_controllers/skeleton.render_controllers.json": [
+      "controller.render.skeleton"
+    ],
+    "render_controllers/skeleton_horse.v4.render_controllers.json": [
+      "controller.render.skeleton_horse.v4"
+    ],
+    "render_controllers/skeleton_horse_v1_and_v2.render_controllers.json": [
+      "controller.render.skeleton_horse.v1.and.v2"
+    ],
+    "render_controllers/skeleton_horse_v3.render_controllers.json": [
+      "controller.render.skeleton_horse.v3"
+    ],
+    "render_controllers/slime.render_controllers.json": [
+      "controller.render.slime"
+    ],
+    "render_controllers/slime_armor.render_controllers.json": [
+      "controller.render.slime_armor"
+    ],
+    "render_controllers/sniffer.render_controllers.json": [
+      "controller.render.sniffer"
+    ],
+    "render_controllers/sniffer.v2.render_controllers.json": [
+      "controller.render.sniffer.v2"
+    ],
+    "render_controllers/snow_golem.render_controllers.json": [
+      "controller.render.snowgolem"
+    ],
+    "render_controllers/spider.render_controllers.json": [
+      "controller.render.spider"
+    ],
+    "render_controllers/splash_potion.render_controllers.json": [
+      "controller.render.splash_potion"
+    ],
+    "render_controllers/squid.render_controllers.json": [
+      "controller.render.squid"
+    ],
+    "render_controllers/squid.v2.render_controllers.json": [
+      "controller.render.squid.v2"
+    ],
+    "render_controllers/stray.render_controllers.json": [
+      "controller.render.stray"
+    ],
+    "render_controllers/stray_clothes.render_controllers.json": [
+      "controller.render.stray_clothes"
+    ],
+    "render_controllers/strider.render_controllers.json": [
+      "controller.render.strider"
+    ],
+    "render_controllers/strider.v2.render_controllers.json": [
+      "controller.render.strider.v2"
+    ],
+    "render_controllers/sulfur_cube.render_controllers.json": [
+      "controller.render.sulfur_cube",
+      "controller.render.sulfur_cube_outer"
+    ],
+    "render_controllers/tadpole.render_controllers.json": [
+      "controller.render.tadpole"
+    ],
+    "render_controllers/tripod_camera.render_controllers.json": [
+      "controller.render.tripod_camera"
+    ],
+    "render_controllers/tropicalfish.render_controllers.json": [
+      "controller.render.tropicalfish"
+    ],
+    "render_controllers/turtle.render_controllers.json": [
+      "controller.render.turtle"
+    ],
+    "render_controllers/turtle.v2.render_controllers.json": [
+      "controller.render.turtle.v2"
+    ],
+    "render_controllers/vex.render_controllers.json": [
+      "controller.render.vex"
+    ],
+    "render_controllers/villager.render_controllers.json": [
+      "controller.render.villager",
+      "controller.render.villager.v1.0"
+    ],
+    "render_controllers/villager_v2.render_controllers.json": [
+      "controller.render.villager_v2_base",
+      "controller.render.villager_v2_masked",
+      "controller.render.villager_v2_level"
+    ],
+    "render_controllers/villager_v3.render_controllers.json": [
+      "controller.render.villager_v3_base",
+      "controller.render.villager_v3_masked",
+      "controller.render.villager_v3_level"
+    ],
+    "render_controllers/vindicator.render_controllers.json": [
+      "controller.render.vindicator"
+    ],
+    "render_controllers/wandering_trader.render_controllers.json": [
+      "controller.render.wandering_trader"
+    ],
+    "render_controllers/warden.render_controllers.json": [
+      "controller.render.warden",
+      "controller.render.warden_bioluminescent_layer",
+      "controller.render.warden_spots_1",
+      "controller.render.warden_spots_2",
+      "controller.render.warden_tendrils",
+      "controller.render.warden_heart"
+    ],
+    "render_controllers/wind_charge.render_controllers.json": [
+      "controller.render.wind_charge"
+    ],
+    "render_controllers/witch.render_controllers.json": [
+      "controller.render.witch",
+      "controller.render.witch.v1.0"
+    ],
+    "render_controllers/wither_boss.render_controllers.json": [
+      "controller.render.wither_boss"
+    ],
+    "render_controllers/wither_boss_armor.render_controllers.json": [
+      "controller.render.wither_boss_armor_white",
+      "controller.render.wither_boss_armor_blue"
+    ],
+    "render_controllers/wither_skeleton.render_controllers.json": [
+      "controller.render.wither_skeleton"
+    ],
+    "render_controllers/wither_skull.render_controllers.json": [
+      "controller.render.wither_skull"
+    ],
+    "render_controllers/wolf.render_controllers.json": [
+      "controller.render.wolf"
+    ],
+    "render_controllers/wolf.v2.render_controllers.json": [
+      "controller.render.wolf.v2"
+    ],
+    "render_controllers/wolf_armor.render_controllers.json": [
+      "controller.render.wolf_armor"
+    ],
+    "render_controllers/zoglin.render_controllers.json": [
+      "controller.render.zoglin"
+    ],
+    "render_controllers/zoglin.v2.render_controllers.json": [
+      "controller.render.zoglin.v2"
+    ],
+    "render_controllers/zombie.render_controllers.json": [
+      "controller.render.zombie"
+    ],
+    "render_controllers/zombie.v2.render_controllers.json": [
+      "controller.render.zombie.v2"
+    ],
+    "render_controllers/zombie_horse.v4.render_controllers.json": [
+      "controller.render.zombie_horse.v4"
+    ],
+    "render_controllers/zombie_horse_v1_and_v2.render_controllers.json": [
+      "controller.render.zombie_horse.v1.and.v2"
+    ],
+    "render_controllers/zombie_horse_v3.render_controllers.json": [
+      "controller.render.zombie_horse.v3"
+    ],
+    "render_controllers/zombie_nautilus.render_controllers.json": [
+      "controller.render.zombie_nautilus"
+    ],
+    "render_controllers/zombie_pigman.render_controllers.json": [
+      "controller.render.zombie_pigman"
+    ],
+    "render_controllers/zombie_pigman.v2.render_controllers.json": [
+      "controller.render.zombie_pigman.v2"
+    ],
+    "render_controllers/zombie_villager.render_controllers.json": [
+      "controller.render.zombie_villager"
+    ],
+    "render_controllers/zombie_villager_v2.render_controllers.json": [
+      "controller.render.zombie_villager_v2_base",
+      "controller.render.zombie_villager_v2_masked"
+    ],
+    "render_controllers/zombie_villager_v3.render_controllers.json": [
+      "controller.render.zombie_villager_v3_base",
+      "controller.render.zombie_villager_v3_masked"
     ]
   }
 }

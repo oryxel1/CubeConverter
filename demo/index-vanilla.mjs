@@ -7,7 +7,7 @@ const [, , directory, revision] = process.argv;
 if (!directory || !/^[0-9a-f]{40}$/.test(revision))
   throw Error("Expected resource_pack path and commit SHA");
 const index = {};
-for (const section of ["animations", "animation_controllers"]) {
+for (const section of ["animations", "animation_controllers", "render_controllers"]) {
   for (const file of readdirSync(directory + "/" + section).sort()) {
     if (!file.endsWith(".json")) continue;
     const path = section + "/" + file;
