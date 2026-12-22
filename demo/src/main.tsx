@@ -184,9 +184,9 @@ function App() {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  async function load(files: FileList) {
+  async function load(files: FileList | File[], selected?: string[]) {
     try {
-      open(await read(files));
+      open(await read(Array.from(files), selected));
     } catch (e) {
       setError(describeError(e));
     }
@@ -503,6 +503,28 @@ function App() {
             </div>
           </section>
           <aside>
+            {pack.variants?.folders.map(
+              (folders, index) =>
+                folders.length > 0 && (
+                  <label key={index}>
+                    Subpack {index + 1}
+                    <select
+                      value={pack.variants!.selected[index] ?? ""}
+                      onChange={(event) => {
+                        const { files, selected } = pack.variants!;
+                        const next = selected.slice();
+                        next[index] = event.target.value;
+                        void load(files, next);
+                      }}
+                    >
+                      <option value="">Root</option>
+                      {folders.map((name) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                ),
+            )}
             <Picker
               label="Geometry"
               items={pack.models}

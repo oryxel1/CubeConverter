@@ -5,6 +5,7 @@ import { Viewer } from "./runtime";
 import type { example } from "./example";
 
 export type Pack = typeof example & {
+  variants?: { files: File[]; selected: string[]; folders: string[][] };
   library?: Library;
   javaModels?: Set<string>;
   skeletons?: typeof example.models;
@@ -14,7 +15,7 @@ export type Pack = typeof example & {
   particles?: Record<string, unknown>;
 };
 
-export async function read(files: FileList) {
+export async function read(files: File[], selected: string[] = []) {
   const pack: Pack = { models: [], textures: [], clips: [] };
   const decoder = new TextDecoder();
   let budget = 64 * 1024 * 1024;
@@ -79,24 +80,41 @@ export async function read(files: FileList) {
     if (json["minecraft:geometry"] || Object.keys(json).some((k) => k.startsWith("geometry.")))
       geometry.push(json);
   }
-  const archives: Record<string, Uint8Array>[] = [];
+  const archives: { entries: Record<string, Uint8Array>; manifest: string }[] = [];
   try {
     for (const file of files) {
       if (file.size > 64 * 1024 * 1024) throw Error("Choose a file under 64 MiB.");
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (/\.(zip|mcpack)$/i.test(file.name)) {
         const entries = unzipSync(bytes, { filter: (f) => include(f.name, f.originalSize) });
-        if (entries["manifest.json"]) archives.push(entries);
-        else for (const [name, data] of Object.entries(entries)) add(name, data);
+        const paths = Object.keys(entries).map((name) => name.replace(/[\\/]+/g, "/"));
+        const manifest = Viewer.manifest(JSON.stringify(paths));
+        const prefix = manifest?.slice(0, manifest.lastIndexOf("/") + 1) ?? "";
+        const root: Record<string, Uint8Array> = Object.create(null);
+        Object.values(entries).forEach((bytes, i) => {
+          if (paths[i].startsWith(prefix)) root[paths[i].slice(prefix.length)] = bytes;
+        });
+        if (manifest)
+          archives.push({
+            entries: root,
+            manifest: decoder.decode(root[manifest.slice(prefix.length)]),
+          });
+        else for (const [name, data] of Object.entries(root)) add(name, data);
       } else if (include(file.name, file.size)) add(file.name, bytes);
     }
     if (archives.length) {
-      const input = archives.map((entries) => ({
-        manifest: JSON.parse(decoder.decode(entries["manifest.json"])),
+      const folders: string[][] = archives.map(({ manifest }) =>
+        JSON.parse(Viewer.subpacks(manifest)),
+      );
+      if (folders.some((options) => options.length)) pack.variants = { files, selected, folders };
+      const input = archives.map(({ entries, manifest }, i) => ({
+        manifest: JSON.parse(manifest),
         paths: Object.keys(entries),
+        subpack: selected[i] ?? "",
       }));
-      const visible: [number, string][] = JSON.parse(Viewer.visible(JSON.stringify(input)));
-      for (const [index, name] of visible) add(name, archives[index][name], index);
+      const visible: [number, string, string][] = JSON.parse(Viewer.visible(JSON.stringify(input)));
+      for (const [index, name, source] of visible)
+        add(name, archives[index].entries[source], index);
     }
     if (geometry.length) {
       const input = JSON.stringify({

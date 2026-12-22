@@ -33,7 +33,9 @@ import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
+import net.pistonmaster.cubeconverter.resource.AttachableIndex;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
+import net.pistonmaster.cubeconverter.resource.PackLayout;
 import net.pistonmaster.cubeconverter.resource.ModelComposition;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
@@ -179,10 +181,9 @@ public final class Viewer {
     }
 
     private String activeItem() {
-        for (var entry : options.itemBindings().entrySet()) {
-            if (entry.getValue().isBlank() || number(entry.getValue()) != 0) return entry.getKey();
-        }
-        return options.itemBindings().isEmpty() ? null : "";
+        if (options.itemBindings().isEmpty()) return null;
+        var item = AttachableIndex.activeItem(options.itemBindings(), condition -> number(condition) != 0);
+        return item == null ? "" : item;
     }
 
     @JSExport
@@ -259,20 +260,40 @@ public final class Viewer {
         evaluator = MoLangEngine.createReusableEvaluation(scope);
     }
 
-    private record Archive(PackManifest manifest, Map<String, Integer> files) implements ResourceStack.Pack<Integer> {}
+    private record Source(int pack, String path) {}
+    private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
 
-    // Resolve overrides by path without copying images or model documents into Java.
+    @JSExport
+    public static String manifest(String paths) {
+        var names = new ArrayList<String>();
+        for (var name : JsonParser.parseString(paths).getAsJsonArray()) names.add(name.getAsString());
+        return PackLayout.manifest(names);
+    }
+
+    @JSExport
+    public static String subpacks(String manifest) {
+        return ViewerJson.write(PackManifestReader.subpacks(JsonParser.parseString(manifest).getAsJsonObject()));
+    }
+
     @JSExport
     public static String visible(String input) {
         var packs = new ArrayList<Archive>();
         for (var entry : JsonParser.parseString(input).getAsJsonArray()) {
             var pack = entry.getAsJsonObject();
-            var files = new HashMap<String, Integer>();
-            for (var path : pack.getAsJsonArray("paths")) files.put(path.getAsString(), packs.size());
-            packs.add(new Archive(PackManifestReader.read(pack.getAsJsonObject("manifest")), files));
+            var manifest = pack.getAsJsonObject("manifest");
+            String selected = pack.has("subpack") ? pack.get("subpack").getAsString() : "";
+            var layout = new PackLayout(PackManifestReader.subpacks(manifest).contains(selected) ? selected : "");
+            var paths = new ArrayList<String>();
+            for (var path : pack.getAsJsonArray("paths")) paths.add(path.getAsString());
+            var files = new HashMap<String, Source>();
+            layout.files(paths).forEach((name, path) -> files.put(name, new Source(packs.size(), path)));
+            packs.add(new Archive(PackManifestReader.read(manifest), files));
         }
         var result = new ArrayList<List<Object>>();
-        for (var file : ResourceStack.visible(packs)) result.add(List.of(file.value(), file.path()));
+        for (var file : ResourceStack.visible(packs)) {
+            var source = file.value();
+            result.add(List.of(source.pack(), file.path(), source.path()));
+        }
         return ViewerJson.write(result);
     }
 
