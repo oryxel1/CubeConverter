@@ -6,8 +6,6 @@ import com.google.gson.JsonObject;
 import org.cube.converter.render.SurfaceRules;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 
@@ -60,30 +58,6 @@ public record BedrockRenderController(String identifier, List<MaterialAssignment
                                    List<Array> materials, List<Array> textures, List<Array> geometries) {
         this(identifier, materialAssignments, geometryExpression, textureExpressions, materials, textures, geometries,
             false, "1.0", UvAnimation.IDENTITY, List.of());
-    }
-
-    /**
-     * @deprecated Use ordered {@link MaterialAssignment} declarations to retain repeated patterns.
-     */
-    @Deprecated
-    public BedrockRenderController(String identifier, Map<String, String> materialsMap,
-                                   String geometryExpression, List<String> textureExpressions,
-                                   List<Array> materials, List<Array> textures, List<Array> geometries) {
-        this(identifier, materialsMap.entrySet().stream()
-                .map(entry -> new MaterialAssignment(entry.getKey(), entry.getValue())).toList(),
-            geometryExpression, textureExpressions, materials, textures, geometries);
-    }
-
-    /**
-     * @deprecated Use {@link #materialAssignments()} to retain repeated patterns and their order.
-     */
-    @Deprecated
-    public Map<String, String> materialsMap() {
-        final Map<String, String> materials = new LinkedHashMap<>();
-        for (final MaterialAssignment assignment : materialAssignments) {
-            materials.put(assignment.pattern(), assignment.expression());
-        }
-        return Collections.unmodifiableMap(materials);
     }
 
     public record MaterialAssignment(String pattern, String expression) {

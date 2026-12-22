@@ -95,7 +95,7 @@ The parser and conversion calls from 1.4.1 stay the same.
 
 Render controllers now expose ordered material declarations through `materialAssignments()`.
 Use this accessor when evaluating overrides because a pattern can occur more than once.
-The map constructor and `materialsMap()` accessor remain available for existing callers, but maps retain only the last value for each pattern.
+Pass a list of `BedrockRenderController.MaterialAssignment` values to the constructor in declaration order.
 
 ### Basic example
 - Not now.
