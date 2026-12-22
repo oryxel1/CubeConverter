@@ -1,3 +1,7 @@
+plugins {
+    id 'antlr'
+}
+
 group = rootProject.group
 version = rootProject.version
 description = 'Bedrock MoLang parser and float evaluator'
@@ -6,9 +10,20 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(17)
 }
 
+// Keep the generator and its dependencies off consumers' classpaths.
+configurations.api.setExtendsFrom(configurations.api.extendsFrom.findAll { it.name != 'antlr' })
 dependencies {
+    antlr 'org.antlr:antlr4:4.13.2'
+    implementation 'org.antlr:antlr4-runtime:4.13.2'
+
     compileOnly 'org.jetbrains:annotations:26.1.0'
     compileOnly 'com.google.j2objc:j2objc-annotations:3.1'
     api 'io.netty:netty-buffer:4.2.18.Final'
     testImplementation 'com.google.code.gson:gson:2.11.0'
 }
+
+generateGrammarSource {
+    arguments += ['-visitor', '-no-listener', '-Werror', '-package', 'org.cube.converter.molang']
+}
+
+sourcesJar.dependsOn generateGrammarSource

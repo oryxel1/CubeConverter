@@ -27,7 +27,7 @@ import com.google.j2objc.annotations.AutoreleasePool;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.cube.converter.molang.parser.MolangParser;
+import org.cube.converter.molang.MoLangParser;
 import org.cube.converter.molang.parser.ParseException;
 import org.cube.converter.molang.parser.ast.Expression;
 import org.cube.converter.molang.parser.ast.FloatExpression;
@@ -188,7 +188,7 @@ public final class MolangInterpreter<T> {
      *
      * <p>Note that this method does not cache parsed expressions. If you want
      * to re-use parsed expressions, parse them yourself with
-     * {@link MolangParser} and use {@link #eval(List, Consumer)}.</p>
+     * {@link MoLangParser} and use {@link #eval(List, Consumer)}.</p>
      *
      * <p>Parse errors are routed through the handler set by
      * {@link #handleParseExceptions(Consumer)} and the call returns {@code 0}.</p>
@@ -197,8 +197,8 @@ public final class MolangInterpreter<T> {
      */
     public float eval(final @NotNull Reader source, final @Nullable Consumer<Scope> scopeConsumer) {
         final List<Expression> parsed;
-        try {
-            parsed = MolangParser.parseAll(source);
+        try (source) {
+            parsed = MoLangParser.parse(source);
         } catch (final ParseException e) {
             if (parseExceptionHandler != null) parseExceptionHandler.accept(e);
             return 0F;
@@ -247,8 +247,8 @@ public final class MolangInterpreter<T> {
      */
     public @NotNull Supplier<@NotNull Float> prepareEval(final @NotNull Reader reader, final @Nullable Consumer<Scope> scopeConsumer) {
         final List<Expression> parsed;
-        try {
-            parsed = MolangParser.parseAll(reader);
+        try (reader) {
+            parsed = MoLangParser.parse(reader);
         } catch (final ParseException e) {
             if (parseExceptionHandler != null) parseExceptionHandler.accept(e);
             return () -> 0F;
@@ -375,7 +375,7 @@ public final class MolangInterpreter<T> {
 
     /**
      * Sets the {@link ParseException} handler. This handler will be called
-     * whenever an internal call to {@link MolangParser} from
+     * whenever an internal call to {@link MoLangParser} from
      * {@link #eval(Reader, Consumer)} or {@link #prepareEval(Reader, Consumer)}
      * fails.
      *
