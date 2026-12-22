@@ -63,6 +63,10 @@ public final class ParticleEvents {
         }
     }
 
+    public static Map<String, Event> read(JsonObject definitions) {
+        return read(definitions, Integer.MAX_VALUE, Integer.MAX_VALUE);
+    }
+
     public static Map<String, Event> read(JsonObject definitions, int maxDepth, int maxNodes) {
         var result = new LinkedHashMap<String, Event>();
         var reader = new Reader(maxNodes);
