@@ -42,6 +42,11 @@ public final class Cursor implements Cloneable {
     private int column = 0;
 
     public Cursor(final int line, final int column) {
+        this(0, line, column);
+    }
+
+    public Cursor(final int index, final int line, final int column) {
+        this.index = index;
         this.line = line;
         this.column = column;
     }
@@ -75,7 +80,7 @@ public final class Cursor implements Cloneable {
 
     @Override
     public @NotNull Cursor clone() {
-        return new Cursor(line, column);
+        return new Cursor(index, line, column);
     }
 
     @Override

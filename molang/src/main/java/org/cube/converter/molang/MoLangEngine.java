@@ -96,13 +96,7 @@ public final class MoLangEngine {
     }
 
     public static List<Expression> parse(final Reader reader) throws IOException {
-        final StringBuilder source = new StringBuilder();
-        final char[] buffer = new char[1024];
-        int length;
-        while ((length = reader.read(buffer)) != -1) {
-            source.append(buffer, 0, length);
-        }
-        return parse(source.toString());
+        return compile(MoLangParser.parse(reader));
     }
 
     private MoLangEngine() {

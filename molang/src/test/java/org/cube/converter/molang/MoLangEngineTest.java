@@ -29,6 +29,9 @@ import org.cube.converter.molang.runtime.value.Function;
 import org.cube.converter.molang.runtime.value.Value;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.Map;
 import java.util.List;
 import java.io.IOException;
@@ -39,6 +42,115 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MoLangEngineTest {
+
+    @Test
+    void keepsLiteralsAndErrorPositionsIndependentAcrossInputs() throws IOException {
+        for (final String text : List.of("café", "日本語", "", "🎵", "plain")) {
+            assertEquals(text, MoLangEngine.eval(scope(), "'" + text + "'").getAsString());
+        }
+        MoLangParser.parse("v.x=1;\nreturn v.x;");
+        final var error = assertThrows(ParseException.class, () -> MoLangParser.parse("'🎵' + @"));
+        assertEquals(1, error.cursor().line());
+        assertEquals(7, error.cursor().column());
+        assertEquals(3F, MoLangEngine.eval(scope(), "1+2").getAsNumber());
+    }
+
+    @Test
+    void concurrentParsesKeepTheirOwnTokensAndGrouping() throws Exception {
+        final var workers = Executors.newFixedThreadPool(4);
+        try {
+            final List<Future<?>> tasks = new ArrayList<>();
+            for (int i = 0; i < 100; i++) {
+                final String source = "(v.x+" + i + ")";
+                tasks.add(workers.submit(() -> {
+                    final var syntax = MoLangParser.parseSyntax(source);
+                    assertTrue(syntax.isParenthesized(syntax.expressions().get(0)));
+                    return syntax.expressions();
+                }));
+            }
+            for (int i = 0; i < tasks.size(); i++) {
+                assertEquals(MoLangParser.parse("v.x+" + i), tasks.get(i).get());
+            }
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    void directAndPreparedInterpretersUseBedrockSyntaxAndReportFailedParses() {
+        final var interpreter = MolangInterpreter.standard();
+        final List<ParseException> errors = new ArrayList<>();
+        interpreter.handleParseExceptions(errors::add);
+        assertEquals(1.5F, interpreter.eval("1.0f + .5"));
+        final var prepared = interpreter.prepareEval(new StringReader("return 1 ? .5F : 2;"));
+        assertEquals(.5F, prepared.get());
+        assertEquals(.5F, prepared.get());
+        assertTrue(errors.isEmpty());
+        assertEquals(0F, interpreter.eval("1 @ + 2"));
+        assertEquals(0F, interpreter.prepareEval("(1 + 2").get());
+        assertEquals(2, errors.size());
+    }
+
+    @Test
+    void bindsArrowMoreTightlyThanNegationOnEitherSide() throws IOException {
+        assertEquals(MoLangParser.parse("-(a -> b)"), MoLangParser.parse("-a -> b"));
+        assertEquals(MoLangParser.parse("a -> (-(b -> c))"), MoLangParser.parse("a -> -b -> c"));
+        assertEquals(MoLangParser.parse("(a -> b) -> c"), MoLangParser.parse("a -> b -> c"));
+    }
+
+    @Test
+    void rejectsInvalidInputWithoutSkippingCharactersOrInsertingDelimiters() {
+        for (final String source : List.of("1 @ + 2", "1 + 2 #", "f(1,)", "(1 + 2", "'unclosed", "1e+", "1 2")) {
+            assertThrows(ParseException.class, () -> MoLangParser.parse(source), source);
+        }
+        final var error = assertThrows(ParseException.class, () -> MoLangParser.parse("v.x=1;\n  @return 2;"));
+        assertEquals(10, error.cursor().index());
+        assertEquals(2, error.cursor().line());
+        assertEquals(3, error.cursor().column());
+    }
+
+    @Test
+    void reportsTheFirstInvalidOperandEvenWhenTheRestOfTheScriptIsMalformed() {
+        final var error = assertThrows(ParseException.class, () -> MoLangParser.parse("f(-v.x=1, v.y=);"));
+        assertEquals(7, error.cursor().column());
+        assertTrue(error.getMessage().contains("assignment requires a variable member"));
+        final var member = assertThrows(ParseException.class, () -> MoLangParser.parse(".name"));
+        assertEquals(2, member.cursor().column());
+    }
+
+    @Test
+    void distinguishesResourceSegmentsFromFieldsAndFloatSuffixes() throws IOException {
+        final var resources = new MutableObjectBinding();
+        resources.set("layer.5f1f.0", Value.of(7));
+        final var scope = scope();
+        scope.set("texture", resources);
+        assertEquals(7F, MoLangEngine.eval(scope, "texture.layer.5f1f.0").getAsNumber());
+        assertEquals(MoLangParser.parse("v.x"), MoLangParser.parse("v . x"));
+        for (final String source : List.of("v.true", "v.1", "texture.layer. field", "1f.x", "1 f")) {
+            assertThrows(ParseException.class, () -> MoLangParser.parse(source), source);
+        }
+    }
+
+    @Test
+    void limitsRecursiveOperandsButParsesLongFlatChains() {
+        assertDoesNotThrow(() -> MoLangParser.parse("1+".repeat(4096) + "1"));
+        assertDoesNotThrow(() -> MoLangParser.parse("1?".repeat(63) + "1" + ":0".repeat(63)));
+        assertThrows(ParseException.class, () -> MoLangParser.parse("1?".repeat(64) + "1"));
+        assertThrows(ParseException.class, () -> MoLangParser.parse("!".repeat(4096) + "1"));
+        assertThrows(ParseException.class, () -> MoLangParser.parse("v.x=" + "!".repeat(63) + "1;"));
+        assertThrows(ParseException.class, () -> MoLangParser.parse("f(".repeat(4096) + "1"));
+    }
+
+    @Test
+    void distinguishesControllerFloatSuffixesFromQuotedTextAndAliasSpelling() throws IOException {
+        assertEquals(179.5F, MoLangEngine.eval(scope(), "180.0f - .5F").getAsNumber());
+        assertEquals("1.0f", MoLangEngine.eval(scope(), "'1.0f'").getAsString());
+        final var resources = new MutableObjectBinding();
+        resources.set("layer.1f", Value.of(7));
+        final var scope = scope();
+        scope.set("texture", resources);
+        assertEquals(7, MoLangEngine.eval(scope, "texture.layer.1f").getAsNumber());
+    }
 
     @Test
     void preservesTheResultPointerWhenStoringNumericConstantsInTemporaries() throws Exception {
