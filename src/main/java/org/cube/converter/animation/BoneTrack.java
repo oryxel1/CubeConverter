@@ -80,16 +80,16 @@ public record BoneTrack(Channel position, Channel rotation, Channel scale, boole
                     var axis = step.entrySet().iterator().next();
                     if (axis.getKey().length() != 1 || !"xyz".contains(axis.getKey()))
                         throw new IllegalArgumentException("Invalid rotation axis");
-                    steps.add(new Step(axis.getKey().charAt(0), Expression.read(axis.getValue(), 0)));
+                    steps.add(new Step(axis.getKey().charAt(0), ExpressionReader.read(axis.getValue(), 0)));
                 }
                 return new Rotations(steps);
             }
-            if (values.size() == 3) return new Components(Expression.read(values.get(0), fallback),
-                    Expression.read(values.get(1), fallback), Expression.read(values.get(2), fallback));
+            if (values.size() == 3) return new Components(ExpressionReader.read(values.get(0), fallback),
+                    ExpressionReader.read(values.get(1), fallback), ExpressionReader.read(values.get(2), fallback));
             if (values.size() != 1) throw new IllegalArgumentException("Expected one or three components");
             source = values.get(0);
         }
-        var scalar = Expression.read(source, fallback);
+        var scalar = ExpressionReader.read(source, fallback);
         return new Components(scalar, scalar, scalar);
     }
 }

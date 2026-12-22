@@ -45,7 +45,7 @@ public record AnimationController(String initial, Map<String, State> states) {
                 if (transition.size() != 1) throw new IllegalArgumentException("Expected one transition");
                 var target = transition.entrySet().iterator().next();
                 if (!definitions.has(target.getKey())) throw new IllegalArgumentException("Unknown transition target");
-                transitions.add(new Transition(target.getKey(), Expression.read(target.getValue(), 0)));
+                transitions.add(new Transition(target.getKey(), ExpressionReader.read(target.getValue(), 0)));
             }
             var references = new ArrayList<Reference>();
             if (state.has("animations")) for (var item : state.getAsJsonArray("animations")) {
@@ -56,7 +56,7 @@ public record AnimationController(String initial, Map<String, State> states) {
                     if (weights.size() == 0 || weights.size() > maxReferences - references.size())
                         throw new IllegalArgumentException("Invalid animation references");
                     for (var ref : weights.entrySet())
-                        references.add(new Reference(ref.getKey(), Expression.read(ref.getValue(), 1)));
+                        references.add(new Reference(ref.getKey(), ExpressionReader.read(ref.getValue(), 1)));
                 }
                 if (references.size() > maxReferences) throw new IllegalArgumentException("Too many references");
             }
@@ -74,7 +74,7 @@ public record AnimationController(String initial, Map<String, State> states) {
                 for (int i = 1; i < points.size(); i++)
                     if (points.get(i).input == points.get(i - 1).input)
                         throw new IllegalArgumentException("Duplicate remap point");
-                variables.put(variable.getKey(), new Variable(Expression.read(data.get("input"), 0), List.copyOf(points)));
+                variables.put(variable.getKey(), new Variable(ExpressionReader.read(data.get("input"), 0), List.copyOf(points)));
             }
             var blend = state.get("blend_transition");
             if (blend != null && (!blend.isJsonPrimitive() || !blend.getAsJsonPrimitive().isNumber()))
