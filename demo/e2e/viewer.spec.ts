@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from "fflate";
+import { strToU8, zipSync, unzipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -11,7 +11,7 @@ test("scrub and inspect a pose while exporting the original model", async ({ pag
       ranges.push(request.url());
   });
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto("/?example=pip");
   await expect(page.locator("small")).toContainText("geometry.pip", { timeout: 90000 });
   const slider = page.getByRole("slider", { name: "Time" });
   await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(0);
@@ -108,13 +108,11 @@ test("share, export and reopen gallery models", async ({ page }) => {
   await page.getByRole("button", { name: "Download .mcpack" }).click();
   const file = await download;
   await gallery.getByText("Pip").click();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: file.suggestedFilename(),
-      mimeType: "application/zip",
-      buffer: await readFile(await file.path()),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: file.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(await file.path()),
+  });
   await expect(stats).toContainText("geometry.scout");
   await expect(page.getByLabel("Animation", { exact: true })).toHaveValue("0");
   await expect(page.getByLabel("Texture", { exact: true })).toHaveValue("0");
@@ -145,4 +143,53 @@ test("social previews and search metadata work without JavaScript", async ({ bro
   } finally {
     await page.close();
   }
+});
+
+test("preview and export the seven third-party packs", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const stats = page.locator("small");
+  await expect(stats).toContainText("geometry.frost_moose", { timeout: 90000 });
+  const gallery = page.getByRole("navigation", { name: "Example models" });
+  for (const id of [
+    "frost_moose",
+    "biceson",
+    "nardolphle",
+    "sheepomelon",
+    "eliza",
+    "dream_turkey",
+    "bow",
+  ]) {
+    if (id === "bow") await page.getByRole("button", { name: "Community" }).click();
+    await gallery.locator('a[href="?example=' + id + '"]').click();
+    await expect(stats).toContainText(id);
+    await expect(page.getByLabel("Texture", { exact: true })).not.toHaveValue("-1");
+    const canvas = page.locator("canvas");
+    const before = await canvas.screenshot();
+    await page.getByRole("slider", { name: "Time" }).evaluate((slider: HTMLInputElement) => {
+      slider.value = "1.25";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(page.locator(".time output")).toContainText("1.25 /");
+    expect((await canvas.screenshot()).equals(before), id).toBe(false);
+    const download = page.waitForEvent("download", { timeout: 10000 });
+    await page.getByRole("button", { name: "Export Java" }).click();
+    const item = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    expect(item.elements.length).toBeGreaterThan(0);
+    const archive = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download .mcpack" }).click();
+    const files = unzipSync(await readFile(await (await archive).path()));
+    expect(files["LICENSE.txt"].length).toBeGreaterThan(0);
+    expect(Object.keys(files)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^animations\//),
+        expect.stringMatching(/^textures\//),
+        expect.stringMatching(/^models\//),
+      ]),
+    );
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
+  await page.getByLabel("Geometry", { exact: true }).selectOption("3");
+  await expect(stats).toContainText("geometry.woc_bow_pulling_2");
+  await expect(page.getByLabel("Texture", { exact: true })).toHaveValue("3");
 });

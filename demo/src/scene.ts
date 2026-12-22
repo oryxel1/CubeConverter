@@ -90,7 +90,8 @@ export function mount(canvas: HTMLCanvasElement, data: Scene, texture: string, p
   }
   const material = new T.MeshLambertMaterial({
     map,
-    side: T.DoubleSide,
+    side: T.FrontSide,
+    polygonOffset: true,
     alphaTest: 0.1,
     flatShading: true,
   });
@@ -99,7 +100,14 @@ export function mount(canvas: HTMLCanvasElement, data: Scene, texture: string, p
     b.boxes.forEach((box) => {
       const geo = geometry(box, data.size);
       meshes.push(geo);
-      nodes[i].add(new T.Mesh(geo, material));
+      // Resolve coplanar trim in authored order, including across moving bones.
+      const mesh = new T.Mesh(geo, material);
+      const layer = meshes.length;
+      mesh.renderOrder = layer;
+      mesh.onBeforeRender = () => {
+        material.polygonOffsetUnits = -Math.min(layer, 64);
+      };
+      nodes[i].add(mesh);
     }),
   );
   const light = new T.DirectionalLight(0xfff4e4, 2.1);
@@ -116,6 +124,11 @@ export function mount(canvas: HTMLCanvasElement, data: Scene, texture: string, p
   const bounds = new T.Box3().setFromObject(root);
   const center = bounds.getCenter(new T.Vector3());
   const extent = Math.max(1, ...bounds.getSize(new T.Vector3()).toArray());
+  // Keep the depth buffer precise as the viewport scales from items to large actors.
+  camera.near = extent / 40;
+  camera.far = extent * 60;
+  controls.minDistance = extent * 0.1;
+  controls.maxDistance = extent * 40;
   const grid = new T.GridHelper(extent * 6, 48, 0x69728d, 0x393e53);
   grid.position.set(center.x, bounds.min.y - 0.05, center.z);
   scene.add(grid);

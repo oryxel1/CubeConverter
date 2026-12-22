@@ -8,7 +8,7 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 ## Browser demo
 
 Use the [model studio](https://cubeconverter.pistonmaster.net) to preview a Bedrock model, sample an animation and export a Java item.
-Select one of eight animated examples, such as [Mosswing](https://cubeconverter.pistonmaster.net/?example=dragon). Share its URL or download the geometry and resource pack. You can also drop your own geometry, PNG and animation files onto the viewport.
+Choose from 15 animated examples, including [Frost Moose](https://cubeconverter.pistonmaster.net/?example=frost_moose) from Microsoft and the [Mythril Bronze Bow](https://cubeconverter.pistonmaster.net/?example=bow) from Wheel of Creation. Share its URL or download the geometry and resource pack. You can also drop your own geometry, PNG and animation files onto the viewport.
 
 Use JDK 21 to run Gradle and Bun to build the site. Gradle uses the Java 25 toolchain for the viewer and the optional MoLang compiler.
 

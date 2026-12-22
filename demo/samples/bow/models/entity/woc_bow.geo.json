@@ -1,0 +1,89 @@
+{
+    "format_version": "1.20.10",
+    "minecraft:geometry": [
+        {
+            "description": {
+                "identifier": "geometry.woc_bow_standby",
+                "texture_width": 16.0,
+                "texture_height": 16.0
+            },
+            "bones": [
+                {
+                    "name": "rightitem",
+                    "binding": "query.item_slot_to_bone_name(c.item_slot)",
+                    "texture_meshes": [
+                        {
+                            "local_pivot": [6.0, 0.0, 6.0],
+                            "position": [2.0, 1.0, -2.0],
+                            "rotation": [0.0, -135.0, 90.0],
+                            "texture": "bow_standby"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "description": {
+                "identifier": "geometry.woc_bow_pulling_0",
+                "texture_width": 16.0,
+                "texture_height": 16.0
+            },
+            "bones": [
+                {
+                    "name": "rightitem",
+                    "binding": "query.item_slot_to_bone_name(c.item_slot)",
+                    "texture_meshes": [
+                        {
+                            "local_pivot": [6.0, 0.0, 6.0],
+                            "position": [2.0, 1.0, -1.0],
+                            "rotation": [0.0, -135.0, 90.0],
+                            "texture": "bow_pulling_0"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "description": {
+                "identifier": "geometry.woc_bow_pulling_1",
+                "texture_width": 16.0,
+                "texture_height": 16.0
+            },
+            "bones": [
+                {
+                    "name": "rightitem",
+                    "binding": "query.item_slot_to_bone_name(c.item_slot)",
+                    "texture_meshes": [
+                        {
+                            "local_pivot": [6.0, 0.0, 6.0],
+                            "position": [2.01, 1.0, -1.0],
+                            "rotation": [0.0, -135.0, 90.0],
+                            "texture": "bow_pulling_1"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "description": {
+                "identifier": "geometry.woc_bow_pulling_2",
+                "texture_width": 16.0,
+                "texture_height": 16.0
+            },
+            "bones": [
+                {
+                    "name": "rightitem",
+                    "binding": "query.item_slot_to_bone_name(c.item_slot)",
+                    "texture_meshes": [
+                        {
+                            "local_pivot": [6.0, 0.0, 6.0],
+                            "position": [2.01, 1.0, -1.0],
+                            "rotation": [0.0, -135.0, 90.0],
+                            "texture": "bow_pulling_2"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

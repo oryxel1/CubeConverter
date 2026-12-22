@@ -1,0 +1,39 @@
+{
+    "format_version": "1.20.10",
+    "animations": {
+        "animation.woc_bow.wield": {
+            "loop": true,
+            "bones": {
+                "rightitem": {
+                    "position": [
+                        "c.is_first_person ? -5.5 : -0.5",
+                        "c.is_first_person ? 17.0 : 21.0",
+                        "c.is_first_person ? -3.0 : 1.0"
+                    ],
+                    "rotation": [
+                        "c.is_first_person ? 38.0 : 0.0",
+                        "c.is_first_person ? -120.0 : 0.0",
+                        "c.is_first_person ? -63.0 : 0.0"
+                    ]
+                }
+            }
+        },
+        "animation.woc_bow.pull": {
+            "loop": true,
+            "bones": {
+                "rightitem": {
+                    "rotation": [
+                        "c.is_first_person ? -181.3 : 0.0",
+                        "c.is_first_person ? 61.4 : 0.0",
+                        "c.is_first_person ? 176.0 : 0.0"
+                    ],
+                    "position": [
+                        "c.is_first_person ? -1.5 : 0.0",
+                        "c.is_first_person ? (2.5 + (variable.charge_amount >= 1.0 ? (math.sin(query.life_time * 1300.0) * 0.1) - (math.sin(query.life_time * 45.0) * 0.5) : 0.0)) : 0.0",
+                        "c.is_first_person ? -4.8 : 0.0"
+                    ]
+                }
+            }
+        }
+    }
+}

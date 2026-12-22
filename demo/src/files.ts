@@ -36,10 +36,23 @@ export async function read(files: FileList) {
         if (
           typeof g?.description?.identifier === "string" &&
           Array.isArray(g.bones) &&
-          g.bones.some((b: { cubes?: unknown[] }) => b?.cubes?.length)
+          g.bones.some(
+            (b: { cubes?: unknown[]; texture_meshes?: unknown[] }) =>
+              b?.cubes?.length || b?.texture_meshes?.length,
+          )
         )
           pack.models.push({ label: g.description.identifier, index, doc });
       });
+    for (const key of Object.keys(json)) {
+      if (key.startsWith("geometry.") && Array.isArray(json[key]?.bones))
+        pack.models.push({
+          label: key,
+          index: Object.keys(json)
+            .filter((k) => k.startsWith("geometry."))
+            .indexOf(key),
+          doc,
+        });
+    }
     for (const [name, body] of Object.entries(json.animations ?? {}))
       if (body && typeof body === "object" && "bones" in body)
         pack.clips.push({ label: name, body: JSON.stringify(body) });

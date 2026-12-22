@@ -68,7 +68,16 @@ function App() {
   const [playing, play] = useState(!matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [wire, setWire] = useState(false);
   const [hidden, hide] = useState(new Set<string>());
-  const [speed, setSpeed] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const walking =
+    exampleId(pack) &&
+    /\.(walk|move)$/.test(pack.clips[clip]?.label ?? "") &&
+    exampleId(pack) !== "nardolphle";
+  const [weight, setWeight] = useState(0.35);
+  const blend = walking ? weight : 1;
+  // The walking samples use 38.17 degrees per distance unit.
+  const rate = walking ? 360 / 38.17 : 1;
+
   const [pattern, setPattern] = useState("*");
   const [matches, setMatches] = useState<string[]>([]);
   const [expression, setExpression] = useState("math.sin(q.anim_time * 90)");
@@ -82,14 +91,16 @@ function App() {
   function changeModel(pack: Pack, index: number) {
     const id = pack.models[index].label.split(".").pop()!.toLowerCase();
     const texture = pack.textures.findIndex(
-      (t) => t.label.toLowerCase().split("/").pop() === id + ".png",
+      (t) =>
+        t.label.toLowerCase().split("/").pop() === id + ".png" ||
+        (id.startsWith("woc_bow_") && t.label.endsWith(id.slice(4) + ".png")),
     );
     const clip = pack.clips.findIndex((c) =>
       c.label.toLowerCase().split(".").includes(id.split("_")[0]),
     );
     setModel(index);
-    setTexture(texture < 0 && pack.textures.length === 1 ? 0 : texture);
-    setClip(clip < 0 && pack.clips.length === 1 ? 0 : clip);
+    setTexture(texture < 0 && (exampleId(pack) || pack.textures.length === 1) ? 0 : texture);
+    setClip(exampleId(pack) || (clip < 0 && pack.clips.length === 1) ? 0 : clip);
     hide(new Set());
     setPattern("*");
   }
@@ -132,12 +143,27 @@ function App() {
       const entry = pack.models[model];
       const java = await run(() => new Viewer(entry.doc, entry.index));
       if (disposed) return;
+      if (entry.doc.includes("texture_meshes") && pack.textures[texture]) {
+        const img = new Image();
+        img.src = pack.textures[texture].url;
+        await img.decode();
+        const { width, height } = img;
+        if (width > 512 || height > 512)
+          throw Error("Texture meshes support images up to 512 × 512.");
+        const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        let mask = "";
+        for (let i = 3; i < pixels.length; i += 4) mask += pixels[i] ? "1" : "0";
+        await run(() => java.texture(width, height, mask));
+      }
       const scene: Scene = JSON.parse(await run(() => java.scene()));
       if (!scene.bones.some((b) => b.boxes.length)) throw Error("No visible cubes in this model.");
       if (disposed) return;
       const duration = await run(() => java.animate(pack.clips[clip]?.body ?? ""));
       if (disposed) return;
-      const pose = JSON.parse(await run(() => java.pose(0, 0)));
+      await run(() => java.movementWeight(blend, rate));
+      const pose = JSON.parse(await run(() => java.pose(0, speed)));
       if (disposed) return;
       display = mount(canvas.current!, scene, pack.textures[texture]?.url, pose);
       time.current = 0;
@@ -171,6 +197,7 @@ function App() {
   }, [session, pattern]);
   useEffect(() => {
     if (!session) return;
+    let configure = true;
     let active = true,
       frame = 0,
       last = performance.now(),
@@ -181,7 +208,11 @@ function App() {
       last = now;
       if (previous !== time.current) {
         previous = time.current;
-        const pose = await run(() => session!.java.pose(previous, speed));
+        const pose = await run(async () => {
+          if (configure) await session!.java.movementWeight(blend, rate);
+          configure = false;
+          return session!.java.pose(previous, speed);
+        });
         if (!active) return;
         session!.display.update(JSON.parse(pose));
         timeline.current!.value = String(previous);
@@ -197,7 +228,7 @@ function App() {
       active = false;
       cancelAnimationFrame(frame);
     };
-  }, [session, playing, duration, speed]);
+  }, [session, playing, duration, speed, blend, rate]);
   async function download() {
     if (!session) return;
     try {
@@ -330,6 +361,19 @@ function App() {
               onChange={setClip}
               empty="Bind pose"
             />
+            {walking && (
+              <label>
+                Walk blend · {Math.round(weight * 100)}%
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".05"
+                  value={weight}
+                  onChange={(e) => setWeight(+e.target.value)}
+                />
+              </label>
+            )}
             <Accordions defaultValue={["bones"]}>
               <Accordion title="Bones" value="bones">
                 <input
@@ -400,12 +444,13 @@ function App() {
           <p>
             Drag to orbit, scroll to zoom and right-drag to pan. Scrub to pause. Filter bones with a
             wildcard such as <code>*arm*</code>. Try <code>q.anim_time</code> in MoLang or change
-            ground speed to adjust Pip’s hover.
+            ground speed to adjust Pip’s hover. Walk blend controls how far the legs swing.
           </p>
           <Callout title="Local preview">
-            Files stay in this tab. The studio loads CheerpJ from its CDN. It previews cubes and
-            individual clips with one PNG. It does not simulate entity scripts, controller graphs or
-            material passes.
+            Files stay in this tab. The studio loads CheerpJ from its CDN. It previews cubes,
+            texture meshes and individual clips with one PNG. It does not simulate entity scripts,
+            controller graphs or material passes. Sample downloads include credits and selected
+            assets. They do not add spawnable entities.
           </Callout>
           <p>
             Export Java converts the original bind pose to a Java item model for 1.21.11+. Supply

@@ -1,0 +1,35 @@
+{
+    "format_version": "1.20.10",
+    "minecraft:attachable": {
+        "description": {
+            "identifier": "woc:mythril_bronze_bow",
+            "materials": {
+                "default": "entity_alphatest",
+                "enchanted": "entity_alphatest_glint"
+            },
+            "textures": {
+                "bow_standby": "textures/items/bow/mythril_bronze_bow_standby",
+                "bow_pulling_0": "textures/items/bow/mythril_bronze_bow_pulling_0",
+                "bow_pulling_1": "textures/items/bow/mythril_bronze_bow_pulling_1",
+                "bow_pulling_2": "textures/items/bow/mythril_bronze_bow_pulling_2"
+            },
+            "geometry": {
+                "bow_standby": "geometry.woc_bow_standby",
+                "bow_pulling_0": "geometry.woc_bow_pulling_0",
+                "bow_pulling_1": "geometry.woc_bow_pulling_1",
+                "bow_pulling_2": "geometry.woc_bow_pulling_2"
+            },
+            "animations": {
+                "wield": "animation.woc_bow.wield",
+                "pull": "animation.woc_bow.pull"
+            },
+            "scripts": {
+                "pre_animation": [
+                    "variable.charge_amount = query.main_hand_item_use_duration > 0.0 ? (math.clamp((query.main_hand_item_max_duration - query.main_hand_item_use_duration) / 20.0, 0.0, 1.0)) : 0.0;"
+                ],
+                "animate": ["wield", { "pull": "query.main_hand_item_use_duration > 0.0" }]
+            },
+            "render_controllers": ["controller.render.woc_bow"]
+        }
+    }
+}

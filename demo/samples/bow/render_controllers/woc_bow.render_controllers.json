@@ -1,0 +1,28 @@
+{
+    "format_version": "1.20.10",
+    "render_controllers": {
+        "controller.render.woc_bow": {
+            "arrays": {
+                "textures": {
+                    "array.bow_texture_frames": [
+                        "texture.bow_standby",
+                        "texture.bow_pulling_0",
+                        "texture.bow_pulling_1",
+                        "texture.bow_pulling_2"
+                    ]
+                },
+                "geometries": {
+                    "array.bow_geo_frames": [
+                        "geometry.bow_standby",
+                        "geometry.bow_pulling_0",
+                        "geometry.bow_pulling_1",
+                        "geometry.bow_pulling_2"
+                    ]
+                }
+            },
+            "geometry": "array.bow_geo_frames[math.round(variable.charge_amount * 3)]",
+            "materials": [{ "*": "query.is_enchanted ? material.enchanted : material.default" }],
+            "textures": ["array.bow_texture_frames[math.round(variable.charge_amount * 3)]"]
+        }
+    }
+}
