@@ -12,7 +12,7 @@ allprojects {
     }
 
     dependencies {
-        if (project.path in [':', ':core', ':vv-json']) {
+        if (project.path in [':', ':model-json', ':vv-json']) {
             api 'org.joml:joml:1.10.9'
             compileOnly 'org.projectlombok:lombok:1.18.36'
             annotationProcessor 'org.projectlombok:lombok:1.18.36'
@@ -68,15 +68,12 @@ group = 'org.oryxel.cube'
 version = '1.4.1'
 description = 'cubeconverter'
 
-// Keep the existing distributions self-contained, including their source jars.
-sourceSets.main.java.srcDir 'core/src/main/java'
-sourceSets.test.java.srcDir 'core/src/test/java'
-
 // Both legacy artifacts include the same runtime bytecode. File dependencies keep
 // the internal projects out of the published POM and Gradle module metadata.
-def runtimeModules = [':animation', ':molang-api']
+def runtimeModules = [':core', ':geometry', ':animation', ':molang-api']
 configure([rootProject, project(':vv-json')]) {
-    runtimeModules.each { path ->
+    def bundled = runtimeModules + (project == rootProject ? [':model-json'] : [])
+    bundled.each { path ->
         def shared = project(path).sourceSets.main
         dependencies {
             compileOnly files(shared.output)

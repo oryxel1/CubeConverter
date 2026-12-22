@@ -1,6 +1,7 @@
 package org.cube.converter.converter;
 
 import org.cube.converter.converter.enums.RotationType;
+import org.cube.converter.geometry.ModelFit;
 import org.cube.converter.model.element.BoneTransforms;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
@@ -115,21 +116,13 @@ public class FormatConverter {
         public static final Fitting UNBOUNDED = new Fitting(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
 
         public Fitting {
-            if (!(horizontal > 0 && below > 0 && above > 0)
-                    || !Float.isFinite(horizontal) || !Float.isFinite(below) || !Float.isFinite(above))
-                throw new IllegalArgumentException("Expected positive finite fitting limits");
-        }
-
-        private float fit(Position3V point) {
-            float extent = Math.max(Math.abs(point.getX()), Math.abs(point.getZ()));
-            float vertical = point.getY() < 0 ? below : above;
-            return Math.min(horizontal / Math.max(horizontal, extent), vertical / Math.max(vertical, Math.abs(point.getY())));
+            new ModelFit(horizontal, below, above);
         }
     }
 
     public static JavaItemModel geometryToItemModel(Map<Direction, String> textureMap, BedrockGeometryModel geometry,
                                                     RotationType type, Fitting fitting) {
-        Objects.requireNonNull(fitting);
+        var limits = new ModelFit(fitting.horizontal(), fitting.below(), fitting.above());
         float scale = 1;
 
         final Map<String, Parent> bones = new HashMap<>();
@@ -167,7 +160,9 @@ public class FormatConverter {
 
                 if (cube.getUvMap().getUvMap().values().stream().anyMatch(Objects::nonNull)) {
                     final Position3V from = cube.getPosition();
-                    scale = Math.min(scale, Math.min(fitting.fit(from), fitting.fit(from.add(cube.getSize()))));
+                    var to = from.add(cube.getSize());
+                    scale = Math.min(scale, Math.min(limits.fit(from.getX(), from.getY(), from.getZ()),
+                            limits.fit(to.getX(), to.getY(), to.getZ())));
                 }
             }
 

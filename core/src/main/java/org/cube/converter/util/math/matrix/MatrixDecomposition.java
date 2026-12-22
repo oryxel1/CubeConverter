@@ -1,53 +1,24 @@
 package org.cube.converter.util.math.matrix;
 
-import org.cube.converter.model.element.Cube;
 import org.cube.converter.util.Triple;
-import org.cube.converter.util.element.Position3V;
-import org.cube.converter.util.math.Pair;
 import org.cube.converter.util.minecraft.Transformation;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
 // Taken from minecraft src code :tm: and my own code
-public class MatrixUtil {
-    private static final float DEGREE_TO_RADS = 0.017453292519943295F;
+public final class MatrixDecomposition {
     private static final float COT_PI_OVER_8 = 3.0F + 2.0F * (float) Math.sqrt(2.0F);
     private static final GivensPair SIN_COS_PI_OVER_8 = GivensPair.fromAngle(0.7853982f);
 
-    private MatrixUtil() {
-    }
-
-    public static Transformation toTransform(final List<Pair<Position3V, Position3V>> rotations, final Cube cube) {
-        return toTransform(rotations, cube, Position3V.zero(), 1);
-    }
-
-    public static Transformation toTransform(final List<Pair<Position3V, Position3V>> rotations, final Cube cube, final Position3V offset, final float scale) {
-        Matrix4f matrix4f = new Matrix4f();
-
-        final List<Pair<Position3V, Position3V>> rots = new ArrayList<>(rotations);
-        rots.add(new Pair<>(cube.getPivot(), cube.getRotation()));
-        for (final Pair<Position3V, Position3V> entry : rots) {
-            final Position3V pivot = entry.left();
-            final Position3V rotation = entry.right();
-
-            matrix4f = matrix4f.translate(pivot.getX(), pivot.getY(), pivot.getZ());
-            matrix4f = matrix4f.rotate(toQuaternion(rotation));
-            matrix4f = matrix4f.translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
-        }
-
-        return fromMatrix(matrix4f.translate(offset.getX(), offset.getY(), offset.getZ()).scale(scale));
+    private MatrixDecomposition() {
     }
 
     public static Transformation fromMatrix(final Matrix4f matrix) {
         float f = 1.0f / matrix.m33();
         Vector3f translation = matrix.getTranslation(new Vector3f()).mul(f);
-        Triple<Quaternionf, Vector3f, Quaternionf> triple = MatrixUtil.svdDecompose(new Matrix3f(matrix).scale(f));
+        Triple<Quaternionf, Vector3f, Quaternionf> triple = MatrixDecomposition.svdDecompose(new Matrix3f(matrix).scale(f));
         Quaternionf leftRotation = new Quaternionf(triple.left());
         Vector3f scale = new Vector3f(triple.middle());
         Quaternionf rightRotation = new Quaternionf(triple.right());
@@ -56,10 +27,6 @@ public class MatrixUtil {
 
     public static Matrix4f scale(Matrix4f matrix, float scalar) {
         return matrix.set(matrix.m00() * scalar, matrix.m01() * scalar, matrix.m02() * scalar, matrix.m03() * scalar, matrix.m10() * scalar, matrix.m11() * scalar, matrix.m12() * scalar, matrix.m13() * scalar, matrix.m20() * scalar, matrix.m21() * scalar, matrix.m22() * scalar, matrix.m23() * scalar, matrix.m30() * scalar, matrix.m31() * scalar, matrix.m32() * scalar, matrix.m33() * scalar);
-    }
-
-    private static Quaternionf toQuaternion(final Position3V position3V) {
-        return new Quaternionf().rotateXYZ(position3V.getX() * DEGREE_TO_RADS, position3V.getY() * DEGREE_TO_RADS, position3V.getZ() * DEGREE_TO_RADS);
     }
 
     private static GivensPair approximateGivensQuaternion(float a11, float a12, float a22) {
@@ -93,25 +60,25 @@ public class MatrixUtil {
         Quaternionf quaternionf3;
         GivensPair lv;
         if (AtA.m01 * AtA.m01 + AtA.m10 * AtA.m10 > 1.0E-6f) {
-            lv = MatrixUtil.approximateGivensQuaternion(AtA.m00, 0.5f * (AtA.m01 + AtA.m10), AtA.m11);
+            lv = MatrixDecomposition.approximateGivensQuaternion(AtA.m00, 0.5f * (AtA.m01 + AtA.m10), AtA.m11);
             quaternionf3 = lv.setZRotation(quaternionf);
             quaternionf2.mul(quaternionf3);
             lv.setRotationZ(matrix3f2);
-            MatrixUtil.conjugate(AtA, matrix3f2);
+            MatrixDecomposition.conjugate(AtA, matrix3f2);
         }
         if (AtA.m02 * AtA.m02 + AtA.m20 * AtA.m20 > 1.0E-6f) {
-            lv = MatrixUtil.approximateGivensQuaternion(AtA.m00, 0.5f * (AtA.m02 + AtA.m20), AtA.m22).negateSin();
+            lv = MatrixDecomposition.approximateGivensQuaternion(AtA.m00, 0.5f * (AtA.m02 + AtA.m20), AtA.m22).negateSin();
             quaternionf3 = lv.setYRotation(quaternionf);
             quaternionf2.mul(quaternionf3);
             lv.setRotationY(matrix3f2);
-            MatrixUtil.conjugate(AtA, matrix3f2);
+            MatrixDecomposition.conjugate(AtA, matrix3f2);
         }
         if (AtA.m12 * AtA.m12 + AtA.m21 * AtA.m21 > 1.0E-6f) {
-            lv = MatrixUtil.approximateGivensQuaternion(AtA.m11, 0.5f * (AtA.m12 + AtA.m21), AtA.m22);
+            lv = MatrixDecomposition.approximateGivensQuaternion(AtA.m11, 0.5f * (AtA.m12 + AtA.m21), AtA.m22);
             quaternionf3 = lv.setXRotation(quaternionf);
             quaternionf2.mul(quaternionf3);
             lv.setRotationX(matrix3f2);
-            MatrixUtil.conjugate(AtA, matrix3f2);
+            MatrixDecomposition.conjugate(AtA, matrix3f2);
         }
     }
 
@@ -120,7 +87,7 @@ public class MatrixUtil {
         Matrix3f matrix3f2 = new Matrix3f();
         Quaternionf quaternionf2 = new Quaternionf();
         for (int j = 0; j < numJacobiIterations; ++j) {
-            MatrixUtil.applyJacobiIteration(AtA, matrix3f2, quaternionf2, quaternionf);
+            MatrixDecomposition.applyJacobiIteration(AtA, matrix3f2, quaternionf2, quaternionf);
         }
         quaternionf.normalize();
         return quaternionf;
@@ -130,7 +97,7 @@ public class MatrixUtil {
         Matrix3f matrix3f2 = new Matrix3f(A);
         matrix3f2.transpose();
         matrix3f2.mul(A);
-        Quaternionf quaternionf = MatrixUtil.applyJacobiIterations(matrix3f2, 5);
+        Quaternionf quaternionf = MatrixDecomposition.applyJacobiIterations(matrix3f2, 5);
         float f = matrix3f2.m00;
         float g = matrix3f2.m11;
         boolean bl = (float)f < 1.0E-6;
@@ -139,20 +106,20 @@ public class MatrixUtil {
         Matrix3f matrix3f4 = A.rotate(quaternionf);
         Quaternionf quaternionf2 = new Quaternionf();
         Quaternionf quaternionf3 = new Quaternionf();
-        GivensPair lv = bl ? MatrixUtil.qrGivensQuaternion(matrix3f4.m11, -matrix3f4.m10) : MatrixUtil.qrGivensQuaternion(matrix3f4.m00, matrix3f4.m01);
+        GivensPair lv = bl ? MatrixDecomposition.qrGivensQuaternion(matrix3f4.m11, -matrix3f4.m10) : MatrixDecomposition.qrGivensQuaternion(matrix3f4.m00, matrix3f4.m01);
         Quaternionf quaternionf4 = lv.setZRotation(quaternionf3);
         Matrix3f matrix3f5 = lv.setRotationZ(matrix3f3);
         quaternionf2.mul(quaternionf4);
         matrix3f5.transpose().mul(matrix3f4);
         matrix3f3 = matrix3f4;
-        lv = bl ? MatrixUtil.qrGivensQuaternion(matrix3f5.m22, -matrix3f5.m20) : MatrixUtil.qrGivensQuaternion(matrix3f5.m00, matrix3f5.m02);
+        lv = bl ? MatrixDecomposition.qrGivensQuaternion(matrix3f5.m22, -matrix3f5.m20) : MatrixDecomposition.qrGivensQuaternion(matrix3f5.m00, matrix3f5.m02);
         lv = lv.negateSin();
         Quaternionf quaternionf5 = lv.setYRotation(quaternionf3);
         Matrix3f matrix3f6 = lv.setRotationY(matrix3f3);
         quaternionf2.mul(quaternionf5);
         matrix3f6.transpose().mul(matrix3f5);
         matrix3f3 = matrix3f5;
-        lv = bl2 ? MatrixUtil.qrGivensQuaternion(matrix3f6.m22, -matrix3f6.m21) : MatrixUtil.qrGivensQuaternion(matrix3f6.m11, matrix3f6.m12);
+        lv = bl2 ? MatrixDecomposition.qrGivensQuaternion(matrix3f6.m22, -matrix3f6.m21) : MatrixDecomposition.qrGivensQuaternion(matrix3f6.m11, matrix3f6.m12);
         Quaternionf quaternionf6 = lv.setXRotation(quaternionf3);
         Matrix3f matrix3f7 = lv.setRotationX(matrix3f3);
         quaternionf2.mul(quaternionf6);
@@ -173,5 +140,3 @@ public class MatrixUtil {
         return (matrix.properties() & 0x10) != 0;
     }
 }
-
-

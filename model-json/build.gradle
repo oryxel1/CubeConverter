@@ -1,0 +1,8 @@
+group = rootProject.group
+version = rootProject.version
+description = 'JSON-backed geometry and legacy model types'
+
+dependencies {
+    api project(':geometry')
+    api 'com.google.code.gson:gson:2.11.0'
+}
