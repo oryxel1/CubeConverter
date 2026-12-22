@@ -27,7 +27,7 @@ public record AnimationEvents(List<Script> scripts, List<Sound> sounds, List<Par
                     var item = value.getAsJsonObject();
                     return new Particle(time, name(item.get("effect")), name(item.get("locator")),
                             !item.has("bind_to_actor") || item.get("bind_to_actor").getAsBoolean(),
-                            Expression.read(item.get("pre_effect_script"), 0));
+                            ExpressionReader.read(item.get("pre_effect_script"), 0));
                 }));
     }
 

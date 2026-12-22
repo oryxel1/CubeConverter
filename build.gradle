@@ -12,7 +12,7 @@ allprojects {
     }
 
     dependencies {
-        if (!(project.path in [':molang', ':molang-modern'])) {
+        if (project.path in [':', ':core', ':vv-json']) {
             api 'org.joml:joml:1.10.9'
             compileOnly 'org.projectlombok:lombok:1.18.36'
             annotationProcessor 'org.projectlombok:lombok:1.18.36'
@@ -71,3 +71,23 @@ description = 'cubeconverter'
 // Keep the existing distributions self-contained, including their source jars.
 sourceSets.main.java.srcDir 'core/src/main/java'
 sourceSets.test.java.srcDir 'core/src/test/java'
+
+// Both legacy artifacts include the same runtime bytecode. File dependencies keep
+// the internal projects out of the published POM and Gradle module metadata.
+def runtimeModules = [':molang-api']
+configure([rootProject, project(':vv-json')]) {
+    runtimeModules.each { path ->
+        def shared = project(path).sourceSets.main
+        dependencies {
+            compileOnly files(shared.output)
+            testCompileOnly files(shared.output)
+        }
+        tasks.named('jar') { from shared.output }
+        tasks.named('sourcesJar') { from shared.allSource }
+    }
+
+    // Exercise the packaged distribution, including classes bundled from other modules.
+    tasks.named('test', Test) {
+        classpath = files(sourceSets.test.output, tasks.named('jar'), configurations.testRuntimeClasspath)
+    }
+}

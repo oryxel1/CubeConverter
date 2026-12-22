@@ -18,8 +18,8 @@ public record AnimationTiming(Float duration, Loop loop, boolean overridePreviou
             case "hold_on_last_frame" -> Loop.HOLD;
             default -> throw new IllegalArgumentException("Invalid animation loop mode");
         }, source.has("override_previous_animation") && source.get("override_previous_animation").getAsBoolean(),
-                Expression.read(source.get("blend_weight"), 1),
-                source.has("anim_time_update") ? Expression.read(source.get("anim_time_update"), 0) : null,
-                Expression.read(source.get("start_delay"), 0), Expression.read(source.get("loop_delay"), 0));
+                ExpressionReader.read(source.get("blend_weight"), 1),
+                source.has("anim_time_update") ? ExpressionReader.read(source.get("anim_time_update"), 0) : null,
+                ExpressionReader.read(source.get("start_delay"), 0), ExpressionReader.read(source.get("loop_delay"), 0));
     }
 }
