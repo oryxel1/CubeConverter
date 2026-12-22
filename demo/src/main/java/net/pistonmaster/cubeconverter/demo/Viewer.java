@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.animation.AnimationClip;
 import net.pistonmaster.cubeconverter.animation.AnimationEvents;
 import net.pistonmaster.cubeconverter.animation.AnimationTiming;
+import net.pistonmaster.cubeconverter.animation.BonePose;
 import net.pistonmaster.cubeconverter.animation.BoneTrack;
 import net.pistonmaster.cubeconverter.animation.ChannelSampler;
 import net.pistonmaster.cubeconverter.animation.Expression.Constant;
@@ -33,17 +34,21 @@ import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
+import net.pistonmaster.cubeconverter.resource.AttachableIndex;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
+import net.pistonmaster.cubeconverter.resource.PackLayout;
 import net.pistonmaster.cubeconverter.resource.ModelComposition;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
 import net.pistonmaster.cubeconverter.resource.ResourceStack;
+import net.pistonmaster.cubeconverter.resource.TgaTexture;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.teavm.jso.JSExport;
 import org.teavm.jso.JSObject;
 import org.teavm.jso.core.JSMapLike;
@@ -179,10 +184,9 @@ public final class Viewer {
     }
 
     private String activeItem() {
-        for (var entry : options.itemBindings().entrySet()) {
-            if (entry.getValue().isBlank() || number(entry.getValue()) != 0) return entry.getKey();
-        }
-        return options.itemBindings().isEmpty() ? null : "";
+        if (options.itemBindings().isEmpty()) return null;
+        var item = AttachableIndex.activeItem(options.itemBindings(), condition -> number(condition) != 0);
+        return item == null ? "" : item;
     }
 
     @JSExport
@@ -259,20 +263,45 @@ public final class Viewer {
         evaluator = MoLangEngine.createReusableEvaluation(scope);
     }
 
-    private record Archive(PackManifest manifest, Map<String, Integer> files) implements ResourceStack.Pack<Integer> {}
+    private record Source(int pack, String path) {}
+    private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
 
-    // Resolve overrides by path without copying images or model documents into Java.
+    @JSExport
+    public static JSObject tga(byte[] bytes, int maxPixels) {
+        return Browser.image(TgaTexture.read(bytes, maxPixels));
+    }
+
+    @JSExport
+    public static String manifest(String paths) {
+        var names = new ArrayList<String>();
+        for (var name : JsonParser.parseString(paths).getAsJsonArray()) names.add(name.getAsString());
+        return PackLayout.manifest(names);
+    }
+
+    @JSExport
+    public static String subpacks(String manifest) {
+        return ViewerJson.write(PackManifestReader.subpacks(JsonParser.parseString(manifest).getAsJsonObject()));
+    }
+
     @JSExport
     public static String visible(String input) {
         var packs = new ArrayList<Archive>();
         for (var entry : JsonParser.parseString(input).getAsJsonArray()) {
             var pack = entry.getAsJsonObject();
-            var files = new HashMap<String, Integer>();
-            for (var path : pack.getAsJsonArray("paths")) files.put(path.getAsString(), packs.size());
-            packs.add(new Archive(PackManifestReader.read(pack.getAsJsonObject("manifest")), files));
+            var manifest = pack.getAsJsonObject("manifest");
+            String selected = pack.has("subpack") ? pack.get("subpack").getAsString() : "";
+            var layout = new PackLayout(PackManifestReader.subpacks(manifest).containsKey(selected) ? selected : "");
+            var paths = new ArrayList<String>();
+            for (var path : pack.getAsJsonArray("paths")) paths.add(path.getAsString());
+            var files = new HashMap<String, Source>();
+            layout.files(paths).forEach((name, path) -> files.put(name, new Source(packs.size(), path)));
+            packs.add(new Archive(PackManifestReader.read(manifest), files));
         }
         var result = new ArrayList<List<Object>>();
-        for (var file : ResourceStack.visible(packs)) result.add(List.of(file.value(), file.path()));
+        for (var file : ResourceStack.visible(packs)) {
+            var source = file.value();
+            result.add(List.of(source.pack(), file.path(), source.path()));
+        }
         return ViewerJson.write(result);
     }
 
@@ -378,7 +407,7 @@ public final class Viewer {
         }
     }
 
-    private Vector3f sample(BoneTrack.Channel channel, float time, Vector3f initial) {
+    private Vector3f sample(BoneTrack.Channel channel, float time, Vector3fc initial) {
         return ChannelSampler.sample(channel, time, initial, (expression, current, fraction) ->
                 expression instanceof Constant number ? number.value() : evaluate((Script) expression, current, fraction));
     }
@@ -455,21 +484,22 @@ public final class Viewer {
         return pose.render();
     }
 
-    private record Transform(Vector3f position, Vector3f angles, Vector3f scale) {
-        Transform(Bone bone) {
-            this(new Vector3f(), new Vector3f(bone.getRotation().getX(), bone.getRotation().getY(),
-                    bone.getRotation().getZ()), new Vector3f(1));
-        }
+    private static Vector3f bindAngles(Bone bone) {
+        var angles = bone.getRotation();
+        return new Vector3f(angles.getX(), angles.getY(), angles.getZ());
+    }
+
+    private static BonePose rest(Bone bone) {
+        return new BonePose().set(new Vector3f(), bindAngles(bone), new Vector3f(1), false);
     }
 
     final class Pose {
-        private final Map<Bone, Transform> bones = new IdentityHashMap<>();
-        private final Set<Bone> relative = new HashSet<>();
+        private final Map<Bone, BonePose> bones = new IdentityHashMap<>();
         private final Vector3f rootScale = new Vector3f(1);
 
         Pose() {
             for (var geometry : models.values())
-                for (var bone : geometry.bones()) bones.put(bone, new Transform(bone));
+                for (var bone : geometry.bones()) bones.put(bone, rest(bone));
         }
 
         void scale(float uniform, float x, float y, float z) {
@@ -481,57 +511,25 @@ public final class Viewer {
                 var track = animation.bones().get(bone.getName());
                 if (track == null) continue;
                 var value = bones.get(bone);
-                if (animation.timing().overridePrevious()) {
-                    relative.remove(bone);
-                    value = new Transform(bone);
-                    bones.put(bone, value);
-                }
-                if (track.entityRelative() && weight != 0) relative.add(bone);
-                value.position.fma(weight, sample(track.position(), time, value.position));
-                value.angles.fma(weight, sample(track.rotation(), time, value.angles));
-                var factor = sample(track.scale(), time, value.scale);
-                value.scale.mul(new Vector3f(1).lerp(factor, weight));
+                if (animation.timing().overridePrevious()) value.set(rest(bone));
+                value.compose(sample(track.position(), time, value.position()),
+                        sample(track.rotation(), time, value.rotation()), sample(track.scale(), time, value.scale()),
+                        track.entityRelative() && weight != 0, weight);
             }
         }
 
         Pose copy() {
             var copy = new Pose();
-            copy.relative.addAll(relative);
-            for (var entry : bones.entrySet()) {
-                var out = copy.bones.get(entry.getKey());
-                var value = entry.getValue();
-                out.position.set(value.position);
-                out.angles.set(value.angles);
-                out.scale.set(value.scale);
-            }
+            bones.forEach((bone, value) -> copy.bones.get(bone).set(value));
             return copy;
         }
 
         void weight(Pose before, float weight) {
-            for (var entry : bones.entrySet()) {
-                var out = entry.getValue();
-                var base = before.bones.get(entry.getKey());
-                out.position.lerp(base.position, 1 - weight);
-                out.angles.lerp(base.angles, 1 - weight);
-                out.scale.lerp(base.scale, 1 - weight);
-            }
+            bones.forEach((bone, value) -> value.weight(before.bones.get(bone), weight));
         }
 
         void blend(Pose before, Pose after, float progress) {
-            relative.addAll(before.relative);
-            relative.addAll(after.relative);
-            for (var bone : bones.keySet()) {
-                var out = bones.get(bone);
-                var a = before.bones.get(bone);
-                var b = after.bones.get(bone);
-                out.position.add(a.position.lerp(b.position, progress));
-                out.scale.mul(a.scale.lerp(b.scale, progress));
-                var bind = new Transform(bone).angles;
-                for (int i = 0; i < 3; i++) {
-                    float change = (float) Math.IEEEremainder(b.angles.get(i) - a.angles.get(i), 360);
-                    out.angles.setComponent(i, out.angles.get(i) + a.angles.get(i) - bind.get(i) + change * progress);
-                }
-            }
+            bones.forEach((bone, value) -> value.blend(before.bones.get(bone), after.bones.get(bone), bindAngles(bone), progress));
         }
 
         private Matrix4f world(Bone bone, Map<String, Bone> parents, Map<Bone, Matrix4f> cache, int depth) {
@@ -541,13 +539,13 @@ public final class Viewer {
             var matrix = parent == null ? new Matrix4f() : new Matrix4f(world(parent, parents, cache, depth + 1));
             var pivot = bone.getPivot();
             var value = bones.get(bone);
-            var position = value.position;
-            var angles = value.angles;
-            var scale = value.scale;
+            var position = value.position();
+            var angles = value.rotation();
+            var scale = value.scale();
             float radians = (float) Math.PI / 180;
-            PoseTransforms.compose(matrix, pivot.getX() + position.x, pivot.getY() + position.y,
-                    pivot.getZ() + position.z, -angles.x * radians, angles.y * radians, -angles.z * radians,
-                    scale.x, scale.y, scale.z, relative.contains(bone))
+            PoseTransforms.compose(matrix, pivot.getX() + position.x(), pivot.getY() + position.y(),
+                    pivot.getZ() + position.z(), -angles.x() * radians, angles.y() * radians, -angles.z() * radians,
+                    scale.x(), scale.y(), scale.z(), value.entityRelative())
                     .translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
             cache.put(bone, matrix);
             return matrix;

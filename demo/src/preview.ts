@@ -2,21 +2,7 @@ import { actorFor, description, resources } from "./actors";
 import type { Pack } from "./files";
 import { Viewer, type Model } from "./runtime";
 import type { Scene } from "./scene";
-
-export function textureURL(pack: Pack, path: string) {
-  const resource = path.match(/^([^:]+):(.+)$/);
-  if (resource) {
-    const url = pack.paths?.[`assets/${resource[1]}/textures/${resource[2]}`];
-    if (url) return url;
-    path = resource[2];
-  }
-  const key = path.replace(/\.png$/i, "");
-  const exact = pack.paths?.[key];
-  if (exact) return exact;
-  const file = key.split("/").pop() + ".png";
-  const matches = pack.textures.filter((t) => t.label.split("/").pop() === file);
-  return matches.length === 1 ? matches[0].url : undefined;
-}
+import { textureURL } from "./textures";
 
 export function pairedTexture(pack: Pack, index: number) {
   const actor = actorFor(pack, index);

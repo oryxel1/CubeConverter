@@ -59,7 +59,7 @@ class ViewerTest {
                  {"manifest":{"header":{"uuid":"00000000-0000-0000-0000-000000000002","version":[1,0,0]}},
                   "paths":["skin.png","model.json"]}]
                 """);
-        assertEquals(JsonParser.parseString("[[1,\"model.json\"],[0,\"skin.png\"]]"), JsonParser.parseString(visible));
+        assertEquals(JsonParser.parseString("[[1,\"model.json\",\"model.json\"],[0,\"skin.png\",\"skin.png\"]]"), JsonParser.parseString(visible));
     }
 
     private Viewer actorViewer() {

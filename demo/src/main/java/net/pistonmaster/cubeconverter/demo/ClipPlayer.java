@@ -1,7 +1,7 @@
 package net.pistonmaster.cubeconverter.demo;
 
 import net.pistonmaster.cubeconverter.animation.AnimationClip;
-import net.pistonmaster.cubeconverter.animation.AnimationTiming;
+import net.pistonmaster.cubeconverter.animation.ClipClock;
 import net.pistonmaster.cubeconverter.animation.Molang;
 
 /** The inspector and controller references use the same timeline and event boundaries. */
@@ -9,51 +9,36 @@ final class ClipPlayer {
     private final Viewer viewer;
     private final AnimationClip clip;
     private final Molang.Numbers<RuntimeException> engine;
-    private float clock;
-    private float delay = -1;
-    private boolean initialized;
+    private final ClipClock clock;
     boolean finished;
 
     ClipPlayer(Viewer viewer, AnimationClip clip) {
         this.viewer = viewer;
         this.clip = clip;
+        clock = new ClipClock(clip.length(), clip.timing().loop(), 32);
         engine = viewer::number;
     }
 
     void reset() {
-        clock = 0;
-        delay = -1;
-        finished = initialized = false;
+        clock.reset();
+        finished = false;
     }
 
     void play(float delta, float weight, Viewer.Pose pose) {
         var timing = clip.timing();
-        if (delay < 0) delay = Math.max(0, engine.value(timing.startDelay()));
-        if (delay > 0) {
-            float waited = Math.min(delay, delta);
-            delta -= waited;
-            delay -= waited;
-            if (delay > 0) return;
-        }
-        float from = initialized ? clock : -1;
-        initialized = true;
-        viewer.query("anim_time", clock);
-        clock = timing.timeUpdate() == null ? clock + delta : engine.value(timing.timeUpdate());
-        if (clock < 0) return;
-        float length = clip.length();
-        finished = length > 0 && clock >= length;
-        viewer.events(clip.events(), clock < from ? -1 : from, length > 0 ? Math.min(clock, length) : clock);
-        if (finished && timing.loop() == AnimationTiming.Loop.REPEAT) {
-            float delay = Math.max(0, engine.value(timing.loopDelay()));
-            // A seek can cross several complete loops. Bound script execution for tiny durations.
-            float period = length + delay;
-            int loops = (int) ((clock - length) / period);
-            for (int i = 0; i < Math.min(loops, 32); i++) viewer.events(clip.events(), -1, length);
-            clock = (clock - length) % period - delay;
-            if (clock >= 0) viewer.events(clip.events(), -1, clock);
-            if (clock < 0) return;
-        } else if (finished && timing.loop() == AnimationTiming.Loop.ONCE && clock > length) return;
-        float time = length > 0 ? Math.min(length, clock) : clock;
+        viewer.query("delta_time", delta);
+        boolean active = clock.advance(delta, () -> engine.value(timing.startDelay()), (previous, elapsed) -> {
+            viewer.query("anim_time", previous);
+            viewer.query("delta_time", elapsed);
+            return timing.timeUpdate() == null ? previous + elapsed : engine.value(timing.timeUpdate());
+        }, () -> {
+            viewer.query("anim_time", clip.length());
+            return engine.value(timing.loopDelay());
+        }, (from, to) -> viewer.events(clip.events(), from, to));
+        viewer.query("delta_time", delta);
+        finished = clock.completed();
+        if (!active) return;
+        float time = clock.time();
         viewer.query("anim_time", time);
         pose.apply(clip, time, weight * engine.value(timing.weight()));
     }

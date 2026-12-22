@@ -9,7 +9,8 @@ import { mount, type Frame, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
 import { actorFor, flags, inputs as actorInputs } from "./actors";
-import { type Preview, prepare, pairedTexture, textureURL } from "./preview";
+import { type Preview, prepare, pairedTexture } from "./preview";
+import { textureURL } from "./textures";
 import { gallery } from "./example";
 import { defaults, downloadModel, ExportControls } from "./exports";
 import "./style.css";
@@ -124,6 +125,7 @@ function App() {
   const timeline = useRef<HTMLInputElement>(null);
   const clock = useRef<HTMLOutputElement>(null);
   const time = useRef(0);
+  const pending = useRef<{ files: FileList | File[]; selected?: string[] } | null>(null);
   const duration = session?.duration || (equipment > 0 && !composition ? 10 : 0);
 
   const visible = session?.display.active();
@@ -140,7 +142,14 @@ function App() {
     const texture =
       paired >= 0
         ? paired
-        : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
+        : pack.textures.findIndex(
+            (t) =>
+              t.label
+                .toLowerCase()
+                .split("/")
+                .pop()!
+                .replace(/\.(png|tga)$/, "") === id,
+          );
     setContext("");
     inspect("");
     setFaces({});
@@ -167,6 +176,7 @@ function App() {
     setPattern("*");
   }
   function open(next: Pack, push = true) {
+    pending.current = null;
     if (push) {
       const url = new URL(location.href);
       const id = exampleId(next);
@@ -184,10 +194,16 @@ function App() {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  async function load(files: FileList) {
+  async function load(files: FileList | File[], selected?: string[]) {
+    const request = { files, selected };
+    pending.current = request;
     try {
-      open(await read(files));
+      const result = await read(Array.from(files), selected);
+      if (pending.current !== request) return release(result);
+      open(result);
     } catch (e) {
+      if (pending.current !== request) return;
+      pending.current = null;
       setError(describeError(e));
     }
   }
@@ -410,7 +426,7 @@ function App() {
               className="sr-only"
               type="file"
               multiple
-              accept=".json,.png,.zip,.mcpack,.material,.ogg,.wav,.mp3"
+              accept=".json,.png,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
               onChange={async (e) => {
                 const input = e.currentTarget;
                 if (input.files?.length) await load(input.files);
@@ -503,6 +519,33 @@ function App() {
             </div>
           </section>
           <aside>
+            {pack.variants?.folders.map(
+              (folders, index) =>
+                folders.length > 0 && (
+                  <label key={index}>
+                    Subpack {index + 1}
+                    <select
+                      value={pack.variants!.selected[index] ?? ""}
+                      onChange={(event) => {
+                        const { files, selected } = pack.variants!;
+                        const loading = pending.current;
+                        const next = (
+                          loading?.files === files ? (loading.selected ?? selected) : selected
+                        ).slice();
+                        next[index] = event.target.value;
+                        void load(files, next);
+                      }}
+                    >
+                      <option value="">Root</option>
+                      {folders.map(([folder, name]) => (
+                        <option key={folder} value={folder}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ),
+            )}
             <Picker
               label="Geometry"
               items={pack.models}
