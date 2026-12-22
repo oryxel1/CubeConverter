@@ -85,7 +85,7 @@ function downloadPack(id: ExampleId) {
             },
           }),
           "CREDITS.txt": strToU8(
-            "CubeConverter contributors · GPL-3.0\nhttps://github.com/AlexProgrammerDE/CubeConverter/tree/master/demo",
+            "CubeConverter contributors · GPL-3.0\nhttps://github.com/AlexProgrammerDE/CubeConverter/tree/main/demo",
           ),
         },
   );
@@ -144,7 +144,7 @@ export function Gallery({ pack, open }: { pack: Pack; open: (pack: Pack) => void
             ) : (
               <>
                 CubeConverter contributors ·{" "}
-                <a href="https://github.com/AlexProgrammerDE/CubeConverter/blob/master/LICENSE">
+                <a href="https://github.com/AlexProgrammerDE/CubeConverter/blob/main/LICENSE">
                   GPL-3.0
                 </a>
               </>
