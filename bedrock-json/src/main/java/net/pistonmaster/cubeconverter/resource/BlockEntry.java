@@ -34,14 +34,17 @@ public record BlockEntry(String sound, Map<String, String> textures, Map<String,
         var blocks = new LinkedHashMap<String, BlockEntry>();
         document.entrySet().forEach(entry -> {
             if (entry.getKey().equals("format_version")) return;
-            var block = entry.getValue().getAsJsonObject();
-            blocks.put(entry.getKey(), new BlockEntry(text(block, "sound"),
-                    faces(block.get("textures"), JsonElement::getAsString),
-                    faces(block.get("carried_textures"), JsonElement::getAsString),
-                    faces(block.get("isotropic"), JsonElement::getAsBoolean),
-                    number(block, "ambient_occlusion_exponent"), block));
+            blocks.put(entry.getKey(), readEntry(entry.getValue().getAsJsonObject()));
         });
         return Collections.unmodifiableMap(blocks);
+    }
+
+    public static BlockEntry readEntry(JsonObject block) {
+        return new BlockEntry(text(block, "sound"),
+                faces(block.get("textures"), JsonElement::getAsString),
+                faces(block.get("carried_textures"), JsonElement::getAsString),
+                faces(block.get("isotropic"), JsonElement::getAsBoolean),
+                number(block, "ambient_occlusion_exponent"), block);
     }
 
     private static <T> Map<String, T> faces(JsonElement value, Function<JsonElement, T> decode) {
