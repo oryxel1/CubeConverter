@@ -30,7 +30,6 @@ import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.molang.MoLangEngine;
 import net.pistonmaster.cubeconverter.molang.parser.ast.Expression;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
@@ -65,7 +64,7 @@ import java.util.Set;
 public final class Viewer {
     private static final Gson JSON = new Gson();
     private final BedrockGeometryModel model;
-    private final Scope scope = MolangInterpreter.standard().scope();
+    private final Scope scope = Scope.standard();
     private final MutableObjectBinding queries = new MutableObjectBinding();
     private final Map<String, List<Expression>> scripts = new HashMap<>();
     private final MoLangEngine.Evaluation evaluator;

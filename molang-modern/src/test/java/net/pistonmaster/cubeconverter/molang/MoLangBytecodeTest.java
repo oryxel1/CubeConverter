@@ -19,7 +19,6 @@ package net.pistonmaster.cubeconverter.molang;
 
 import org.junit.jupiter.api.Test;
 import net.pistonmaster.cubeconverter.molang.parser.ast.Expression;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.ArrayValue;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
@@ -264,7 +263,7 @@ class MoLangBytecodeTest {
         context.set("owner", owner);
         scope.set("context", context);
         scope.set("c", context);
-        scope.set("math", MoLangMath.extend((ObjectValue) MolangInterpreter.standard().scope().get("math")));
+        scope.set("math", MoLangMath.extend((ObjectValue) Scope.standard().get("math")));
         return scope;
     }
 

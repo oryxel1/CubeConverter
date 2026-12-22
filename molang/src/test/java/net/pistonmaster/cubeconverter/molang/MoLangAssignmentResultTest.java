@@ -21,7 +21,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
+import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.ObjectValue;
 import net.pistonmaster.cubeconverter.molang.runtime.value.NumberValue;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
@@ -49,7 +49,7 @@ class MoLangAssignmentResultTest {
             if (!row.get("admitted").getAsBoolean()) {
                 continue; // Compiler rejection is a separate admission contract.
             }
-            final var scope = MolangInterpreter.standard().scope();
+            final var scope = Scope.standard();
             final ObjectValue absent = name -> null;
             scope.set("v", absent);
             scope.set("variable", absent);

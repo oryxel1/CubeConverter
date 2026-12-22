@@ -27,22 +27,15 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import net.pistonmaster.cubeconverter.molang.parser.ast.*;
-import net.pistonmaster.cubeconverter.molang.runtime.binding.JavaFunction;
 import net.pistonmaster.cubeconverter.molang.runtime.value.*;
 
-import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static java.util.Objects.requireNonNull;
 
 @ApiStatus.Internal
 public final class ExpressionInterpreter<T> implements ExpressionVisitor<Value>, ExecutionContext<T> {
-    // methods already reported by warnOnReflectiveFunctionUsage, each one is reported once
-    private static final Set<Method> REPORTED_REFLECTIVE_METHODS = ConcurrentHashMap.newKeySet();
-
     private static final List<Evaluator> BINARY_EVALUATORS = Arrays.asList(
             bool((a, b) -> a.eval() && b.eval()),
             bool((a, b) -> a.eval() || b.eval()),
@@ -122,7 +115,6 @@ public final class ExpressionInterpreter<T> implements ExpressionVisitor<Value>,
     private @Nullable Object flag;
     private @Nullable Value returnValue;
 
-    private boolean warnOnReflectiveFunctionUsage;
 
     public ExpressionInterpreter(final @Nullable T entity, final @NotNull Scope scope) {
         this.entity = entity;
@@ -160,10 +152,6 @@ public final class ExpressionInterpreter<T> implements ExpressionVisitor<Value>,
                 () -> a.visit(evaluator).getAsNumber(),
                 () -> b.visit(evaluator).getAsNumber()
         ));
-    }
-
-    public void warnOnReflectiveFunctionUsage(final boolean warnOnReflectiveFunctionUsage) {
-        this.warnOnReflectiveFunctionUsage = warnOnReflectiveFunctionUsage;
     }
 
     @Override
@@ -313,11 +301,6 @@ public final class ExpressionInterpreter<T> implements ExpressionVisitor<Value>,
         final Value function = functionExpr.visit(this);
         if (!(function instanceof Function)) {
             return Value.nil();
-        }
-
-        if (warnOnReflectiveFunctionUsage && function instanceof JavaFunction<?> javaFunction
-                && javaFunction.reflective() && REPORTED_REFLECTIVE_METHODS.add(javaFunction.method())) {
-            System.err.println("Warning: Reflective function usage detected for method: " + javaFunction.method());
         }
 
         // a function may return null for nothing, which must read as zero like Value.nil()

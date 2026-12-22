@@ -22,7 +22,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import net.pistonmaster.cubeconverter.molang.parser.ParseException;
 import net.pistonmaster.cubeconverter.molang.parser.ast.CallExpression;
 import com.google.gson.JsonParser;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
@@ -76,21 +75,6 @@ class MoLangEngineTest {
         } finally {
             workers.shutdownNow();
         }
-    }
-
-    @Test
-    void directAndPreparedInterpretersUseBedrockSyntaxAndReportFailedParses() {
-        final var interpreter = MolangInterpreter.standard();
-        final List<ParseException> errors = new ArrayList<>();
-        interpreter.handleParseExceptions(errors::add);
-        assertEquals(1.5F, interpreter.eval("1.0f + .5"));
-        final var prepared = interpreter.prepareEval(new StringReader("return 1 ? .5F : 2;"));
-        assertEquals(.5F, prepared.get());
-        assertEquals(.5F, prepared.get());
-        assertTrue(errors.isEmpty());
-        assertEquals(0F, interpreter.eval("1 @ + 2"));
-        assertEquals(0F, interpreter.prepareEval("(1 + 2").get());
-        assertEquals(2, errors.size());
     }
 
     @Test
@@ -345,7 +329,7 @@ class MoLangEngineTest {
             final var row = element.getAsJsonObject();
             final var expressions = row.getAsJsonObject("input").getAsJsonObject("direction").getAsJsonArray("custom_direction");
             for (final var sample : row.getAsJsonArray("samples")) {
-                final Scope nativeScope = MolangInterpreter.standard().scope();
+                final Scope nativeScope = Scope.standard();
                 final var variables = new MutableObjectBinding();
                 nativeScope.set("variable", variables);
                 nativeScope.set("v", variables);

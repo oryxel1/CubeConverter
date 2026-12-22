@@ -24,6 +24,8 @@
 package net.pistonmaster.cubeconverter.molang.runtime;
 
 import org.jetbrains.annotations.NotNull;
+import net.pistonmaster.cubeconverter.molang.runtime.standard.MochaMath;
+import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.ObjectValue;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
 
@@ -36,6 +38,12 @@ import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
 public interface Scope extends ObjectValue {
     static @NotNull Scope create() {
         return new ScopeImpl();
+    }
+
+    /** Creates a scope with the math library and fresh actor variables shared by variable and v. */
+    static @NotNull Scope standard() {
+        final MutableObjectBinding variables = new MutableObjectBinding();
+        return builder().set("math", new MochaMath()).set("variable", variables).set("v", variables).build();
     }
 
     static @NotNull Builder builder() {

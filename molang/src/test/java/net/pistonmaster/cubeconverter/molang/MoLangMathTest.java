@@ -21,7 +21,6 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import net.pistonmaster.cubeconverter.molang.parser.ast.Expression;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
@@ -50,7 +49,7 @@ class MoLangMathTest {
             {"pow", .7F, 2F}, {"round", 2.5F}, {"sin", 36F}, {"sqrt", 2F}, {"trunc", -2.7F}, {"d2r", 180F},
             {"r2d", 1F}, {"pow", 3F}, {"lerp", 2F, 6F}, {"max", 1F, 2F, 9F}
         };
-        final ObjectValue library = (ObjectValue) MolangInterpreter.standard().scope().get("math");
+        final ObjectValue library = (ObjectValue) Scope.standard().get("math");
         final Scope scope = Scope.create();
         final MutableObjectBinding variables = new MutableObjectBinding();
         scope.set("v", variables);
@@ -126,7 +125,7 @@ class MoLangMathTest {
         for (float[] row : cases) {
             assertEquals(row[3], MoLangMath.lerpRotate(row[0], row[1], row[2]));
         }
-        final Scope scope = MolangInterpreter.standard().scope();
+        final Scope scope = Scope.standard();
         final MutableObjectBinding variables = new MutableObjectBinding();
         scope.set("v", variables);
         assertEquals(1.25F, MoLangEngine.eval(scope,
@@ -140,7 +139,7 @@ class MoLangMathTest {
 
     @Test
     void matchesNativeSignClampAndDieRollEdges() throws Exception {
-        final Scope scope = MolangInterpreter.standard().scope();
+        final Scope scope = Scope.standard();
         assertEquals(1F, MoLangEngine.eval(scope, "math.sign(0)").getAsNumber());
         assertEquals(-1F, MoLangEngine.eval(scope, "math.sign(-0.5)").getAsNumber());
         assertEquals(0F, MoLangEngine.eval(scope, "math.clamp(5, 10, 0)").getAsNumber());
@@ -154,7 +153,7 @@ class MoLangMathTest {
         assertEquals(1.7F, MoLangMath.randomInteger(1.7F, 3.2F, 1L));
         assertEquals(2F, MoLangMath.randomInteger(1.7F, 3.2F, 2L));
         assertEquals(3.2F, MoLangMath.randomInteger(1.7F, 3.2F, 4L));
-        final Scope scope = MolangInterpreter.standard().scope();
+        final Scope scope = Scope.standard();
         final Set<Float> seen = new HashSet<>();
         for (int i = 0; i < 400; i++) {
             seen.add(MoLangEngine.eval(scope, "math.random_integer(3.2, 1.7)").getAsNumber());
@@ -166,7 +165,7 @@ class MoLangMathTest {
     @EnabledIfEnvironmentVariable(named = "STACKANVIL_MOLANG_ANGLES", matches = ".+")
     void matchesNativeConstantAndRuntimeAngleCases() throws Exception {
         final var fixture = JsonParser.parseString(Files.readString(Path.of(System.getenv("STACKANVIL_MOLANG_ANGLES")))).getAsJsonObject();
-        final Scope scope = MolangInterpreter.standard().scope();
+        final Scope scope = Scope.standard();
         final MutableObjectBinding queries = new MutableObjectBinding();
         scope.set("q", queries);
         final var angleProgram = MoLangEngine.parse("math.min_angle(q.a)");
@@ -193,7 +192,7 @@ class MoLangMathTest {
     @EnabledIfEnvironmentVariable(named = "STACKANVIL_MOLANG_EASING", matches = ".+")
     void exposesNativeEasingToProtocolControllerEvaluation() throws Exception {
         final var fixture = JsonParser.parseString(Files.readString(Path.of(System.getenv("STACKANVIL_MOLANG_EASING")))).getAsJsonObject();
-        final Scope scope = MolangInterpreter.standard().scope();
+        final Scope scope = Scope.standard();
         final MutableObjectBinding queries = new MutableObjectBinding();
         scope.set("q", queries);
         final var programs = new HashMap<String, List<Expression>>();

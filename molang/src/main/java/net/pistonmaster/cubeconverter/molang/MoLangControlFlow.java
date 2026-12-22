@@ -31,7 +31,6 @@ import net.pistonmaster.cubeconverter.molang.parser.ast.TernaryConditionalExpres
 import net.pistonmaster.cubeconverter.molang.parser.ast.UnaryExpression;
 import net.pistonmaster.cubeconverter.molang.runtime.ExecutionContext;
 import net.pistonmaster.cubeconverter.molang.runtime.ExpressionInterpreter;
-import net.pistonmaster.cubeconverter.molang.runtime.MolangInterpreter;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.ArrayValue;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
@@ -70,7 +69,7 @@ final class MoLangControlFlow {
     static final String STORE = "\0viabedrock_store";
     static final String EXECUTE_SCOPE = "\0viabedrock_scope";
     private static final Set<String> RANDOM_MATH = Set.of("random", "random_integer", "die_roll", "die_roll_integer");
-    private static final ObjectValue CONSTANT_MATH = MoLangMath.extend((ObjectValue) MolangInterpreter.standard().scope().get("math"));
+    private static final ObjectValue CONSTANT_MATH = MoLangMath.extend((ObjectValue) Scope.standard().get("math"));
     private static final int LOOP_LIMIT = 16384;
     private static final Function.Argument EMPTY_ARGUMENT = new Function.Argument() {
         @Override
@@ -403,7 +402,6 @@ final class MoLangControlFlow {
                 }
             }
             final ExpressionInterpreter<Void> evaluator = new ExpressionInterpreter<>(null, scope);
-            evaluator.warnOnReflectiveFunctionUsage(false);
             for (final Expression expression : expressions) {
                 value = expression.visit(evaluator);
             }
@@ -1404,7 +1402,6 @@ final class MoLangControlFlow {
         public Value eval(final Expression expression) {
             if (this.interpreter == null) {
                 this.interpreter = new ExpressionInterpreter<>(null, this.scope);
-                this.interpreter.warnOnReflectiveFunctionUsage(false);
             }
             final Value value = this.interpreter.eval(expression);
             if (this.interpreter.flag() != null) {

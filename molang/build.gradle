@@ -8,6 +8,5 @@ java {
 
 dependencies {
     compileOnly 'org.jetbrains:annotations:26.1.0'
-    compileOnly 'com.google.j2objc:j2objc-annotations:3.1'
     testImplementation 'com.google.code.gson:gson:2.15.0'
 }
