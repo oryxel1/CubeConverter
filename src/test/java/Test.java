@@ -1,5 +1,5 @@
-import org.cube.converter.util.Triple;
-import org.cube.converter.util.math.matrix.MatrixUtil;
+import net.pistonmaster.cubeconverter.util.Triple;
+import net.pistonmaster.cubeconverter.util.math.matrix.MatrixUtil;
 import org.joml.*;
 
 import java.lang.Math;

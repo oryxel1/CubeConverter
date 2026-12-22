@@ -65,7 +65,7 @@ dependencies {
 }
 
 group = 'org.oryxel.cube'
-version = '1.4.1'
+version = '2.0.0'
 description = 'cubeconverter'
 
 // Both legacy artifacts include the same runtime bytecode. File dependencies keep
@@ -91,5 +91,26 @@ configure([rootProject, project(':vv-json')]) {
     // Exercise the packaged distribution, including classes bundled from other modules.
     tasks.named('test', Test) {
         classpath = files(sourceSets.test.output, tasks.named('jar'), configurations.testRuntimeClasspath)
+    }
+}
+
+// Compare packaged APIs when a previous 2.x release is available.
+configure([rootProject, project(':vv-json'), project(':molang'), project(':molang-modern')]) {
+    def baseline = providers.gradleProperty('apiBaseline')
+    if (baseline.present) {
+        configurations { japicmp }
+        dependencies { japicmp 'com.github.siom79.japicmp:japicmp:0.23.1:jar-with-dependencies@jar' }
+        def previous = rootProject.file("${baseline.get()}/${project.name}.jar")
+        def current = tasks.named('jar', Jar).flatMap { it.archiveFile }
+        def compare = tasks.register('checkApi', JavaExec) {
+            dependsOn tasks.named('jar')
+            inputs.files(previous, current)
+            classpath = configurations.japicmp
+            mainClass = 'japicmp.JApiCmp'
+            args '--old', previous, '--new', current.get().asFile,
+                    '--ignore-missing-classes', '--only-modified', '--error-on-binary-incompatibility',
+                    '--error-on-source-incompatibility'
+        }
+        tasks.named('check') { dependsOn compare }
     }
 }

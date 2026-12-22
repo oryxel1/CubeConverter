@@ -89,16 +89,48 @@ The build compiles each shared runtime module once. It generates ViaVersion sour
 Edit the original module sources and the distribution tests in `src/test/java`.
 Both distribution test suites run against packaged JARs.
 
-For code that used the unreleased readers, call `ExpressionReader.read`, `AnimationTimingReader.read`,
-`BoneTrackReader.read` or `PackManifestReader.read` in the same package as the corresponding value type.
-The parser and conversion calls from 1.4.1 stay the same.
+## Migrate to 2.0
 
-Render controllers now expose ordered material declarations through `materialAssignments()`.
-Use this accessor when evaluating overrides because a pattern can occur more than once.
-Pass a list of `BedrockRenderController.MaterialAssignment` values to the constructor in declaration order.
+Replace the Java package prefix `org.cube.converter` with `net.pistonmaster.cubeconverter`.
+Keep your current Gson distribution. Recompile all consumers together.
 
-### Basic example
-- Not now.
+```java
+var geometry = BedrockGeometryParser.parse(json).get(0);
+var item = geometry.toJavaItemModel("example:item/actor", ItemExportOptions.MODERN);
+JsonObject model = item.toJson();
+float scale = item.scale();
+```
+
+- Replace `GeneralModel`, `Parent`, `Position2V` and `Position3V` with `Model`, `Bone`, `Vec2` and `Vec3`.
+- Use `bones()`, `textureSize()` and `identifier()` on geometry models. Use `toJson()` in place of `compile()`.
+- Create Java items with `JavaItemModel.withTexture` or `withTextures`. Geometry and item models remain editable.
+- Use `BedrockActorData` for code that accepts both entities and attachables.
+  Read aliases through `actor.resources().textures()` and scripts through `actor.scripts().preAnimation()`.
+- Use `BedrockEntityData.builder(id)`, `BedrockAttachableData.builder(id)` and `BedrockRenderController.builder(id)` to construct definitions.
+  Use `BedrockActorData.Scripts.EMPTY` for an actor without scripts. Builders copy collections on construction.
+  Add materials with `material(pattern, expression)`. Read `materialAssignments()` in order to preserve repeated patterns.
+
+### Choose an export target
+
+Use `ItemExporter.exportItem` and `ModelFit` in place of `FormatConverter.geometryToItemModel` and `FormatConverter.Fitting`.
+`ItemExportOptions.MODERN` preserves multi-axis rotations for Java 1.21.11 and later.
+For older formats, construct `ItemExportOptions` with a `JavaModelTarget` and a `RotationFallback`.
+
+| Previous rotation mode | Target | Fallback |
+| --- | --- | --- |
+| `PRE_1_21_6` | `PRE_1_21_6` | `CLAMP` |
+| `HACKY_PRE_1_21_6` | `PRE_1_21_6` | `APPROXIMATE` |
+| `POST_1_21_6` | `V1_21_6` | `CLAMP` |
+| `HACKY_POST_1_21_6` | `V1_21_6` | `APPROXIMATE` |
+
+Call `ItemExporter.exportWithDiagnostics(textures, geometry, options, ModelFit.JAVA_ITEM)` to inspect conversion changes.
+The result includes the model and reports adjusted rotations, scaling, missing parents, missing sprites and unbound face textures.
+
+### Check API compatibility
+
+Put the previous 2.x release JARs in one directory as `cubeconverter.jar`, `vv-json.jar`, `molang.jar` and `molang-modern.jar`.
+Run `./gradlew check -PapiBaseline=/path/to/jars` to check source and binary compatibility with japicmp.
+Without a baseline, Gradle runs the regular tests only.
 
 ### Offset to correct position
 - If you put the model on item display it can be in the wrong position, you can fix this by add extra (scale * 0.5F) to the y position. That should do the trick.

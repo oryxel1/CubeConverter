@@ -23,7 +23,7 @@ dependencies {
 }
 
 generateGrammarSource {
-    arguments += ['-visitor', '-no-listener', '-Werror', '-package', 'org.cube.converter.molang']
+    arguments += ['-visitor', '-no-listener', '-Werror', '-package', 'net.pistonmaster.cubeconverter.molang']
 }
 
 sourcesJar.dependsOn generateGrammarSource

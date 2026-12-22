@@ -1,7 +1,7 @@
-import org.cube.converter.data.bedrock.BedrockAttachableData;
-import org.cube.converter.data.bedrock.BedrockEntityData;
-import org.cube.converter.parser.bedrock.data.impl.BedrockAttachableParser;
-import org.cube.converter.parser.bedrock.data.impl.BedrockEntityParser;
+import net.pistonmaster.cubeconverter.data.bedrock.BedrockAttachableData;
+import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityData;
+import net.pistonmaster.cubeconverter.parser.bedrock.data.impl.BedrockAttachableParser;
+import net.pistonmaster.cubeconverter.parser.bedrock.data.impl.BedrockEntityParser;
 
 import java.io.File;
 import java.io.IOException;

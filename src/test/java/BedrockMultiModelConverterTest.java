@@ -1,7 +1,7 @@
-import org.cube.converter.converter.enums.RotationType;
-import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
-import org.cube.converter.model.impl.java.JavaItemModel;
-import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
+import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
+import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
+import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -54,7 +54,7 @@ public class BedrockMultiModelConverterTest {
 
                         int i = 0;
                         for (JavaItemModel model : models) {
-                            final String json = model.compile().toString();
+                            final String json = model.toJson().toString();
                             File newPath = new File("test\\" + file.getName().replace(".json", "") + file.getAbsolutePath().hashCode() + "_" + i + ".json");
                             System.out.println(newPath.getAbsolutePath());
 

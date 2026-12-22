@@ -24,9 +24,9 @@ export interface Model {
 declare function cheerpOSAddStringFile(path: string, data: Uint8Array): void;
 declare function cheerpjInit(options: { version: number; javaProperties: string[] }): Promise<void>;
 declare function cheerpjRunLibrary(path: string): Promise<{
-  org: {
-    cube: {
-      converter: {
+  net: {
+    pistonmaster: {
+      cubeconverter: {
         demo: {
           Viewer: {
             new (doc: string, index: number): Promise<Model>;
@@ -61,7 +61,7 @@ async function boot() {
     }),
   );
   const lib = await cheerpjRunLibrary(paths.join(":"));
-  return await lib.org.cube.converter.demo.Viewer;
+  return await lib.net.pistonmaster.cubeconverter.demo.Viewer;
 }
 
 // CheerpJ can only enter Java once at a time. UI events share the VM with the animation loop.

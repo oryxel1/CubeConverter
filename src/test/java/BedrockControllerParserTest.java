@@ -1,5 +1,5 @@
-import org.cube.converter.data.bedrock.controller.BedrockRenderController;
-import org.cube.converter.parser.bedrock.controller.BedrockControllerParser;
+import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
+import net.pistonmaster.cubeconverter.parser.bedrock.controller.BedrockControllerParser;
 
 import java.io.File;
 import java.io.IOException;
