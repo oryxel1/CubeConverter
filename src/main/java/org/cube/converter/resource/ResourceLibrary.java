@@ -6,33 +6,22 @@ import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.parser.bedrock.geometry.BedrockGeometryParser;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 
 /** An isolated snapshot of parsed resource documents. Callers own file access and decoding. */
 public final class ResourceLibrary {
-    public record Pack(PackManifest manifest, Map<String, JsonObject> files) {}
+    public record Pack(PackManifest manifest, Map<String, JsonObject> files) implements ResourceStack.Pack<JsonObject> {}
     public record Definition(PackManifest.Id pack, String path, JsonObject value) {}
     private record Key(String section, String name) {}
 
     private final Map<Key, Definition> index = new HashMap<>();
 
     public ResourceLibrary(List<Pack> packs) {
-        var order = PackManifest.order(packs.stream().map(Pack::manifest).toList());
-        var byId = new HashMap<PackManifest.Id, Pack>();
-        for (var pack : packs) byId.put(pack.manifest.id(), pack);
-        var visible = new LinkedHashMap<String, Definition>();
-        for (var id : order) {
-            for (var entry : new TreeMap<>(byId.get(id).files).entrySet()) {
-                String path = entry.getKey();
-                visible.remove(path);
-                visible.put(path, new Definition(id, path, entry.getValue()));
-            }
+        for (var file : ResourceStack.visible(packs)) {
+            index(new Definition(file.pack(), file.path(), file.value()));
         }
-        visible.values().forEach(this::index);
     }
 
     private void index(Definition file) {
