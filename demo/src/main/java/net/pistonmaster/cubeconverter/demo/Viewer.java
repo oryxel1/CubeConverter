@@ -41,6 +41,8 @@ import net.pistonmaster.cubeconverter.resource.ModelComposition;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
 import net.pistonmaster.cubeconverter.resource.ResourceStack;
+import net.pistonmaster.cubeconverter.resource.SoundDefinition;
+import net.pistonmaster.cubeconverter.resource.TextureAtlas;
 import net.pistonmaster.cubeconverter.resource.TgaTexture;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
@@ -269,6 +271,33 @@ public final class Viewer {
     @JSExport
     public static JSObject tga(byte[] bytes, int maxPixels) {
         return Browser.image(TgaTexture.read(bytes, maxPixels));
+    }
+
+    @JSExport
+    public static String atlas(String document) {
+        var atlas = TextureAtlas.read(JsonParser.parseString(document).getAsJsonObject());
+        var paths = new HashMap<String, String>();
+        atlas.tiles().forEach((name, tile) -> {
+            String path = tile.path(0);
+            if (path != null) paths.put(name, path);
+        });
+        return ViewerJson.write(paths);
+    }
+
+    /** Preview the first audible alternative consistently across timeline seeks. */
+    @JSExport
+    public static String sounds(String definitions) {
+        var samples = new HashMap<String, List<Object>>();
+        for (var entry : JsonParser.parseString(definitions).getAsJsonObject().entrySet()) {
+            try {
+                var sound = SoundDefinition.read(entry.getValue().getAsJsonObject());
+                var sample = sound.select(bound -> 0);
+                if (sample != null) samples.put(entry.getKey(), List.of(sample.name(), sample.volume(), sample.pitch()));
+            } catch (RuntimeException invalid) {
+                // A malformed sound should not hide unrelated samples in the pack.
+            }
+        }
+        return ViewerJson.write(samples);
     }
 
     @JSExport

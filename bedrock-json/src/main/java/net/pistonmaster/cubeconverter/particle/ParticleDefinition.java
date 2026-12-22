@@ -23,6 +23,10 @@ public record ParticleDefinition(String formatVersion, JsonObject description, J
                 object(effect, "components", true), object(effect, "curves", false), object(effect, "events", false));
     }
 
+    public ParticleComponents parsedComponents() {
+        return new ParticleComponents(components);
+    }
+
     public String identifier() {
         return description.get("identifier").getAsString();
     }

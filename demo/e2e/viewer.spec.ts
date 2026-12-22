@@ -1211,3 +1211,34 @@ test("a wrapped pack replaces geometry and loads TGA textures from a selected su
   await page.getByLabel("Subpack 1").selectOption("");
   await expect(page.locator("small")).toContainText("geometry.base");
 });
+
+test("the viewer resolves atlas aliases and skips zero-weight sound samples", () => {
+  const tiles = JSON.parse(
+    Viewer.atlas(
+      JSON.stringify({
+        texture_data: { flag: { textures: [{ path: "textures/blue" }, "textures/red"] } },
+      }),
+    ),
+  );
+  const pack: Pack = {
+    models: [],
+    clips: [],
+    tiles,
+    textures: [{ label: "blue.png", url: "blue" }],
+  };
+  expect(textureURL(pack, "flag")).toBe("blue");
+  const sounds = JSON.parse(
+    Viewer.sounds(
+      JSON.stringify({
+        missing: { sounds: [] },
+        bell: {
+          sounds: [
+            { name: "disabled", weight: 0 },
+            { name: "ding", volume: 0.5, pitch: 1.25 },
+          ],
+        },
+      }),
+    ),
+  );
+  expect(sounds).toEqual({ bell: ["ding", 0.5, 1.25] });
+});

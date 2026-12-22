@@ -491,9 +491,15 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     for (const effect of frame.effects) {
       if (effect.kind === "sound") {
         const name = source.options.soundEffects[effect.id] ?? effect.id;
-        const url = source.pack.sounds?.[source.pack.soundNames?.[name] ?? name];
+        const sample = source.pack.samples?.[name];
+        const url = source.pack.sounds?.[sample?.[0] ?? name];
         if (sound && url && sounds.size < 16) {
           const audio = new Audio(url);
+          if (sample) {
+            audio.volume = Math.max(0, Math.min(1, sample[1]));
+            audio.preservesPitch = false;
+            audio.playbackRate = Math.max(0.25, Math.min(4, sample[2]));
+          }
           sounds.set(audio, source);
           audio.onended = () => sounds.delete(audio);
           audio.play().catch(() => sounds.delete(audio));
