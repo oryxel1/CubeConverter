@@ -1,7 +1,6 @@
 package net.pistonmaster.cubeconverter.util;
 
 import com.google.gson.*;
-import lombok.Getter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,8 +9,13 @@ import java.util.Map;
 
 public final class GsonUtil {
     private GsonUtil() {}
-    @Getter
-    private final static Gson gson = new GsonBuilder().create();
+    private static final class Holder {
+        static final Gson INSTANCE = new Gson();
+    }
+
+    public static Gson getGson() {
+        return Holder.INSTANCE;
+    }
 
     public static List<String> arrayToList(final JsonArray array) {
         if (array == null) {

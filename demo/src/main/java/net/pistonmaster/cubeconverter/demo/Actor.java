@@ -31,7 +31,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
     private record Root(Child child, String weight) {}
 
     static Actor read(Viewer viewer, JsonObject resources) {
-        String doc = resources.get("actor").toString();
+        JsonObject doc = resources.getAsJsonObject("actor");
         BedrockActorData data = BedrockDataParser.parseEntity(doc);
         if (data == null) data = BedrockDataParser.parseAttachable(doc);
         return new Actor(viewer, resources, data);

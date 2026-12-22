@@ -1,14 +1,46 @@
 import { strToU8, zipSync, unzipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { Viewer } from "../src/runtime";
 
-test("scrub and inspect a pose while exporting the original model", async ({ page }) => {
+test("compiled poses retain their matrices across animation samples", () => {
+  const viewer = new Viewer(
+    JSON.stringify({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.test", texture_width: 16, texture_height: 16 },
+          bones: [{ name: "arm", pivot: [2, 0, 0] }],
+        },
+      ],
+    }),
+    0,
+  );
+  viewer.animate(
+    JSON.stringify({
+      bones: { arm: { position: [0, "q.anim_time * q.ground_speed", 0], scale: 2 } },
+    }),
+  );
+  const pose = (time: number, speed: number) =>
+    viewer.sample(time, speed, {}).poses["geometry.test"][0];
+  const first = pose(1, 3);
+  for (let i = 1; i < 100; i++) pose(1 + i / 100, 4);
+  expect(pose(2, 4)[13]).toBe(8);
+  expect(first).toBeInstanceOf(Float32Array);
+  expect(first[12]).toBe(-2);
+  expect(first[13]).toBe(3);
+});
+
+test("scrub and inspect a pose while exporting the original model", async ({ page, baseURL }) => {
   const errors: string[] = [];
-  // Some static hosts always return 200. CheerpJ must seek in local JARs.
-  const ranges: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/java/") && request.headers().range)
-      ranges.push(request.url());
+  // The bundled example must work with only the files served by the site.
+  const unexpected: string[] = [];
+  await page.route(/^https?:/, (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(baseURL!).origin && !url.pathname.endsWith(".jar"))
+      return route.continue();
+    unexpected.push(url.href);
+    return route.abort();
   });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/?example=pip");
@@ -35,7 +67,7 @@ test("scrub and inspect a pose while exporting the original model", async ({ pag
   const item = JSON.parse(await readFile(await (await download).path(), "utf8"));
   expect(item.elements).toHaveLength(17);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  expect(ranges).toEqual([]);
+  expect(unexpected).toEqual([]);
   expect(errors).toEqual([]);
 });
 

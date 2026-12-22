@@ -4,12 +4,12 @@ import { RootProvider } from "fumadocs-ui/provider/base";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Box, Boxes, Download, FileUp, Focus, Pause, Play, BookOpen } from "lucide-react";
-import { run, type Model } from "./runtime";
+import type { Model } from "./runtime";
 import { mount, type Frame, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
 import { actorFor, flags, inputs as actorInputs } from "./actors";
-import { type Preview, prepare, pairedTexture, sample, textureURL } from "./preview";
+import { type Preview, prepare, pairedTexture, textureURL } from "./preview";
 import { gallery } from "./example";
 import { defaults, downloadModel, ExportControls } from "./exports";
 import "./style.css";
@@ -52,8 +52,13 @@ function describeError(error: unknown) {
   try {
     return String(error);
   } catch {
-    return "The Java runtime failed. Reload the page and try again.";
+    return "The model viewer failed. Reload the page and try again.";
   }
+}
+
+function sameInputs(a: Record<string, number>, b: Record<string, number>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 function effectLabel(frame: Frame) {
@@ -103,10 +108,10 @@ function App() {
     scenes: Scene[];
     display: Display;
     duration: number;
-    sampled: { time: number; inputs: string };
+    sampled: { time: number; inputs: Record<string, number> };
   }>();
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("Starting Java 25…");
+  const [status, setStatus] = useState("Loading model…");
   const [playing, play] = useState(!matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [wire, setWire] = useState(false);
   const [hidden, hide] = useState(new Set<string>());
@@ -199,11 +204,9 @@ function App() {
       const preview = await prepare(pack, model, texture, automatic, follow, manual, composition);
       if (disposed) return;
       const { java, scenes } = preview;
-      const duration = automatic ? 10 : await run(() => java.animate(pack.clips[clip]?.body ?? ""));
-      if (disposed) return;
+      const duration = automatic ? 10 : java.animate(pack.clips[clip]?.body ?? "");
       const sampled = { time: 0, inputs: input(0) };
-      const pose = await sample(java, 0, speed, sampled.inputs);
-      if (disposed) return;
+      const pose = java.sample(0, speed, sampled.inputs);
       display = mount(canvas.current!, preview, pose);
       time.current = 0;
       setState(pose.state);
@@ -240,12 +243,11 @@ function App() {
     setBinding("");
     setBound("");
     owner.display.equip(anchor || owner.display.anchors()[0]);
-    async function setup(scripts: string) {
-      if (!active || (owner.setup ?? "[]") === scripts) return;
+    function setup(scripts: string) {
+      if ((owner.setup ?? "[]") === scripts) return;
       owner.setup = scripts;
-      await run(() => owner.java.equip(scripts));
-      const pose = await sample(owner.java, owner.sampled.time, speed, owner.sampled.inputs);
-      if (!active) return;
+      owner.java.equip(scripts);
+      const pose = owner.java.sample(owner.sampled.time, speed, owner.sampled.inputs);
       owner.display.update(pose, owner.sampled.time);
       setLayer(owner.display.summary());
       setState(pose.state);
@@ -268,17 +270,16 @@ function App() {
         !!itemActor,
         true,
       );
-      const bone = await run(() => part.java.itemBone(slot, firstPerson));
+      if (!active) return;
+      const bone = part.java.itemBone(slot, firstPerson);
       const anchors = owner.display.anchors();
       const resolved =
         bone && anchors.find((a) => a.toLowerCase() === ("Bone · " + bone).toLowerCase());
       const target = anchor || resolved || anchors[0];
       if (!target) return setup("[]");
-      await setup(await run(() => part.java.setup()));
-      if (!active) return;
+      setup(part.java.setup());
       const time = owner.sampled.time;
-      const frame = await sample(
-        part.java,
+      const frame = part.java.sample(
         time,
         speed,
         actorInputs(
@@ -287,8 +288,6 @@ function App() {
           itemActor,
         ),
       );
-      if (!active) return;
-
       setBound(target);
       setBinding(frame.item ?? "");
       owner.item = { part, actor: itemActor };
@@ -306,25 +305,27 @@ function App() {
   useEffect(() => session?.display.visibility(hidden), [session, hidden]);
   useEffect(() => session?.display.wireframe(wire), [session, wire]);
   useEffect(() => {
-    let active = true;
-    if (session)
-      run(() => session.java.select(current!.name, pattern))
-        .then((names) => {
-          if (active) setMatches(JSON.parse(names));
-        })
-        .catch((e) => setError(describeError(e)));
-    return () => {
-      active = false;
-    };
+    if (!session || !current) return;
+    try {
+      setMatches(JSON.parse(session.java.select(current.name, pattern)));
+    } catch (e) {
+      setError(describeError(e));
+    }
   }, [session, pattern, current]);
   useEffect(() => {
     if (!session) return;
 
-    let active = true,
-      frame = 0,
+    let frame = 0,
       last = performance.now(),
       previous = -1;
-    async function tick() {
+    function tick() {
+      try {
+        update();
+      } catch (e) {
+        setError(describeError(e));
+      }
+    }
+    function update() {
       const now = performance.now();
       if (playing && duration) {
         time.current += (now - last) / 1000;
@@ -334,16 +335,14 @@ function App() {
         previous = time.current;
         const inputs = input(previous);
         // Pausing, resuming or mounting the canvas must not advance a controller twice.
-        if (previous !== session!.sampled.time || inputs !== session!.sampled.inputs) {
-          const pose = await sample(session!.java, previous, speed, inputs);
-          if (!active) return;
+        if (previous !== session!.sampled.time || !sameInputs(inputs, session!.sampled.inputs)) {
+          const pose = session!.java.sample(previous, speed, inputs);
           session!.sampled = { time: previous, inputs };
           session!.display.update(pose, previous);
           const events = [effectLabel(pose)];
           const item = session!.item;
           if (item) {
-            const frame = await sample(
-              item.part.java,
+            const frame = item.part.java.sample(
               previous,
               speed,
               actorInputs(
@@ -352,12 +351,9 @@ function App() {
                 item.actor,
               ),
             );
-            if (!active) return;
-            if (item === session!.item) {
-              session!.display.item(frame);
-              events.push(effectLabel(frame));
-              setBinding(frame.item ?? "");
-            }
+            session!.display.item(frame);
+            events.push(effectLabel(frame));
+            setBinding(frame.item ?? "");
           }
           if (pose.finished && playing) play(false);
           setState(pose.state);
@@ -372,14 +368,10 @@ function App() {
         timeline.current!.value = String(shown);
         clock.current!.value = shown.toFixed(2) + " / " + duration.toFixed(2) + " s";
       }
-      frame = requestAnimationFrame(() => tick().catch(fail));
+      frame = requestAnimationFrame(tick);
     }
-    function fail(e: unknown) {
-      if (active) setError(describeError(e));
-    }
-    tick().catch(fail);
+    tick();
     return () => {
-      active = false;
       cancelAnimationFrame(frame);
     };
   }, [session, playing, duration, speed, values, automatic, firstPerson]);
@@ -388,10 +380,10 @@ function App() {
       current?.bones.flatMap((b) => b.boxes.flatMap((box) => Object.values(box.instances))) ?? [],
     ),
   ];
-  async function download(kind: "item" | "block" | "parts" = "item") {
+  function download(kind: "item" | "block" | "parts" = "item") {
     if (!session || !current) return;
     try {
-      await downloadModel(session.java, current.name, kind, settings);
+      downloadModel(session.java, current.name, kind, settings);
     } catch (e) {
       setError(describeError(e));
     }
@@ -913,11 +905,9 @@ function App() {
                 />
                 <button
                   disabled={!session}
-                  onClick={async () => {
+                  onClick={() => {
                     try {
-                      setResult(
-                        String(await run(() => session!.java.evaluate(expression, time.current))),
-                      );
+                      setResult(String(session!.java.evaluate(expression, time.current)));
                     } catch (e) {
                       setResult(describeError(e));
                     }
@@ -945,14 +935,14 @@ function App() {
             its own.
           </p>
           <Callout title="Local preview">
-            Files stay in this tab. The studio loads CheerpJ and fetches referenced vanilla
-            controllers and animations from Mojang. Pack files take priority. Select a geometry or
-            texture to inspect it manually. Enable Follow render controllers to resume automatic
-            selection. Choose an item slot to follow an attachable’s bone binding or select a
-            locator manually. For parts authored in the same coordinate space and atlas, turn off
-            controller selection, select a parent bone and compose the models to export them
-            together. Particle markers show event positions. Custom shaders and particle simulations
-            are outside this preview. Sample downloads contain selected assets and credits.
+            Files stay in this tab. The studio fetches referenced vanilla controllers and animations
+            from Mojang. Pack files take priority. Select a geometry or texture to inspect it
+            manually. Enable Follow render controllers to resume automatic selection. Choose an item
+            slot to follow an attachable’s bone binding or select a locator manually. For parts
+            authored in the same coordinate space and atlas, turn off controller selection, select a
+            parent bone and compose the models to export them together. Particle markers show event
+            positions. Custom shaders and particle simulations are outside this preview. Sample
+            downloads contain selected assets and credits.
           </Callout>
           <p>
             Export Java converts the first visible geometry’s bind pose to a Java item model for

@@ -82,7 +82,7 @@ interface Layer {
   hidden: string[];
   unlit: boolean;
   light: number;
-  uv: number[];
+  uv: Float32Array | number[];
   colors: Record<string, Tint>;
 }
 interface Effect {
@@ -97,8 +97,8 @@ export interface Frame {
   hideItem: boolean;
   hurt: boolean;
   onFire: boolean;
-  poses: Record<string, number[][]>;
-  locators: Record<string, Record<string, number[]>>;
+  poses: Record<string, Float32Array[]>;
+  locators: Record<string, Record<string, Float32Array>>;
   layers?: Layer[];
   effects: Effect[];
   state: string;

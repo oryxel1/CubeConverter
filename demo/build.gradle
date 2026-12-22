@@ -5,18 +5,23 @@ java.sourceCompatibility = JavaVersion.VERSION_25
 java.targetCompatibility = JavaVersion.VERSION_25
 tasks.withType(JavaCompile).configureEach { options.release = 25 }
 
+sourceSets { compiler }
+def teaVM = '0.14.1'
 dependencies {
     implementation project(':bedrock-json')
-    implementation project(':molang-modern')
+    implementation project(':molang')
+    implementation "org.teavm:teavm-jso-apis:$teaVM"
+    compilerImplementation "org.teavm:teavm-core:$teaVM"
+    compilerImplementation "org.teavm:teavm-cli:$teaVM"
+    compilerImplementation "org.teavm:teavm-classlib:$teaVM"
 }
 
-tasks.register('browserJars', Sync) {
-    from configurations.runtimeClasspath
-    from tasks.jar
-    into layout.projectDirectory.dir('public/java')
-    doLast {
-        def directory = destinationDir
-        def jars = directory.listFiles().findAll { it.name.endsWith('.jar') }*.name.sort()
-        new File(directory, 'classpath.json').text = groovy.json.JsonOutput.toJson(jars)
-    }
+tasks.register('browser', JavaExec) {
+    classpath = sourceSets.compiler.runtimeClasspath + sourceSets.main.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    mainClass = 'org.teavm.cli.TeaVMRunner'
+    def output = layout.buildDirectory.dir('browser').get().asFile
+    outputs.file(new File(output, 'viewer.js'))
+    args '-m', '--js-module-type', 'es2015', '-d', output, '-f', 'viewer.js',
+            'net.pistonmaster.cubeconverter.demo.Browser'
 }

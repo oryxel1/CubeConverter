@@ -59,7 +59,7 @@ final class Library {
                 if (key.startsWith("geometry.")) geometries.add(key.split(":geometry[.]", 2)[0]);
             if (doc.get("animations") instanceof JsonObject animations) clips.addAll(animations.keySet());
         }
-        var manifest = new PackManifest(new PackManifest.Id(new UUID(0, 0), "1"), List.of());
+        var manifest = new PackManifest(new PackManifest.Id(UUID.fromString("00000000-0000-0000-0000-000000000000"), "1"), List.of());
         var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, files)));
         var resolved = new JsonObject();
         for (var id : geometries) {

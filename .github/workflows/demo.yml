@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          # Gradle runs on 21. The MoLang modules use toolchains 17 and 25.
+          # Gradle runs on 21. The viewer uses the Java 25 toolchain.
           java-version: |
             17
             25
@@ -32,7 +32,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           no-cache: true
-      - run: ./gradlew :demo:test :demo:browserJars
+      - run: ./gradlew :demo:test :demo:browser
       - run: bun install --frozen-lockfile
         working-directory: demo
       - run: bun run build
@@ -80,5 +80,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify the deployed viewer
         run: |
-          curl --fail --silent --show-error --retry 4 https://cubeconverter.pistonmaster.net/java/demo.jar -o deployed.jar
-          cmp dist/java/demo.jar deployed.jar
+          for asset in dist/assets/*.js; do
+            curl --fail --silent --show-error --retry 4 "https://cubeconverter.pistonmaster.net/${asset#dist/}" -o deployed.js
+            cmp "$asset" deployed.js
+          done

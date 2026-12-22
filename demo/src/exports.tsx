@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { strToU8, zipSync } from "fflate";
-import { run, type Model } from "./runtime";
+import type { Model } from "./runtime";
 
 export const defaults = {
   rotation: "POST_1_21_11",
@@ -12,7 +12,7 @@ export const defaults = {
 type Settings = typeof defaults;
 type Source = { bone: string; cube: number; materials: Record<string, string> };
 
-export async function downloadModel(
+export function downloadModel(
   java: Model,
   name: string,
   kind: "item" | "block" | "parts",
@@ -21,9 +21,7 @@ export async function downloadModel(
   const link = document.createElement("a");
   let blob: Blob;
   if (kind === "parts") {
-    const parts: { model: unknown; transform: unknown }[] = JSON.parse(
-      await run(() => java.exportParts(name)),
-    );
+    const parts: { model: unknown; transform: unknown }[] = JSON.parse(java.exportParts(name));
     const files: Record<string, Uint8Array> = {};
     const manifest = parts.map(({ model, transform }, i) => {
       const file = `part_${i}.json`;
@@ -35,11 +33,10 @@ export async function downloadModel(
     link.download = "items.zip";
   } else {
     const { rotation, fitting, ...limits } = settings;
-    const text = await run(() =>
+    const text =
       kind === "block"
         ? java.exportBlock(name)
-        : java.exportItem(name, rotation, fitting === "custom" ? JSON.stringify(limits) : fitting),
-    );
+        : java.exportItem(name, rotation, fitting === "custom" ? JSON.stringify(limits) : fitting);
     blob = new Blob([text], { type: "application/json" });
     link.download = kind + ".json";
   }
@@ -107,11 +104,13 @@ export function ExportControls({
         ))}
       <button onClick={onDownload}>Export separate items</button>
       <button
-        onClick={() =>
-          run(() => java.blockSources(name))
-            .then((s) => setSources(JSON.parse(s)))
-            .catch(onError)
-        }
+        onClick={() => {
+          try {
+            setSources(JSON.parse(java.blockSources(name)));
+          } catch (error) {
+            onError(error);
+          }
+        }}
       >
         Inspect block elements
       </button>

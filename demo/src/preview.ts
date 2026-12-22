@@ -1,7 +1,7 @@
 import { actorFor, description, resources } from "./actors";
 import type { Pack } from "./files";
-import { run, runtime, type Model } from "./runtime";
-import type { Scene, Frame } from "./scene";
+import { Viewer, type Model } from "./runtime";
+import type { Scene } from "./scene";
 
 export function textureURL(pack: Pack, path: string) {
   const resource = path.match(/^([^:]+):(.+)$/);
@@ -40,7 +40,7 @@ async function mask(java: Model, alias: string, url: string) {
   const pixels = ctx.getImageData(0, 0, width, height).data;
   let mask = "";
   for (let i = 3; i < pixels.length; i += 4) mask += String.fromCharCode(pixels[i]);
-  await run(() => java.texture(alias, width, height, mask));
+  java.texture(alias, width, height, mask);
 }
 
 export async function prepare(
@@ -52,9 +52,8 @@ export async function prepare(
   manual = false,
   composition?: { index: number; parent: string }[],
 ) {
-  const Viewer = await runtime;
   const entry = pack.models[index];
-  const java = await run(() => new Viewer(entry.doc, entry.index));
+  const java = new Viewer(entry.doc, entry.index);
   const actor = actorFor(pack, index);
   const data = actor && description(actor);
   const scenes: Scene[] = [];
@@ -69,10 +68,10 @@ export async function prepare(
   let fallback: string | undefined = pack.textures[texture]?.url;
   const graph = actor ? await resources(pack, actor, automatic) : undefined;
   if (graph) {
-    await run(() => java.actor(graph));
-    await run(() => java.follow(follow && automatic));
+    java.actor(graph);
+    java.follow(follow && automatic);
     if (!manual) {
-      const pairs: Record<string, string[]> = JSON.parse(await run(() => java.bindings()));
+      const pairs: Record<string, string[]> = JSON.parse(java.bindings());
       const choices = new Set(
         (pairs[entry.label] ?? []).map((path) => textureURL(pack, path)).filter(Boolean),
       );
@@ -81,14 +80,14 @@ export async function prepare(
   }
   if (variants.length > 64) throw Error("Too many geometry variants for this actor.");
   for (const item of [entry, ...variants]) {
-    if (item !== entry) await run(() => java.variant(item.doc, item.index));
+    if (item !== entry) java.variant(item.doc, item.index);
     if (item === entry) {
       for (const { index, parent } of composition ?? []) {
         const part = pack.models[index];
-        await run(() => java.compose(part.doc, part.index, parent));
+        java.compose(part.doc, part.index, parent);
       }
     }
-    const aliases: string[] = JSON.parse(await run(() => java.meshAliases()));
+    const aliases: string[] = JSON.parse(java.meshAliases());
     for (const alias of aliases) {
       const path = follow && data?.textures?.[alias];
       const url = manual
@@ -96,7 +95,7 @@ export async function prepare(
         : (textureURL(pack, path || alias) ?? (path ? undefined : fallback));
       if (url) await mask(java, alias, url);
     }
-    scenes.push(JSON.parse(await run(() => java.scene())));
+    scenes.push(JSON.parse(java.scene()));
   }
   if (!scenes.some((s) => s.bones.some((b) => b.boxes.length || b.polygons.length)))
     throw Error("No visible geometry in this model.");
@@ -107,7 +106,7 @@ export async function prepare(
     soundEffects: Record<string, string>;
     particleEffects: Record<string, string>;
     particleEmitters: Record<string, string>;
-  } = JSON.parse(await run(() => java.options()));
+  } = JSON.parse(java.options());
   const materials: Record<
     string,
     {
@@ -117,17 +116,8 @@ export async function prepare(
       blendDestination?: string;
       depthFunction?: string;
     }
-  > = JSON.parse(await run(() => java.materials()));
+  > = JSON.parse(java.materials());
   return { java, scenes, options, data, pack, materials, fallback, follow: follow && automatic };
 }
 
 export type Preview = Awaited<ReturnType<typeof prepare>>;
-
-export async function sample(
-  java: Model,
-  time: number,
-  speed: number,
-  inputs: string,
-): Promise<Frame> {
-  return JSON.parse(await run(() => java.draw(time, speed, inputs)));
-}

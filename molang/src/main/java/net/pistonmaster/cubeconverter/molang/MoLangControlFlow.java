@@ -83,7 +83,7 @@ final class MoLangControlFlow {
         }
     };
     // The generated classes join this class's nest, so they reach the frame and result slot directly.
-    static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+    static final MethodHandles.Lookup LOOKUP = compilerLookup();
     private static final Arguments NO_ARGUMENTS = new Arguments(null, new Node[0], new Expression[0]);
     private int remaining = LOOP_LIMIT;
     // Each evaluation reused one frame, unless a host function evaluates again inside it.
@@ -1234,6 +1234,10 @@ final class MoLangControlFlow {
 
     interface Compiler {
         void submit(Lowered expressions);
+    }
+
+    private static MethodHandles.Lookup compilerLookup() {
+        return MethodHandles.lookup();
     }
 
     private static Compiler compiler() {

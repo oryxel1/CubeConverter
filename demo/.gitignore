@@ -1,6 +1,5 @@
 node_modules/
 dist/
-public/java/
 test-results/
 
 .wrangler/

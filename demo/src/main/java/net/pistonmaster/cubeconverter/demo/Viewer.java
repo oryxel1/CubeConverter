@@ -1,6 +1,5 @@
 package net.pistonmaster.cubeconverter.demo;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.animation.AnimationClip;
@@ -45,6 +44,11 @@ import net.pistonmaster.cubeconverter.util.element.Vec3;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.teavm.jso.JSExport;
+import org.teavm.jso.JSObject;
+import org.teavm.jso.core.JSMapLike;
+import org.teavm.jso.core.JSNumber;
+import org.teavm.jso.core.JSObjects;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -60,9 +64,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** A browser session owns one model. Only strings cross the asynchronous JS boundary. */
+/** A browser session owns one model. TeaVM exports the session directly to JavaScript. */
 public final class Viewer {
-    private static final Gson JSON = new Gson();
     private final BedrockGeometryModel model;
     private final Scope scope = Scope.standard();
     private final MutableObjectBinding queries = new MutableObjectBinding();
@@ -86,11 +89,13 @@ public final class Viewer {
     private BedrockGeometryModel selected;
     private Surfaces surfaces;
     private final List<Effect> effects = new ArrayList<>();
-    private record Effect(String kind, String id, String locator, boolean attached) {}
-    private record Frame(Map<String, float[][]> poses, Map<String, Map<String, float[]>> locators,
-                         List<Surfaces.Layer> layers, List<Effect> effects, String state, boolean finished, boolean hideItem,
-                         boolean hurt, boolean onFire, String item) {}
 
+    record Effect(String kind, String id, String locator, boolean attached) {}
+    record Frame(Map<String, float[][]> poses, Map<String, Map<String, float[]>> locators,
+                 List<Surfaces.Layer> layers, List<Effect> effects, String state, boolean finished,
+                 boolean hideItem, boolean hurt, boolean onFire, String item) {}
+
+    @JSExport
     public static String resolve(String input) { return Library.resolve(input).toString(); }
 
     private int parts;
@@ -108,6 +113,7 @@ public final class Viewer {
         return geometry;
     }
 
+    @JSExport
     public void variant(String document, int index) {
         selected = read(document, index);
         models.put(selected.identifier(), selected);
@@ -138,10 +144,12 @@ public final class Viewer {
         }
     }
 
+    @JSExport
     public String setup() {
-        return JSON.toJson(parentSetup);
+        return ViewerJson.write(parentSetup);
     }
 
+    @JSExport
     public void equip(String scripts) {
         var values = new ArrayList<String>();
         for (var script : JsonParser.parseString(scripts).getAsJsonArray()) values.add(script.getAsString());
@@ -155,16 +163,19 @@ public final class Viewer {
         equippedSetup.forEach(this::number);
     }
 
+    @JSExport
     public String options() {
-        return JSON.toJson(options);
+        return ViewerJson.write(options);
     }
 
+    @JSExport
     public void follow(boolean enabled) {
         following = enabled;
     }
 
+    @JSExport
     public String bindings() {
-        return surfaces == null ? "{}" : JSON.toJson(surfaces.bindings());
+        return surfaces == null ? "{}" : ViewerJson.write(surfaces.bindings());
     }
 
     private String activeItem() {
@@ -174,6 +185,7 @@ public final class Viewer {
         return options.itemBindings().isEmpty() ? null : "";
     }
 
+    @JSExport
     public String itemBone(String slot, boolean firstPerson) {
         context.set("is_first_person", Value.of(firstPerson));
         context.set("item_slot", Value.of(slot));
@@ -184,8 +196,9 @@ public final class Viewer {
         return "";
     }
 
+    @JSExport
     public void compose(String doc, int index, String parent) {
-        var part = BedrockGeometryModel.fromJson(doc).get(index);
+        var part = BedrockGeometryModel.fromJson(JsonParser.parseString(doc).getAsJsonObject()).get(index);
         String prefix = parts == 0 ? "part." : "part" + (parts + 1) + ".";
         selected = ModelComposition.attach(selected, part, prefix, parent);
         parts++;
@@ -194,8 +207,9 @@ public final class Viewer {
         resolvePivots();
     }
 
+    @JSExport
     public String materials() {
-        return surfaces == null ? "{}" : JSON.toJson(surfaces.effective());
+        return surfaces == null ? "{}" : ViewerJson.write(surfaces.effective());
     }
 
     String name(String source) {
@@ -212,6 +226,7 @@ public final class Viewer {
         }
     }
 
+    @JSExport
     public Viewer(String document, int index) {
         model = read(document, index);
         selected = model;
@@ -247,6 +262,7 @@ public final class Viewer {
     private record Archive(PackManifest manifest, Map<String, Integer> files) implements ResourceStack.Pack<Integer> {}
 
     // Resolve overrides by path without copying images or model documents into Java.
+    @JSExport
     public static String visible(String input) {
         var packs = new ArrayList<Archive>();
         for (var entry : JsonParser.parseString(input).getAsJsonArray()) {
@@ -257,14 +273,14 @@ public final class Viewer {
         }
         var result = new ArrayList<List<Object>>();
         for (var file : ResourceStack.visible(packs)) result.add(List.of(file.value(), file.path()));
-        return JSON.toJson(result);
+        return ViewerJson.write(result);
     }
 
-    private record Box(Vec3 position, Vec3 size, Vec3 pivot, Vec3 rotation, float inflate,
-                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv,
-                       Map<Direction, String> instances) {}
-    private record SceneBone(String name, String parent, Vec3 pivot, GeometryBounds bounds, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
-    private record Scene(String name, Vec2 size, JsonObject bounds, JsonObject display, List<SceneBone> bones) {}
+    record Box(Vec3 position, Vec3 size, Vec3 pivot, Vec3 rotation, float inflate,
+               Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv,
+               Map<Direction, String> instances) {}
+    record SceneBone(String name, String parent, Vec3 pivot, GeometryBounds bounds, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
+    record Scene(String name, Vec2 size, JsonObject bounds, JsonObject display, List<SceneBone> bones) {}
 
     private static Box box(Cube cube) {
         var uv = cube.getUvMap().clone();
@@ -273,16 +289,18 @@ public final class Viewer {
                 cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, uv.getMaterialInstances());
     }
 
+    @JSExport
     public String meshAliases() {
         var aliases = new LinkedHashSet<String>();
         for (var bone : selected.bones()) {
             if (bone.getGeometry().neverRender()) continue;
             for (var mesh : bone.getGeometry().textureMeshes()) aliases.add(mesh.texture());
         }
-        return JSON.toJson(aliases);
+        return ViewerJson.write(aliases);
     }
 
     /** The browser decodes the selected PNG. Only its opacity is needed for extrusion. */
+    @JSExport
     public void texture(String alias, int width, int height, String mask) {
         if (width <= 0 || height <= 0 || width > 512 || height > 512 || mask.length() != width * height)
             throw new IllegalArgumentException("Invalid texture mesh mask");
@@ -303,21 +321,24 @@ public final class Viewer {
         return boxes;
     }
 
+    @JSExport
     public String scene() {
         var display = new JsonObject();
         selected.itemDisplayTransforms().forEach((key, transform) -> display.add(key, transform.toJava()));
-        return JSON.toJson(new Scene(selected.identifier(), selected.textureSize(),
+        return ViewerJson.write(new Scene(selected.identifier(), selected.textureSize(),
                 selected.visibleBounds(), display, selected.bones().stream()
                 .map(bone -> new SceneBone(bone.getName(), bone.getParent(), bone.getPivot(), GeometryBounds.cubes(List.of(bone)), boxes(bone),
                         bone.getGeometry().neverRender() ? List.of() : bone.getGeometry().polygons(
                                 selected.textureSize().getX(), selected.textureSize().getY(), 65536, 65536))).toList()));
     }
 
+    @JSExport
     public String select(String geometry, String pattern) {
-        return JSON.toJson(models.get(geometry).bones().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
+        return ViewerJson.write(models.get(geometry).bones().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
                 .map(b -> b.getName()).toList());
     }
 
+    @JSExport
     public float animate(String body) {
         actor = null;
         surfaces = null;
@@ -332,6 +353,7 @@ public final class Viewer {
         return start + (clip.length() == 0 && repeat ? 4 : clip.length()) + gap;
     }
 
+    @JSExport
     public void actor(String resources) {
         actor = Actor.read(this, JsonParser.parseString(resources).getAsJsonObject());
     }
@@ -361,6 +383,7 @@ public final class Viewer {
                 expression instanceof Constant number ? number.value() : evaluate((Script) expression, current, fraction));
     }
 
+    @JSExport
     public float evaluate(String expression, float time) throws IOException {
         queries.set("anim_time", Value.of(time));
         return MoLangEngine.eval(scope, expression).getAsNumber();
@@ -383,7 +406,14 @@ public final class Viewer {
         }
     }
 
-    public String draw(float time, float speed, String inputs) {
+    @JSExport
+    public JSObject sample(float time, float speed, JSMapLike<JSNumber> inputs) {
+        var values = new HashMap<String, Float>();
+        for (String key : JSObjects.keys(inputs)) values.put(key, inputs.get(key).floatValue());
+        return Browser.frame(draw(time, speed, values));
+    }
+
+    Frame draw(float time, float speed, Map<String, Float> inputs) {
         effects.clear();
         if (time < previous) {
             if (player != null) player.reset();
@@ -404,8 +434,8 @@ public final class Viewer {
         query("ground_speed", speed);
         query("modified_distance_moved", distance);
         query("modified_move_speed", Math.min(1, speed / 4));
-        for (var input : JsonParser.parseString(inputs).getAsJsonObject().entrySet()) {
-            float value = input.getValue().getAsFloat();
+        for (var input : inputs.entrySet()) {
+            float value = input.getValue();
             if (input.getKey().equals("c.is_first_person")) context.set("is_first_person", Value.of(value != 0));
             else if (input.getKey().startsWith("v.")) variable(input.getKey().substring(2), value);
             else query(input.getKey(), value);
@@ -422,7 +452,7 @@ public final class Viewer {
             setupEquipment();
             if (player != null) player.play(delta, 1, pose);
         }
-        return JSON.toJson(pose.render());
+        return pose.render();
     }
 
     private record Transform(Vector3f position, Vector3f angles, Vector3f scale) {
@@ -551,7 +581,7 @@ public final class Viewer {
                 poses.put(geometry.identifier(), matrices);
             }
             return new Frame(poses, locators, following && surfaces != null && surfaces.available() ? surfaces.evaluate() : null,
-                    effects, status(), player != null && player.finished && !repeat,
+                    List.copyOf(effects), status(), player != null && player.finished && !repeat,
                     Boolean.FALSE.equals(options.enableAttachables()) ||
                             (hideHeldItems != null && !hideHeldItems.isBlank() && number(hideHeldItems) != 0),
                     number("q.is_hurt") != 0, number("q.is_on_fire") != 0, activeItem());
@@ -588,10 +618,12 @@ public final class Viewer {
         return BlockExporter.export(source, textures("block/preview"), faceTextures(source, "block/"));
     }
 
+    @JSExport
     public String blockSources(String geometry) {
-        return JSON.toJson(block(geometry).sources());
+        return ViewerJson.write(block(geometry).sources());
     }
 
+    @JSExport
     public String exportBlock(String geometry) {
         return block(geometry).model().toString();
     }
@@ -611,19 +643,24 @@ public final class Viewer {
         };
     }
 
+    @JSExport
     public String exportItem(String geometry, String rotation, String fitting) {
         if (imported != null) return imported.toJson().toString();
         var source = models.get(geometry);
         var limits = switch (fitting) {
             case "default" -> ModelFit.JAVA_ITEM;
             case "unbounded" -> ModelFit.UNBOUNDED;
-            default -> JSON.fromJson(fitting, ModelFit.class);
+            default -> {
+                var fit = JsonParser.parseString(fitting).getAsJsonObject();
+                yield new ModelFit(fit.get("horizontal").getAsFloat(), fit.get("below").getAsFloat(), fit.get("above").getAsFloat());
+            }
         };
         var item = ItemExporter.exportItem(textures("item/preview"), source, rotationOptions(rotation), limits);
         item.materialTextures().putAll(faceTextures(source, "item/"));
         return item.toJson().toString();
     }
 
+    @JSExport
     public String exportParts(String geometry) {
         var source = models.get(geometry);
         var materials = faceTextures(source, "item/");
@@ -632,9 +669,9 @@ public final class Viewer {
             item.materialTextures().putAll(materials);
             var part = new JsonObject();
             part.add("model", item.toJson());
-            part.add("transform", JSON.toJsonTree(item.defaultTransformation()));
+            part.add("transform", ViewerJson.tree(item.defaultTransformation()));
             result.add(part);
         }
-        return JSON.toJson(result);
+        return ViewerJson.write(result);
     }
 }

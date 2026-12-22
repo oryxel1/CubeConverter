@@ -10,21 +10,22 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 Use the [model studio](https://cubeconverter.pistonmaster.net) to preview a Bedrock model, sample an animation and export a Java item.
 Choose from 15 animated examples, including [Frost Moose](https://cubeconverter.pistonmaster.net/?example=frost_moose) from Microsoft and the [Mythril Bronze Bow](https://cubeconverter.pistonmaster.net/?example=bow) from Wheel of Creation. Share its URL or download the geometry and resource pack. You can also drop your own geometry, PNG and animation files onto the viewport.
 
-Use JDK 21 to run Gradle and Bun to build the site. Gradle uses the Java 25 toolchain for the viewer and the optional MoLang compiler.
+Use JDK 21 to run Gradle and Bun to build the site. Gradle uses JDK 25 for the viewer.
+TeaVM compiles CubeConverter and the MoLang interpreter to JavaScript. Vite bundles the generated module with the site.
 
 ```sh
-./gradlew :demo:browserJars
+./gradlew :demo:browser
 cd demo
 bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the local URL in a WebGL 2 browser. The browser downloads [CheerpJ](https://cheerpj.com/) from its CDN.
+Open the local URL in a WebGL 2 browser. The viewer can fetch missing vanilla animations and controllers from Mojang.
 Pack files stay in the tab. Only open trusted packs. The guide below the viewer describes the preview limits.
 
 Run `bun run build` in `demo` to produce a static site in `dist`. Serve that directory over HTTP.
 For the browser test, run `bunx playwright install chromium` and `bun run test` after the build.
-Run `./gradlew :demo:browserJars` again from the repository root after changing Java code.
+Run `./gradlew :demo:browser` again from the repository root after changing Java code.
 
 ## Dependencies
 

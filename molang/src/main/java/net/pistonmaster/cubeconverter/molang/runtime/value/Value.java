@@ -29,7 +29,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Array;
 import java.util.Map;
-import java.util.StringJoiner;
 
 @ApiStatus.NonExtendable
 public sealed interface Value permits JavaValue, Function, ObjectValue, ArrayValue, NumberValue, StringValue {
@@ -110,18 +109,20 @@ public sealed interface Value permits JavaValue, Function, ObjectValue, ArrayVal
             return Float.toString(((NumberValue) this).value());
         } else if (this instanceof ArrayValue) {
             final Value[] values = ((ArrayValue) this).values();
-            final StringJoiner joiner = new StringJoiner(", ", "[", "]");
-            for (final Value value : values) {
-                joiner.add(value.getAsString());
+            final StringBuilder result = new StringBuilder("[");
+            for (int i = 0; i < values.length; i++) {
+                if (i > 0) result.append(", ");
+                result.append(values[i].getAsString());
             }
-            return joiner.toString();
+            return result.append(']').toString();
         } else if (this instanceof ObjectValue) {
             final Map<String, ObjectProperty> values = ((ObjectValue) this).entries();
-            final StringJoiner joiner = new StringJoiner(", ", "{", "}");
+            final StringBuilder result = new StringBuilder("{");
             for (final Map.Entry<String, ObjectProperty> entry : values.entrySet()) {
-                joiner.add(entry.getKey() + ": " + entry.getValue().value().getAsString());
+                if (result.length() > 1) result.append(", ");
+                result.append(entry.getKey()).append(": ").append(entry.getValue().value().getAsString());
             }
-            return joiner.toString();
+            return result.append('}').toString();
         } else if (this instanceof Function<?>) {
             return "Function(" + this + ")";
         } else {

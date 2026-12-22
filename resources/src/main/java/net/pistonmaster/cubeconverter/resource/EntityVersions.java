@@ -30,14 +30,23 @@ public final class EntityVersions {
         this.target = target.clone();
     }
 
+    // Arrays.compare(int[], int[]) is unavailable in TeaVM.
+    private static int compare(int[] left, int[] right) {
+        for (int i = 0; i < Math.min(left.length, right.length); i++) {
+            int order = Integer.compare(left[i], right[i]);
+            if (order != 0) return order;
+        }
+        return Integer.compare(left.length, right.length);
+    }
+
     public <T> T select(Iterable<T> candidates, Function<T, int[]> minimumVersion) {
         T best = null;
         int[] selected = null;
         boolean conflict = false;
         for (var candidate : candidates) {
             var version = minimumVersion.apply(candidate);
-            if (Arrays.compare(version, target) > 0) continue;
-            int order = selected == null ? 1 : Arrays.compare(version, selected);
+            if (compare(version, target) > 0) continue;
+            int order = selected == null ? 1 : compare(version, selected);
             if (order > 0) {
                 best = candidate;
                 selected = version.clone();

@@ -1,7 +1,7 @@
 import { collect, type Library } from "./actors";
 import { parse, type ParseError } from "jsonc-parser";
 import { unzipSync } from "fflate";
-import { runtime, run } from "./runtime";
+import { Viewer } from "./runtime";
 import type { example } from "./example";
 
 export type Pack = typeof example & {
@@ -91,23 +91,19 @@ export async function read(files: FileList) {
       } else if (include(file.name, file.size)) add(file.name, bytes);
     }
     if (archives.length) {
-      const Viewer = await runtime;
       const input = archives.map((entries) => ({
         manifest: JSON.parse(decoder.decode(entries["manifest.json"])),
         paths: Object.keys(entries),
       }));
-      const visible: [number, string][] = JSON.parse(
-        await run(() => Viewer.visible(JSON.stringify(input))),
-      );
+      const visible: [number, string][] = JSON.parse(Viewer.visible(JSON.stringify(input)));
       for (const [index, name] of visible) add(name, archives[index][name], index);
     }
     if (geometry.length) {
-      const Viewer = await runtime;
       const input = JSON.stringify({
         actors: [...layers.values()],
         files: [...geometry, ...(pack.library?.files ?? [])],
       });
-      const result = JSON.parse(await run(() => Viewer.resolve(input)));
+      const result = JSON.parse(Viewer.resolve(input));
       for (const doc of result.actors) collect(pack, doc);
       for (const [label, body] of Object.entries(result.clips)) {
         if (label.startsWith("animation.") || (body && typeof body === "object" && "bones" in body))

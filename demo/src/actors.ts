@@ -1,5 +1,5 @@
 import type { Pack } from "./files";
-import { runtime, run } from "./runtime";
+import { Viewer } from "./runtime";
 import { parse } from "jsonc-parser";
 import { index, revision } from "./vanilla.json";
 
@@ -91,13 +91,12 @@ export async function resources(pack: Pack, actor: Document, playback: boolean) 
       Object.values(entry),
     ),
   ];
-  const Viewer = await runtime;
   const { files, materials } = pack.library!;
-  async function resolve(extra: Document[]) {
+  function resolve(extra: Document[]) {
     const input = JSON.stringify({ actors: [], files: [...extra, ...files], references: ids });
-    return JSON.parse(await run(() => Viewer.resolve(input)));
+    return JSON.parse(Viewer.resolve(input));
   }
-  let graph = await resolve([]);
+  let graph = resolve([]);
   const paths = new Set<string>();
   for (const id of ids) {
     if (
@@ -110,7 +109,7 @@ export async function resources(pack: Pack, actor: Document, playback: boolean) 
     if (path) paths.add(path);
   }
   if (paths.size > 64) throw Error("Too many inherited resource files for this actor.");
-  if (paths.size) graph = await resolve(await Promise.all([...paths].map(vanilla)));
+  if (paths.size) graph = resolve(await Promise.all([...paths].map(vanilla)));
   return JSON.stringify({ ...graph, actor, materials });
 }
 
@@ -128,11 +127,15 @@ export const flags = {
   is_baby: "Baby",
 };
 
-export function inputs(time: number, values: Record<string, number>, actor?: Document) {
+export function inputs(
+  time: number,
+  values: Record<string, number>,
+  actor?: Document,
+): Record<string, number> {
   const data = actor && description(actor);
   const eliza = data?.identifier === "mike_eliz:eliza";
   const using = values.is_using_item ?? Number(!!actor?.["minecraft:attachable"]);
-  return JSON.stringify({
+  return {
     ...values,
     is_using_item: using,
     is_moving: Number(values.ground_speed > 0),
@@ -146,5 +149,5 @@ export function inputs(time: number, values: Record<string, number>, actor?: Doc
     ...(eliza
       ? { "v.state": values.is_sneaking ? 0 : values.is_sprinting ? 1 : values.is_sitting ? 2 : 3 }
       : {}),
-  });
+  };
 }
