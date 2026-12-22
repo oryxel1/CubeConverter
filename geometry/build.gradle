@@ -1,0 +1,7 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Mesh extrusion and pose transforms'
+
+dependencies {
+    api project(':core')
+}
