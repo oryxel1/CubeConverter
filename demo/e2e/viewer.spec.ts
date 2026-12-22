@@ -85,3 +85,64 @@ test("recover from an invalid archive and open a model with a separate clip", as
   await expect(page.locator(".time output")).toContainText("/ 0.00 s");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("share, export and reopen gallery models", async ({ page }) => {
+  await page.goto("/?example=dragon");
+  const stats = page.locator("small");
+  await expect(stats).toContainText("geometry.dragon", { timeout: 90000 });
+  const gallery = page.getByRole("navigation", { name: "Example models" });
+  for (const id of ["dragon", "chest", "golem", "crystal", "sword", "chair", "scout", "pip"]) {
+    await gallery.locator('a[href="?example=' + id + '"]').click();
+    await expect(stats).toContainText("geometry." + id);
+    await expect(page).toHaveURL("/?example=" + id);
+    await expect(page.getByRole("slider", { name: "Time" })).toBeEnabled();
+    const download = page.waitForEvent("download", { timeout: 10000 });
+    await page.getByRole("button", { name: "Export Java" }).click();
+    const item = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    expect(item.elements.length).toBeGreaterThan(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
+  await page.goBack();
+  await expect(stats).toContainText("geometry.scout");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download .mcpack" }).click();
+  const file = await download;
+  await gallery.getByText("Pip").click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: file.suggestedFilename(),
+      mimeType: "application/zip",
+      buffer: await readFile(await file.path()),
+    });
+  await expect(stats).toContainText("geometry.scout");
+  await expect(page.getByLabel("Animation", { exact: true })).toHaveValue("0");
+  await expect(page.getByLabel("Texture", { exact: true })).toHaveValue("0");
+  await expect(page).toHaveURL("/");
+});
+
+test("social previews and search metadata work without JavaScript", async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto("/?example=dragon");
+    const home = "https://cubeconverter.pistonmaster.net/";
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", home);
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", home);
+    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]'])
+      await expect(page.locator(selector)).toHaveAttribute("content", home + "social.png");
+    const app = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
+    expect(app.url).toBe(home);
+    const discord = JSON.parse(
+      await page.locator('script[id="discord:component-embed"]').innerText(),
+    );
+    expect(discord.component.components[2].components[0].url).toBe(home);
+    const image = await page.request.get("/social.png");
+    expect(image.headers()["content-type"]).toBe("image/png");
+    expect(await (await page.request.get("/robots.txt")).text()).toContain(home + "sitemap.xml");
+    expect(await (await page.request.get("/sitemap.xml")).text()).toContain(
+      "<loc>" + home + "</loc>",
+    );
+  } finally {
+    await page.close();
+  }
+});

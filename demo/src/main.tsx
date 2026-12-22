@@ -3,20 +3,10 @@ import { createRoot } from "react-dom/client";
 import { RootProvider } from "fumadocs-ui/provider/base";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Callout } from "fumadocs-ui/components/callout";
-import {
-  Box,
-  Boxes,
-  Download,
-  FileUp,
-  Focus,
-  Pause,
-  Play,
-  RotateCcw,
-  BookOpen,
-} from "lucide-react";
+import { Box, Boxes, Download, FileUp, Focus, Pause, Play, BookOpen } from "lucide-react";
 import { runtime, run, type Model } from "./runtime";
 import { mount, type Scene } from "./scene";
-import { example } from "./example";
+import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
 import "./style.css";
 
@@ -63,7 +53,7 @@ function describeError(error: unknown) {
 }
 
 function App() {
-  const [pack, setPack] = useState(example);
+  const [pack, setPack] = useState<Pack>(selectedPack);
   const [model, setModel] = useState(0);
   const [texture, setTexture] = useState(0);
   const [clip, setClip] = useState(0);
@@ -99,14 +89,27 @@ function App() {
     );
     setModel(index);
     setTexture(texture < 0 && pack.textures.length === 1 ? 0 : texture);
-    setClip(pack === example ? 0 : clip < 0 && pack.clips.length === 1 ? 0 : clip);
+    setClip(clip < 0 && pack.clips.length === 1 ? 0 : clip);
     hide(new Set());
     setPattern("*");
   }
-  function open(next: Pack) {
+  function open(next: Pack, push = true) {
+    if (push) {
+      const url = new URL(location.href);
+      const id = exampleId(next);
+      if (id) url.searchParams.set("example", id);
+      else url.searchParams.delete("example");
+      url.hash = "";
+      history.pushState(null, "", url);
+    }
     setPack(next);
     changeModel(next, 0);
   }
+  useEffect(() => {
+    const back = () => open(selectedPack(), false);
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
   async function load(files: FileList) {
     try {
       open(await read(files));
@@ -224,12 +227,6 @@ function App() {
       <main>
         <div className="title">
           <h1>Model studio</h1>
-          {pack !== example && (
-            <button onClick={() => open(example)}>
-              <RotateCcw />
-              Sample
-            </button>
-          )}
           <label className="primary">
             <FileUp />
             Open files
@@ -250,6 +247,7 @@ function App() {
             Export Java
           </button>
         </div>
+        <Gallery pack={pack} open={open} />
         {error && (
           <div role="alert">
             {error} <button onClick={() => setError("")}>Dismiss</button>

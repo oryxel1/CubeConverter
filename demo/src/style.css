@@ -262,3 +262,64 @@ article p {
     padding: 10px;
   }
 }
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+}
+.gallery a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 12px 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.gallery svg {
+  height: 42px;
+  width: 75%;
+  filter: drop-shadow(0 3px 2px #0004);
+}
+.gallery a[aria-current] {
+  background: #32271f;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.credits {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0;
+}
+.credits span {
+  margin-right: auto;
+}
+.credits a,
+.credits button {
+  color: var(--accent);
+}
+.gallery:not(:has([aria-current])) {
+  margin-bottom: 16px;
+}
+@media (max-width: 850px) {
+  .gallery {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .gallery a {
+    font-size: 11px;
+  }
+  .gallery svg {
+    height: 32px;
+  }
+  .credits {
+    gap: 8px 14px;
+  }
+}
