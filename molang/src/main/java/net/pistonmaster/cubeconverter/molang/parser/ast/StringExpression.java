@@ -23,9 +23,7 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.NotNull;
-import net.pistonmaster.cubeconverter.molang.parser.util.network.ProtocolUtils;
 
 import java.util.Objects;
 
@@ -40,11 +38,6 @@ import java.util.Objects;
 public final class StringExpression implements Expression {
 
     private final String value;
-
-    public StringExpression(ByteBuf buf) {
-        // writeString writes an empty string like null, and a literal is never null
-        this(Objects.requireNonNullElse(ProtocolUtils.readString(buf), ""));
-    }
 
     public StringExpression(final @NotNull String value) {
         this.value = Objects.requireNonNull(value, "value");
@@ -63,11 +56,6 @@ public final class StringExpression implements Expression {
     @Override
     public <R> R visit(final @NotNull ExpressionVisitor<R> visitor) {
         return visitor.visitString(this);
-    }
-
-    @Override
-    public void write(ByteBuf buf) {
-        ProtocolUtils.writeString(buf, value());
     }
 
     @Override

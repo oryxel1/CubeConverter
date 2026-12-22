@@ -23,10 +23,7 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.NotNull;
-import net.pistonmaster.cubeconverter.molang.parser.util.ExprBytesUtils;
-import net.pistonmaster.cubeconverter.molang.parser.util.network.ProtocolUtils;
 
 import static java.util.Objects.requireNonNull;
 
@@ -44,13 +41,6 @@ import static java.util.Objects.requireNonNull;
 public final class UnaryExpression implements Expression {
     private final Op op;
     private Expression expression;
-
-    public UnaryExpression(ByteBuf buf) {
-        this(
-                ProtocolUtils.readEnum(Op.class, buf),
-                ExprBytesUtils.readExpression(buf)
-        );
-    }
 
     public UnaryExpression(final @NotNull Op op, final @NotNull Expression expression) {
         this.op = requireNonNull(op, "op");
@@ -90,12 +80,6 @@ public final class UnaryExpression implements Expression {
     @Override
     public <R> R visit(final @NotNull ExpressionVisitor<R> visitor) {
         return visitor.visitUnary(this);
-    }
-
-    @Override
-    public void write(ByteBuf buf) {
-        ProtocolUtils.writeEnum(op(), buf);
-        ExprBytesUtils.writeExpression(this.expression, buf);
     }
 
     @Override

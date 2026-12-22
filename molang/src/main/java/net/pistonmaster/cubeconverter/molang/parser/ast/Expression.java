@@ -23,7 +23,6 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
@@ -62,6 +61,4 @@ public sealed interface Expression permits
      * @since 3.0.0
      */
     <R> R visit(final @NotNull ExpressionVisitor<R> visitor);
-
-    void write(ByteBuf buf);
 }

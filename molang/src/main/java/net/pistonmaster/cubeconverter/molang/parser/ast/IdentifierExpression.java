@@ -23,9 +23,7 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.NotNull;
-import net.pistonmaster.cubeconverter.molang.parser.util.network.ProtocolUtils;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -44,10 +42,6 @@ import java.util.Objects;
 public final class IdentifierExpression implements Expression {
 
     private final String name;
-
-    public IdentifierExpression(ByteBuf buf) {
-        this(ProtocolUtils.readString(buf));
-    }
 
     public IdentifierExpression(final @NotNull String name) {
         Objects.requireNonNull(name, "name");
@@ -68,11 +62,6 @@ public final class IdentifierExpression implements Expression {
     @Override
     public <R> R visit(final @NotNull ExpressionVisitor<R> visitor) {
         return visitor.visitIdentifier(this);
-    }
-
-    @Override
-    public void write(ByteBuf buf) {
-        ProtocolUtils.writeString(buf, name());
     }
 
     @Override

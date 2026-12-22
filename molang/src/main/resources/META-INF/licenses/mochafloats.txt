@@ -1,4 +1,4 @@
-MochaFloats 6.1.0 (diagnostic cursor, expression types, runtime)
+MochaFloats 6.1.0 (lexer, parser, runtime)
 https://github.com/PlayerAnimationLibrary/mochafloats
 
 MIT License

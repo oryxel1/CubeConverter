@@ -23,9 +23,7 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.NotNull;
-import net.pistonmaster.cubeconverter.molang.parser.util.ExprBytesUtils;
 import net.pistonmaster.cubeconverter.molang.parser.util.ExpressionListUtils;
 
 import java.util.List;
@@ -45,10 +43,6 @@ public final class ExecutionScopeExpression implements Expression {
 
     private final List<Expression> expressions;
 
-    public ExecutionScopeExpression(ByteBuf buf) {
-        this(ExprBytesUtils.readExpressions(buf));
-    }
-
     public ExecutionScopeExpression(final @NotNull List<Expression> expressions) {
         this.expressions = Objects.requireNonNull(expressions, "expressions");
     }
@@ -64,11 +58,6 @@ public final class ExecutionScopeExpression implements Expression {
     @Override
     public <R> R visit(final @NotNull ExpressionVisitor<R> visitor) {
         return visitor.visitExecutionScope(this);
-    }
-
-    @Override
-    public void write(ByteBuf buf) {
-        ExprBytesUtils.writeExpressions(expressions(), buf);
     }
 
     @Override

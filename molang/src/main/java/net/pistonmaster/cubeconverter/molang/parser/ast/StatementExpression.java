@@ -23,9 +23,7 @@
  */
 package net.pistonmaster.cubeconverter.molang.parser.ast;
 
-import io.netty.buffer.ByteBuf;
 import org.jetbrains.annotations.NotNull;
-import net.pistonmaster.cubeconverter.molang.parser.util.network.ProtocolUtils;
 
 import java.util.Objects;
 
@@ -41,10 +39,6 @@ import java.util.Objects;
 public final class StatementExpression implements Expression {
 
     private final Op op;
-
-    public StatementExpression(ByteBuf buf) {
-        this(ProtocolUtils.readEnum(Op.class, buf));
-    }
 
     public StatementExpression(final @NotNull Op op) {
         this.op = Objects.requireNonNull(op, "op");
@@ -63,11 +57,6 @@ public final class StatementExpression implements Expression {
     @Override
     public <R> R visit(final @NotNull ExpressionVisitor<R> visitor) {
         return visitor.visitStatement(this);
-    }
-
-    @Override
-    public void write(ByteBuf buf) {
-        ProtocolUtils.writeEnum(op(), buf);
     }
 
     @Override

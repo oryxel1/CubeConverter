@@ -52,6 +52,8 @@ class MoLangEngineTest {
         final var error = assertThrows(ParseException.class, () -> MoLangParser.parse("'🎵' + @"));
         assertEquals(1, error.cursor().line());
         assertEquals(7, error.cursor().column());
+        final var afterSuffix = assertThrows(ParseException.class, () -> MoLangParser.parse("1.0f + @"));
+        assertEquals(8, afterSuffix.cursor().column());
         assertEquals(3F, MoLangEngine.eval(scope(), "1+2").getAsNumber());
     }
 
