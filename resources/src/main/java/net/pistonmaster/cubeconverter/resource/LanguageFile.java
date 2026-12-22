@@ -83,7 +83,7 @@ public final class LanguageFile {
                         state = State.COMMENT;
                         index++;
                     } else {
-                        key.write(lowercase(character));
+                        key.write(BedrockNames.lowercase(character));
                         state = State.KEY;
                     }
                 }
@@ -91,7 +91,7 @@ public final class LanguageFile {
                     if (character == '=') {
                         state = State.VALUE;
                     } else {
-                        key.write(lowercase(character));
+                        key.write(BedrockNames.lowercase(character));
                     }
                 }
                 case VALUE -> {
@@ -136,15 +136,7 @@ public final class LanguageFile {
         }
     }
 
-    public static String key(String name) {
-        char[] chars = name.toCharArray();
-        for (int i = 0; i < chars.length; i++) chars[i] = (char) lowercase(chars[i]);
-        return new String(chars);
-    }
-
-    private static int lowercase(final int character) {
-        return character >= 'A' && character <= 'Z' ? character + 'a' - 'A' : character;
-    }
+    public static String key(String name) { return BedrockNames.lowercase(name); }
 
     private enum State {
         KEY_START, KEY, VALUE, COMMENT

@@ -23,6 +23,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,9 +49,14 @@ public record SoundDefinition(String category, String subtitle, Float minDistanc
         samples = List.copyOf(samples);
     }
 
-    public static SoundDefinition read(JsonObject definition) {
+    public static final JsonDecoder<SoundDefinition> DECODER = JsonDecoder.of(input -> readSamples(input.object()));
+
+    public static SoundDefinition read(JsonObject definition) { return DECODER.decode(definition); }
+
+    private static SoundDefinition readSamples(JsonObject definition) {
         final String category = string(definition.get("category"));
-        boolean positional = !asciiEquals(category, "music") && !asciiEquals(category, "ui");
+        String group = BedrockNames.lowercase(category);
+        boolean positional = !group.equals("music") && !group.equals("ui");
         final List<Sample> samples = new ArrayList<>();
         for (final JsonElement value : sampleValues(definition.get("sounds"))) {
             if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
@@ -144,35 +150,12 @@ public record SoundDefinition(String category, String subtitle, Float minDistanc
         return !primitive.getAsString().isEmpty();
     }
 
-    private static boolean asciiEquals(final String value, final String lower) {
-        if (value.length() != lower.length()) return false;
-        for (int index = 0; index < value.length(); index++) {
-            final char c = value.charAt(index);
-            if ((c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c) != lower.charAt(index)) return false;
-        }
-        return true;
-    }
-
     public Sample select(IntUnaryOperator random) {
         return select(samples, Sample::weight, random);
     }
 
     /** Draw once in [0,total). No playable samples means no draw and a null result. */
     public static <T> T select(List<T> samples, ToIntFunction<T> weight, IntUnaryOperator random) {
-        long total = 0;
-        for (var sample : samples) {
-            int amount = weight.applyAsInt(sample);
-            if (amount < 0) throw new IllegalArgumentException("Negative sound weight");
-            total += amount;
-        }
-        if (total == 0) return null;
-        if (total > Integer.MAX_VALUE) throw new IllegalArgumentException("Sound weight overflow");
-        int draw = random.applyAsInt((int) total);
-        if (draw < 0 || draw >= total) throw new IllegalArgumentException("Invalid sound draw");
-        for (var sample : samples) {
-            draw -= weight.applyAsInt(sample);
-            if (draw < 0) return sample;
-        }
-        throw new IllegalArgumentException("Inconsistent sound weights");
+        return WeightedSelection.select(samples, weight, random);
     }
 }

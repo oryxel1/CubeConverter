@@ -18,10 +18,11 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.converter.BlockExporter;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -42,23 +43,21 @@ public record BlockCulling(String identifier, List<Rule> rules) {
         return rules.stream().filter(rule -> rule.matches(source.bone(), source.cube(), face)).toList();
     }
 
-    public static BlockCulling read(JsonObject document) {
-        var definition = document.getAsJsonObject("minecraft:block_culling_rules");
-        var rules = new ArrayList<Rule>();
-        for (var element : definition.getAsJsonArray("rules")) {
-            var rule = element.getAsJsonObject();
-            var part = rule.getAsJsonObject("geometry_part");
-            int cube = part.has("cube") ? part.get("cube").getAsBigDecimal().intValueExact() : -1;
-            if (cube < -1) throw new IllegalArgumentException("Invalid culling cube index");
-            rules.add(new Rule(part.get("bone").getAsString(), cube,
-                    part.has("face") ? direction(part, "face") : null, direction(rule, "direction"),
-                    rule.has("condition") ? rule.get("condition").getAsString() : null,
-                    !rule.has("cull_against_full_and_opaque") || rule.get("cull_against_full_and_opaque").getAsBoolean()));
-        }
-        return new BlockCulling(definition.getAsJsonObject("description").get("identifier").getAsString(), rules);
-    }
+    private static final JsonDecoder<Direction> DIRECTION = JsonDecoder.of(
+            input -> Direction.valueOf(JsonCodecs.STRING.decode(input).toUpperCase(Locale.ROOT)));
 
-    private static Direction direction(JsonObject object, String field) {
-        return Direction.valueOf(object.get(field).getAsString().toUpperCase(Locale.ROOT));
-    }
+    private static final JsonDecoder<Rule> RULE = input -> {
+        var part = input.field("geometry_part");
+        return new Rule(part.get("bone", JsonCodecs.STRING), part.get("cube", JsonCodecs.range(-1, Integer.MAX_VALUE), -1),
+                part.get("face", DIRECTION, null), input.get("direction", DIRECTION),
+                input.get("condition", JsonCodecs.STRING, null), input.get("cull_against_full_and_opaque", JsonCodecs.BOOLEAN, true));
+    };
+
+    public static final JsonDecoder<BlockCulling> DECODER = input -> {
+        var definition = input.field("minecraft:block_culling_rules");
+        return new BlockCulling(definition.field("description").get("identifier", JsonCodecs.STRING),
+                definition.get("rules", RULE.list()));
+    };
+
+    public static BlockCulling read(JsonObject document) { return DECODER.decode(document); }
 }

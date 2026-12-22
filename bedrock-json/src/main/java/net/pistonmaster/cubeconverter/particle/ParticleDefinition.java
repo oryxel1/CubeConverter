@@ -1,7 +1,9 @@
 package net.pistonmaster.cubeconverter.particle;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.io.IOException;
 
@@ -11,16 +13,21 @@ import java.io.IOException;
  */
 public record ParticleDefinition(String formatVersion, JsonObject description, JsonObject components,
                                  JsonObject curves, JsonObject events) {
+    public static final JsonDecoder<ParticleDefinition> DECODER = JsonDecoder.of(input -> {
+        var effect = input.field("particle_effect");
+        var description = effect.field("description");
+        description.get("identifier", JsonCodecs.STRING.validate(name -> !name.isBlank(), "Missing particle identifier"));
+        return new ParticleDefinition(input.get("format_version", JsonCodecs.STRING, null), description.object(),
+                effect.field("components").object(), effect.get("curves", JsonInput::object, new JsonObject()),
+                effect.get("events", JsonInput::object, new JsonObject()));
+    });
+
     public static ParticleDefinition read(JsonObject document) throws IOException {
-        var effect = object(document, "particle_effect", true);
-        var description = object(effect, "description", true);
-        var identifier = description.get("identifier");
-        if (!string(identifier) || identifier.getAsString().isBlank())
-            throw new IOException("Missing particle identifier");
-        var version = document.get("format_version");
-        if (version != null && !string(version)) throw new IOException("Invalid particle format version");
-        return new ParticleDefinition(version == null ? null : version.getAsString(), description,
-                object(effect, "components", true), object(effect, "curves", false), object(effect, "events", false));
+        try {
+            return DECODER.decode(document);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException(invalid.getMessage(), invalid);
+        }
     }
 
     public ParticleComponents parsedComponents() {
@@ -29,16 +36,5 @@ public record ParticleDefinition(String formatVersion, JsonObject description, J
 
     public String identifier() {
         return description.get("identifier").getAsString();
-    }
-
-    private static boolean string(JsonElement value) {
-        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
-    }
-
-    private static JsonObject object(JsonObject parent, String key, boolean required) throws IOException {
-        var value = parent.get(key);
-        if (value == null && !required) return new JsonObject();
-        if (value == null || !value.isJsonObject()) throw new IOException("Expected particle object: " + key);
-        return value.getAsJsonObject();
     }
 }

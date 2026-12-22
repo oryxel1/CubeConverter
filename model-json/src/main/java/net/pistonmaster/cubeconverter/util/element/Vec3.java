@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
+import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.util.math.MathUtil;
 
 @AllArgsConstructor
@@ -15,14 +16,11 @@ public final class Vec3 {
     private float x, y, z;
 
     public Vec3(final JsonArray array) {
-        if (array == null) {
-            this.x = this.y = this.z = 0;
-            return;
-        }
-
-        this.x = array.get(0).getAsFloat();
-        this.y = array.get(1).getAsFloat();
-        this.z = array.get(2).getAsFloat();
+        if (array == null) return;
+        var vector = GeometryCodecs.VEC3.decode(array);
+        this.x = vector.x;
+        this.y = vector.y;
+        this.z = vector.z;
     }
 
     public Vec3(final float[] array) {
@@ -117,10 +115,6 @@ public final class Vec3 {
     }
 
     public JsonArray toJson() {
-        final JsonArray array = new JsonArray();
-        array.add(this.x);
-        array.add(this.y);
-        array.add(this.z);
-        return array;
+        return GeometryCodecs.VEC3.encode(this).getAsJsonArray();
     }
 }

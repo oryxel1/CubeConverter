@@ -2,10 +2,14 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.parser.bedrock.controller.RenderVisibility;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
+import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +23,33 @@ import java.util.function.Function;
 public final class ResourceLibrary {
     public record Pack(PackManifest manifest, Map<String, JsonObject> files) implements ResourceStack.Pack<JsonObject> {}
     public record Definition(PackManifest.Id pack, String path, JsonObject value) {}
+
+    /** Decode a selected definition only when requested. Geometry also needs the parent lookup. */
+    public record ResourceType<T>(String section, Reader<T> reader) {
+        @FunctionalInterface
+        public interface Reader<T> {
+            T read(JsonInput input, ResourceLibrary library, String identifier);
+        }
+
+        public ResourceType(String section, JsonDecoder<T> decoder) {
+            this(section, (input, library, identifier) -> decoder.decode(input));
+        }
+    }
+
+    public static final ResourceType<BedrockGeometryModel> GEOMETRIES = new ResourceType<>("geometry",
+            (input, library, name) -> BedrockGeometryParser.parse(input.object(), library::document).stream()
+                    .filter(model -> name.equals(model.identifier())).findFirst().orElse(null));
+
+    public static final ResourceType<ClientItem> ITEMS = new ResourceType<>("minecraft:item", ClientItem.DECODER);
+    public static final ResourceType<ClientBiome> BIOMES = new ResourceType<>("minecraft:client_biome", ClientBiome.DECODER);
+    public static final ResourceType<FogSettings> FOG = new ResourceType<>("minecraft:fog_settings", FogSettings.DECODER);
+    public static final ResourceType<ParticleDefinition> PARTICLES = new ResourceType<>("particle_effect", ParticleDefinition.DECODER);
+    public static final ResourceType<BlockCulling> CULLING = new ResourceType<>("minecraft:block_culling_rules",
+            BlockCulling.DECODER);
+    public static final ResourceType<SoundDefinition> SOUNDS = new ResourceType<>("sound_definitions", SoundDefinition.DECODER);
+    public static final ResourceType<BlockEntry> BLOCKS = new ResourceType<>("blocks", input -> BlockEntry.readEntry(input.object()));
+
+    private static final List<ResourceType<?>> SINGLE = List.of(ITEMS, BIOMES, FOG, CULLING, PARTICLES);
     private record Key(String section, String name) {}
 
     private final Map<Key, Definition> index = new HashMap<>();
@@ -47,19 +78,21 @@ public final class ResourceLibrary {
 
     private void index(Definition file) {
         var json = file.value;
-        for (String section : List.of("minecraft:item", "minecraft:client_biome", "minecraft:fog_settings",
-                "minecraft:block_culling_rules", "particle_effect")) {
-            if (json.get(section) instanceof JsonObject value) put(file, section, identifier(value), json);
+        for (var type : SINGLE) {
+            if (json.get(type.section) instanceof JsonObject value) {
+                var input = new JsonInput(value, file.path + "." + type.section);
+                put(file, type.section, input.field("description").get("identifier", JsonCodecs.STRING), json);
+            }
         }
         if (json.has("sound_definitions") || file.path.equals("sounds/sound_definitions.json")) {
-            soundDefinitions(json).forEach((key, value) -> put(file, "sound_definitions", key, value));
+            soundDefinitions(json).forEach((key, value) -> put(file, SOUNDS.section, key, value));
             return;
         }
         switch (file.path) {
             case "blocks.json" -> {
                 json.entrySet().forEach(entry -> {
                     if (!entry.getKey().equals("format_version") && entry.getValue() instanceof JsonObject block)
-                        put(file, "blocks", entry.getKey(), block);
+                        put(file, BLOCKS.section, entry.getKey(), block);
                 });
                 return;
             }
@@ -91,7 +124,7 @@ public final class ResourceLibrary {
                 array.add(geometry);
                 document.add("minecraft:geometry", array);
                 if (json.has("format_version")) document.add("format_version", json.get("format_version"));
-                put(file, "geometry", identifier(geometry.getAsJsonObject()), document);
+                put(file, GEOMETRIES.section, identifier(geometry.getAsJsonObject()), document);
             }
         }
         for (var entry : json.entrySet()) {
@@ -101,12 +134,12 @@ public final class ResourceLibrary {
             var document = new JsonObject();
             document.add(key, entry.getValue());
             if (json.has("format_version")) document.add("format_version", json.get("format_version"));
-            put(file, "geometry", separator < 0 ? key : key.substring(0, separator), document);
+            put(file, GEOMETRIES.section, separator < 0 ? key : key.substring(0, separator), document);
         }
     }
 
     private static String identifier(JsonObject object) {
-        return object.getAsJsonObject("description").get("identifier").getAsString();
+        return new JsonInput(object, "$").field("description").get("identifier", JsonCodecs.STRING);
     }
 
     private void put(Definition file, String section, String name, JsonObject value) {
@@ -118,8 +151,13 @@ public final class ResourceLibrary {
         return entry == null ? Optional.empty() : Optional.of(new Definition(entry.pack, entry.path, entry.value.deepCopy()));
     }
 
+    public <T> Optional<T> get(ResourceType<T> type, String identifier) {
+        return find(type.section, identifier).map(entry ->
+                type.reader.read(new JsonInput(entry.value, entry.path), this, identifier));
+    }
+
     public Optional<ClientItem> item(String identifier) {
-        return find("minecraft:item", identifier).map(entry -> ClientItem.read(entry.value));
+        return get(ITEMS, identifier);
     }
 
     public Optional<TextureAtlas.Tile> itemIcon(String identifier, String variant) {
@@ -127,8 +165,8 @@ public final class ResourceLibrary {
     }
 
     public Optional<TextureAtlas.Tile> blockTexture(String identifier, String face) {
-        return find("blocks", identifier).flatMap(entry -> {
-            var textures = BlockEntry.readEntry(entry.value).textures();
+        return get(BLOCKS, identifier).flatMap(entry -> {
+            var textures = entry.textures();
             String side = face.equals("up") || face.equals("down") ? null : textures.get("side");
             return tile("terrain", textures.getOrDefault(face, side == null ? textures.get("*") : side));
         });
@@ -144,13 +182,13 @@ public final class ResourceLibrary {
     }
 
     public Optional<FogSettings> biomeFog(String identifier) {
-        return find("minecraft:client_biome", identifier).map(entry -> ClientBiome.read(entry.value).fogIdentifier())
+        return get(BIOMES, identifier).map(ClientBiome::fogIdentifier)
                 .or(() -> find("biomes", identifier).map(entry -> new ClientBiome.Legacy(entry.value).fogIdentifier()))
-                .flatMap(name -> find("minecraft:fog_settings", name)).map(entry -> FogSettings.read(entry.value));
+                .flatMap(name -> get(FOG, name));
     }
 
     public Optional<SoundDefinition> sound(String name) {
-        return find("sound_definitions", name).map(entry -> SoundDefinition.read(entry.value));
+        return get(SOUNDS, name);
     }
 
     public Optional<SoundDefinition> namedSound(String name) {
@@ -182,14 +220,11 @@ public final class ResourceLibrary {
     }
 
     private JsonObject document(String name) {
-        var entry = index.get(new Key("geometry", name));
+        var entry = index.get(new Key(GEOMETRIES.section, name));
         return entry == null ? null : entry.value.deepCopy();
     }
 
     public Optional<BedrockGeometryModel> geometry(String name) {
-        var source = document(name);
-        if (source == null) return Optional.empty();
-        return BedrockGeometryParser.parse(source, this::document).stream()
-                .filter(model -> name.equals(model.identifier())).findFirst();
+        return get(GEOMETRIES, name);
     }
 }

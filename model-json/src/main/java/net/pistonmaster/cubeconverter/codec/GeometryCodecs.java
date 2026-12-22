@@ -1,0 +1,15 @@
+package net.pistonmaster.cubeconverter.codec;
+
+import net.pistonmaster.cubeconverter.util.element.Vec2;
+import net.pistonmaster.cubeconverter.util.element.Vec3;
+
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.FLOAT;
+
+public final class GeometryCodecs {
+    private GeometryCodecs() {}
+
+    public static final JsonCodec<Vec2> VEC2 = JsonCodec.tuple(
+            FLOAT, Vec2::getX, FLOAT, Vec2::getY, Vec2::new);
+    public static final JsonCodec<Vec3> VEC3 = JsonCodec.tuple(
+            FLOAT, Vec3::getX, FLOAT, Vec3::getY, FLOAT, Vec3::getZ, Vec3::new);
+}

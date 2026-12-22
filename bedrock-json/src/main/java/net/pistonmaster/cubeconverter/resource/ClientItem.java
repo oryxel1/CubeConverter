@@ -19,17 +19,42 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static net.pistonmaster.cubeconverter.resource.Fields.*;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
+import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Client item properties. Keep every authored icon variant for resource lookup. */
 public record ClientItem(String identifier, Map<String, String> icons, String displayName,
                              boolean handEquipped, Cooldown cooldown, UseModifiers useModifiers) {
     public record Cooldown(String category, float duration) {}
     public record UseModifiers(float movementModifier, boolean emitVibrations, Float useDuration) {}
+
+    public static final JsonCodec<Cooldown> COOLDOWN = JsonCodec.object(
+            field("category", STRING, Cooldown::category),
+            field("duration", FLOAT, Cooldown::duration),
+            Cooldown::new);
+
+    public static final JsonCodec<UseModifiers> USE_MODIFIERS = JsonCodec.object(
+            field("movement_modifier", FLOAT, UseModifiers::movementModifier).defaulted(1F),
+            field("emit_vibrations", BOOLEAN, UseModifiers::emitVibrations).defaulted(true),
+            field("use_duration", FLOAT, UseModifiers::useDuration).optional(),
+            UseModifiers::new);
+
+    public static final JsonDecoder<ClientItem> DECODER = JsonDecoder.of(input -> {
+        var item = input.field("minecraft:item");
+        var components = item.objectOrEmpty("components");
+        return new ClientItem(item.field("description").get("identifier", STRING),
+                icons(components.object().get("minecraft:icon")),
+                stringValue(components.object().get("minecraft:display_name")),
+                Boolean.parseBoolean(stringValue(components.object().get("minecraft:hand_equipped"))),
+                components.get("minecraft:cooldown", COOLDOWN, null),
+                components.get("minecraft:use_modifiers", USE_MODIFIERS, null));
+    });
 
     public ClientItem {
         icons = Map.copyOf(icons);
@@ -40,18 +65,7 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
     }
 
     public static ClientItem read(JsonObject document) {
-        var item = document.getAsJsonObject("minecraft:item");
-        var components = object(item, "components");
-        var cooldown = components.getAsJsonObject("minecraft:cooldown");
-        var modifiers = components.getAsJsonObject("minecraft:use_modifiers");
-        return new ClientItem(item.getAsJsonObject("description").get("identifier").getAsString(),
-                icons(components.get("minecraft:icon")), stringValue(components.get("minecraft:display_name")),
-                Boolean.parseBoolean(stringValue(components.get("minecraft:hand_equipped"))),
-                cooldown == null ? null : new Cooldown(text(cooldown, "category"), number(cooldown, "duration")),
-                modifiers == null ? null : new UseModifiers(
-                        modifiers.has("movement_modifier") ? number(modifiers, "movement_modifier") : 1,
-                        !modifiers.has("emit_vibrations") || modifiers.get("emit_vibrations").getAsBoolean(),
-                        number(modifiers, "use_duration")));
+        return DECODER.decode(document);
     }
 
     public static Map<String, String> icons(JsonElement component) {

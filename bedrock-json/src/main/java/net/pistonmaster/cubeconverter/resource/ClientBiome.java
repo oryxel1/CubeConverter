@@ -18,6 +18,8 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.Map;
 
@@ -25,11 +27,13 @@ import static net.pistonmaster.cubeconverter.resource.Fields.*;
 
 /** Authored client biome. Version selection and legacy pack layering belong to the caller. */
 public record ClientBiome(String identifier, JsonObject components) {
-    public static ClientBiome read(JsonObject document) {
-        var biome = document.getAsJsonObject("minecraft:client_biome");
-        return new ClientBiome(biome.getAsJsonObject("description").get("identifier").getAsString(),
-                object(biome, "components"));
-    }
+    public static final JsonDecoder<ClientBiome> DECODER = JsonDecoder.of(input -> {
+        var biome = input.field("minecraft:client_biome");
+        return new ClientBiome(biome.field("description").get("identifier", JsonCodecs.STRING),
+                biome.get("components", value -> value.object(), new JsonObject()));
+    });
+
+    public static ClientBiome read(JsonObject document) { return DECODER.decode(document); }
 
     public String fogIdentifier() { return text(object(components, "minecraft:fog_appearance"), "fog_identifier"); }
     public String skyColor() { return text(object(components, "minecraft:sky_color"), "sky_color"); }
