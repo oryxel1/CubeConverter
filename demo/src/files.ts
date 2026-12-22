@@ -62,7 +62,8 @@ export async function read(files: File[], selected: string[] = []) {
       });
       return;
     }
-    const source = decoder.decode(bytes);
+    const compiled = bytes[0] === 127 && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
+    const source = compiled ? Viewer.particle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length)) : decoder.decode(bytes);
     const errors: ParseError[] = [];
     const json = parse(source, errors, { allowTrailingComma: true });
     if (errors.length) return;
