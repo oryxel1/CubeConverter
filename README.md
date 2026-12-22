@@ -7,7 +7,7 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 
 ## Browser demo
 
-Use the model studio to preview a Bedrock model, sample an animation and export a Java item.
+Use the [model studio](https://cubeconverter.pistonmaster.net) to preview a Bedrock model, sample an animation and export a Java item.
 It starts with Pip, a small robot included in the demo. You can also drop your own geometry, PNG and animation files onto the viewport.
 
 Use JDK 21 to run Gradle and Bun to build the site. Gradle uses the Java 25 toolchain for the viewer and the optional MoLang compiler.
