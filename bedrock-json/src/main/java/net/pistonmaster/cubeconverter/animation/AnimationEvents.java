@@ -1,7 +1,11 @@
 package net.pistonmaster.cubeconverter.animation;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,55 +19,43 @@ public record AnimationEvents(List<Script> scripts, List<Sound> sounds, List<Par
             implements Timed {}
 
     public static AnimationEvents read(JsonObject source, boolean controller, int limit, float maxTime) {
-        return new AnimationEvents(controller ? List.of() : entries(source.get("timeline"), false, limit, maxTime,
-                (time, value) -> {
-                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
-                        throw new IllegalArgumentException("Expected a timeline script");
-                    return new Script(time, value.getAsString());
-                }), entries(source.get("sound_effects"), controller, limit, maxTime, (time, value) -> {
-                    var item = value.getAsJsonObject();
-                    return new Sound(time, name(item.get("effect")), name(item.get("locator")));
-                }), entries(source.get("particle_effects"), controller, limit, maxTime, (time, value) -> {
-                    var item = value.getAsJsonObject();
-                    return new Particle(time, name(item.get("effect")), name(item.get("locator")),
-                            !item.has("bind_to_actor") || item.get("bind_to_actor").getAsBoolean(),
-                            ExpressionReader.read(item.get("pre_effect_script"), 0));
-                }));
+        return decoder(controller, limit, maxTime).decode(source);
     }
 
-    private static String name(JsonElement value) {
-        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) return "";
-        String name = value.getAsString();
-        if (name.length() > 512 || name.indexOf(0) >= 0) throw new IllegalArgumentException("Invalid event name");
-        return name;
+    public static JsonDecoder<AnimationEvents> decoder(boolean controller, int limit, float maxTime) {
+        return input -> new AnimationEvents(controller ? List.of() : entries(input.field("timeline"), false, limit, maxTime,
+                time -> value -> new Script(time, JsonCodecs.STRING.decode(value))),
+                entries(input.field("sound_effects"), controller, limit, maxTime, time -> item ->
+                        new Sound(time, item.get("effect", NAME), item.get("locator", NAME))),
+                entries(input.field("particle_effects"), controller, limit, maxTime, time -> item ->
+                        new Particle(time, item.get("effect", NAME), item.get("locator", NAME),
+                                !item.has("bind_to_actor") || item.flag("bind_to_actor"),
+                                item.get("pre_effect_script", ExpressionReader.CODEC, new Expression.Constant(0)))));
     }
 
-    private interface Decoder<T> { T decode(float time, JsonElement value); }
+    private static final JsonDecoder<String> NAME = JsonCodecs.STRING.length(0, 512)
+            .validate(name -> name.indexOf(0) < 0, "Invalid event name")
+            .when(value -> value instanceof JsonPrimitive primitive && primitive.isString(), in -> "");
 
-    private static <T extends Timed> List<T> entries(JsonElement source, boolean controller, int limit,
-                                                      float maxTime, Decoder<T> decoder) {
-        if (source == null) return List.of();
-        var result = new ArrayList<T>();
+    private interface AtTime<T> { JsonDecoder<T> at(float time); }
+
+    private static <T extends Timed> List<T> entries(JsonInput source, boolean controller, int limit,
+                                                      float maxTime, AtTime<T> decoder) {
+        if (source.value() == null) return List.of();
         if (controller) {
-            var values = source.getAsJsonArray();
-            if (values.size() > limit) throw new IllegalArgumentException("Too many controller effects");
-            for (var item : values) result.add(decoder.decode(0, item));
-        } else {
-            var times = source.getAsJsonObject();
-            if (times.size() > limit) throw new IllegalArgumentException("Too many event times");
-            for (var entry : times.entrySet()) {
-                float time = Float.parseFloat(entry.getKey());
-                if (!Float.isFinite(time) || time < 0 || time > maxTime)
-                    throw new IllegalArgumentException("Invalid event time");
-                var value = entry.getValue();
-                int count = value.isJsonArray() ? value.getAsJsonArray().size() : 1;
-                if (count > limit - result.size()) throw new IllegalArgumentException("Too many events");
-                if (value.isJsonArray()) {
-                    for (var item : value.getAsJsonArray()) result.add(decoder.decode(time, item));
-                } else result.add(decoder.decode(time, value));
-            }
-            result.sort(Comparator.comparingDouble(Timed::time));
+            return decoder.at(0).list(0, limit).decode(source);
         }
+        if (source.object().size() > limit) throw source.expected("fewer event times");
+        var result = new ArrayList<T>();
+        for (String key : source.object().keySet()) {
+            float time = source.key(key, BedrockCodecs.TIME);
+            var value = source.field(key);
+            if (time > maxTime) throw value.expected("valid event time");
+            int count = value.value().isJsonArray() ? value.array().size() : 1;
+            if (count > limit - result.size()) throw value.expected("fewer events");
+            result.addAll(decoder.at(time).singleOrList().decode(value));
+        }
+        result.sort(Comparator.comparingDouble(Timed::time));
         return List.copyOf(result);
     }
 

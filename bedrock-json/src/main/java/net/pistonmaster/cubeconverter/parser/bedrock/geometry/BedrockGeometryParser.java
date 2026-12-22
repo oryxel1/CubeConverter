@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
@@ -42,17 +44,9 @@ public class BedrockGeometryParser {
                 return null;
             }
 
-            final JsonArray array = element.getAsJsonArray();
-            for (JsonElement element1 : array) {
-                if (!element1.isJsonObject()) {
-                    continue;
-                }
-                JsonObject object = element1.getAsJsonObject();
-
-                final BedrockGeometryModel geometry = getGeometry(object, "minecraft:geometry", "texture_width", "texture_height");
-                if (geometry == null) {
-                    continue;
-                }
+            for (JsonElement model : element.getAsJsonArray()) {
+                if (!(model instanceof JsonObject object)) continue;
+                var geometry = getGeometry(object, "minecraft:geometry", "texture_width", "texture_height");
                 if (object.get("item_display_transforms") instanceof JsonObject transforms) {
                     for (var entry : transforms.entrySet()) {
                         if (entry.getValue() instanceof JsonObject fields) {
@@ -85,93 +79,67 @@ public class BedrockGeometryParser {
         return bone.get("bind_pose_rotation") instanceof JsonArray rotation ? rotation : null;
     }
 
-    private static BedrockGeometryModel getGeometry(JsonObject geometry, String elementName, String textureWidthName, String textureHeightName) {
-        JsonObject description = geometry.has("description") ? geometry.getAsJsonObject("description") : geometry;
-        String identifier = description.has("identifier") ? description.get("identifier").getAsString() : elementName;
+    private static final JsonDecoder<Integer> TEXTURE_SIZE = in -> {
+        int size = in.value().isJsonNull() ? 0 : in.value().getAsInt();
+        return size > 0 ? size : DEFAULT_TEXTURE_SIZE;
+    };
 
-        final int textureWidth = description.has(textureWidthName) && !description.get(textureWidthName).isJsonNull()
-                ? description.get(textureWidthName).getAsInt() : DEFAULT_TEXTURE_SIZE;
-        final int textureHeight = description.has(textureHeightName) && !description.get(textureHeightName).isJsonNull()
-                ? description.get(textureHeightName).getAsInt() : DEFAULT_TEXTURE_SIZE;
-        final JsonArray boneElements = geometry.has("bones") ? geometry.getAsJsonArray("bones") : new JsonArray();
-
-        final List<Bone> bones = new ArrayList<>();
-        var boneInputs = new JsonInput(boneElements, identifier + ".bones");
-        for (int index = 0; index < boneElements.size(); index++) {
-            var input = boneInputs.index(index);
-            final JsonObject boneObject = input.object();
-            final String name = boneObject.get("name").getAsString();
-
-            final Vec3 parentPivot = input.getOrCreate("pivot", GeometryCodecs.VEC3, Vec3::zero);
-            final Vec3 boneRotation = boneObject.get("rotation") instanceof JsonArray ? input.get("rotation", GeometryCodecs.VEC3) : Vec3.zero();
-            final JsonArray bindPoseRotation = bindPoseRotation(boneObject);
-
-            // parentPivot.setX(-parentPivot.getX());
-            // boneRotation.setX(-boneRotation.getX());
-            // boneRotation.setY(-boneRotation.getY());
-
-            Bone bone = new Bone(name, parentPivot, boneRotation);
-            bone.getGeometry().read(boneObject);
-
-            if (boneObject.has("parent") && !boneObject.get("parent").isJsonNull()) {
-                bone.setParent(boneObject.get("parent").getAsString());
-            }
-
-            if (!boneObject.has("cubes")) {
-                bones.add(bone);
-                continue;
-            }
-
-            final boolean boneMirror = boneObject.has("mirror") && boneObject.get("mirror").getAsBoolean();
-            final float boneInflate = boneObject.has("inflate") ? boneObject.get("inflate").getAsFloat() : 0F;
-            int i = 0;
-            final JsonArray cubeElements = boneObject.getAsJsonArray("cubes");
-            var cubeInputs = input.field("cubes");
-            for (int cubeIndex = 0; cubeIndex < cubeElements.size(); cubeIndex++) {
-                var cubeInput = cubeInputs.index(cubeIndex);
-                JsonObject cubeObject = cubeInput.object();
-                final Vec3 position = cubeInput.getOrCreate("origin", GeometryCodecs.VEC3, Vec3::zero);
-                final Vec3 size = cubeInput.getOrCreate("size", GeometryCodecs.VEC3, Vec3::zero);
-                final boolean bindPose = bindPoseRotation != null && !(cubeObject.get("rotation") instanceof JsonArray);
-                final Vec3 rotation = bindPose ? new Vec3(bindPoseRotation) : cubeInput.getOrCreate("rotation", GeometryCodecs.VEC3, Vec3::zero);
-                final Vec3 pivot;
-                if (bindPose) {
-                    pivot = parentPivot.clone();
-                } else if (cubeObject.has("rotation") && !cubeObject.has("pivot")) {
-                    // A local rotation without an explicit pivot turns around the uninflated cube center.
-                    pivot = new Vec3(position.getX() + size.getX() / 2F, position.getY() + size.getY() / 2F,
-                            position.getZ() + size.getZ() / 2F);
-                } else {
-                    pivot = cubeInput.getOrCreate("pivot", GeometryCodecs.VEC3, Vec3::zero);
-                }
-
-                final boolean mirror = cubeObject.has("mirror") ? cubeObject.get("mirror").getAsBoolean() : boneMirror;
-                Cube cube;
-                if (cubeObject.get("uv") instanceof JsonArray) {
-                    var uv = cubeInput.get("uv", GeometryCodecs.VEC2);
-                    Float[] offset = {uv.getX(), uv.getY()};
-                    cube = new Cube(pivot, position, size, rotation, mirror, UVMap.fromBoxUV(size, offset, mirror));
-                } else {
-                    cube = new Cube(pivot, position, size, rotation, mirror, UVMap.fromPerfaceUV(cubeObject));
-                }
-
-                cube.setParent(bone.getName());
-                cube.setInflate(cubeObject.has("inflate") ? cubeObject.get("inflate").getAsFloat() : boneInflate);
-
-                bone.getCubes().put(i, cube);
-                i++;
-            }
-
-            bones.add(bone);
-        }
-
-        final BedrockGeometryModel geometryModel = new BedrockGeometryModel(identifier, new Vec2(
-                textureWidth > 0 ? textureWidth : DEFAULT_TEXTURE_SIZE, textureHeight > 0 ? textureHeight : DEFAULT_TEXTURE_SIZE));
+    private static BedrockGeometryModel getGeometry(JsonObject geometry, String name, String width, String height) {
+        var root = JsonInput.root(geometry);
+        var description = root.has("description") ? root.field("description") : root;
+        String id = description.get("identifier", JsonCodecs.TEXT, name);
+        var model = new BedrockGeometryModel(id, new Vec2(description.get(width, TEXTURE_SIZE, DEFAULT_TEXTURE_SIZE),
+                description.get(height, TEXTURE_SIZE, DEFAULT_TEXTURE_SIZE)));
         for (String field : List.of("visible_bounds_width", "visible_bounds_height", "visible_bounds_offset")) {
-            if (description.has(field)) geometryModel.visibleBounds().add(field, description.get(field).deepCopy());
+            if (description.has(field)) model.visibleBounds().add(field, description.raw(field).deepCopy());
         }
-        if (geometry.has("cape")) geometryModel.cape(geometry.get("cape").getAsString());
-        geometryModel.bones().addAll(bones);
-        return geometryModel;
+        if (root.has("cape")) model.cape(root.text("cape"));
+        model.bones().addAll(new JsonInput(geometry, id).list("bones", BONE));
+        return model;
+    }
+
+    private static final JsonDecoder<Bone> BONE = in -> {
+        var pivot = vector(in, "pivot");
+        var rotation = in.raw("rotation") instanceof JsonArray ? vector(in, "rotation") : Vec3.zero();
+        var bone = new Bone(in.get("name", JsonCodecs.TEXT), pivot, rotation);
+        bone.getGeometry().read(in.object());
+        if (in.has("parent") && !in.raw("parent").isJsonNull()) bone.setParent(in.text("parent"));
+        if (in.has("cubes")) {
+            var defaults = new CubeDefaults(bone, bindPoseRotation(in.object()), in.flag("mirror"),
+                    in.get("inflate", v -> v.value().getAsFloat(), 0F));
+            for (var cube : in.list("cubes", defaults)) bone.getCubes().put(bone.getCubes().size(), cube);
+        }
+        return bone;
+    };
+
+    private static Vec3 vector(JsonInput in, String key) {
+        return in.getOrCreate(key, GeometryCodecs.VEC3, Vec3::zero);
+    }
+
+    private record CubeDefaults(Bone bone, JsonArray bindPose, boolean mirror, float inflate) implements JsonDecoder<Cube> {
+        @Override
+        public Cube decode(JsonInput in) {
+            var position = vector(in, "origin");
+            var size = vector(in, "size");
+            boolean bound = bindPose != null && !(in.raw("rotation") instanceof JsonArray);
+            var rotation = bound ? new Vec3(bindPose) : vector(in, "rotation");
+            // A local rotation without an explicit pivot turns around the uninflated cube center.
+            Vec3 pivot;
+            if (bound) pivot = bone.getPivot().clone();
+            else if (in.has("rotation") && !in.has("pivot")) {
+                pivot = new Vec3(position.getX() + size.getX() / 2F, position.getY() + size.getY() / 2F,
+                        position.getZ() + size.getZ() / 2F);
+            } else pivot = vector(in, "pivot");
+            boolean mirrored = in.has("mirror") ? in.flag("mirror") : mirror;
+            UVMap map;
+            if (in.raw("uv") instanceof JsonArray) {
+                var uv = in.get("uv", GeometryCodecs.VEC2);
+                map = UVMap.fromBoxUV(size, new Float[]{uv.getX(), uv.getY()}, mirrored);
+            } else map = UVMap.fromPerfaceUV(in.object());
+            var cube = new Cube(pivot, position, size, rotation, mirrored, map);
+            cube.setParent(bone.getName());
+            cube.setInflate(in.get("inflate", v -> v.value().getAsFloat(), inflate));
+            return cube;
+        }
     }
 }

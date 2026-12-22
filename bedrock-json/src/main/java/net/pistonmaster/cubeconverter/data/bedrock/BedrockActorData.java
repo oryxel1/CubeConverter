@@ -3,16 +3,20 @@ package net.pistonmaster.cubeconverter.data.bedrock;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import lombok.Builder;
 import lombok.Singular;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import static net.pistonmaster.cubeconverter.util.GsonUtil.*;
@@ -138,49 +142,31 @@ public abstract sealed class BedrockActorData permits BedrockEntityData, Bedrock
         }
     }
 
+    private static boolean string(JsonElement value) {
+        return value instanceof JsonPrimitive primitive && primitive.isString();
+    }
+
+    private static <T> JsonDecoder<List<T>> bindings(BiFunction<String, String, T> create, boolean primitivesOnly) {
+        var entries = JsonCodecs.TEXT.entries(value -> !primitivesOnly || value.isJsonPrimitive(), create);
+        return JsonDecoder.flatten(entries.when(JsonElement::isJsonObject,
+                in -> List.of(create.apply(JsonCodecs.TEXT.decode(in), ""))));
+    }
+
     public record AnimationController(String alias, String identifier) {
-        public static List<AnimationController> parse(final JsonArray array) {
-            if (array == null) {
-                return List.of();
-            }
-            final List<AnimationController> controllers = new ArrayList<>();
-            for (final JsonElement element : array) {
-                if (!element.isJsonObject()) {
-                    continue;
-                }
-                for (final var entry : element.getAsJsonObject().entrySet()) {
-                    if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isString()) {
-                        controllers.add(new AnimationController(entry.getKey(), entry.getValue().getAsString()));
-                    }
-                }
-            }
-            return List.copyOf(controllers);
+        public static final JsonDecoder<List<AnimationController>> DECODER = JsonDecoder.flatten(
+                JsonCodecs.STRING.entries(BedrockActorData::string, AnimationController::new)
+                        .when(JsonElement::isJsonObject, in -> List.of()));
+
+        public static List<AnimationController> parse(JsonArray array) {
+            return array == null ? List.of() : DECODER.decode(array);
         }
     }
 
     public record RenderController(String identifier, String condition) {
-        public static List<RenderController> parse(final JsonArray array) {
-            if (array == null) {
-                return List.of();
-            }
+        public static final JsonDecoder<List<RenderController>> DECODER = bindings(RenderController::new, true);
 
-            final List<RenderController> list = new ArrayList<>();
-            for (JsonElement element : array) {
-                if (element.isJsonObject()) {
-                    for (final String elementName : element.getAsJsonObject().keySet()) {
-                        final JsonElement element1 = element.getAsJsonObject().get(elementName);
-                        if (!element1.isJsonPrimitive()) {
-                            continue;
-                        }
-
-                        list.add(new RenderController(elementName, element1.getAsString()));
-                    }
-                } else {
-                    list.add(new RenderController(element.getAsString(), ""));
-                }
-            }
-
-            return List.copyOf(list);
+        public static List<RenderController> parse(JsonArray array) {
+            return array == null ? List.of() : DECODER.decode(array);
         }
     }
 
@@ -206,67 +192,34 @@ public abstract sealed class BedrockActorData permits BedrockEntityData, Bedrock
         }
 
         public record Scale(String scale, String scaleX, String scaleY, String scaleZ) {
+            private static final JsonCodec<String> EXPRESSION = JsonCodec.of(JsonCodecs.STRING::encode, JsonCodecs.TEXT);
+            public static final JsonCodec<Scale> CODEC = JsonCodec.object(
+                    EXPRESSION.fieldOf("scale", Scale::scale).defaulted("1"),
+                    EXPRESSION.fieldOf("scaleX", Scale::scaleX).aliases("scalex").defaulted("1"),
+                    EXPRESSION.fieldOf("scaleY", Scale::scaleY).aliases("scaley").defaulted("1"),
+                    EXPRESSION.fieldOf("scaleZ", Scale::scaleZ).aliases("scalez").defaulted("1"), Scale::new);
         }
 
         public record Animate(String name, String expression) {
-            private static List<Animate> parse(final JsonArray array) {
-                if (array == null) {
-                    return List.of();
-                }
-
-                final List<Animate> animates = new ArrayList<>();
-
-                for (final JsonElement element : array) {
-                    if (!element.isJsonObject()) {
-                        animates.add(new Animate(element.getAsString(), ""));
-                        continue;
-                    }
-
-                    final JsonObject object = element.getAsJsonObject();
-                    for (final String elementName : object.keySet()) {
-                        animates.add(new Animate(elementName, object.get(elementName).getAsString()));
-                    }
-                }
-
-                return animates;
-            }
+            private static final JsonDecoder<List<Animate>> DECODER = bindings(Animate::new, false);
         }
 
         public static Scripts parse(final JsonObject object) {
             final JsonElement setup = object.get("initialize");
             final List<String> initialize = setup instanceof JsonArray lines ? arrayToList(lines) : expressions(setup);
             final List<String> preAnimation = expressions(object.get("pre_animation"));
-            final Scale scale = new Scale(getOrDefault(object.get("scale"), "1"), axis(object, "X"),
-                    axis(object, "Y"), axis(object, "Z"));
-            final List<Animate> animates = Animate.parse(object.getAsJsonArray("animate"));
+            final Scale scale = Scale.CODEC.decode(object);
+            final List<Animate> animates = JsonInput.root(object).get("animate", Animate.DECODER, List.of());
             return new Scripts(initialize, preAnimation, scale, animates, expressions(object.get("parent_setup")),
                     BedrockEntityOptions.entries(object.get("variables")), BedrockEntityOptions.value(object, "hide_held_items"),
                     BedrockEntityOptions.value(object, "should_update_bones_and_effects_offscreen"),
                     BedrockEntityOptions.value(object, "should_update_effects_offscreen"));
         }
 
-        private static String axis(JsonObject object, String axis) {
-            String key = "scale" + axis;
-            return getOrDefault(object.get(object.has(key) ? key : key.toLowerCase(Locale.ROOT)), "1");
-        }
-
-        private static List<String> expressions(final JsonElement element) {
-            if (element == null) {
-                return List.of();
-            }
-            if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-                return List.of(element.getAsString());
-            }
-            if (!element.isJsonArray()) {
-                return List.of();
-            }
-            final List<String> expressions = new ArrayList<>();
-            for (final JsonElement expression : element.getAsJsonArray()) {
-                if (expression.isJsonPrimitive() && expression.getAsJsonPrimitive().isString()) {
-                    expressions.add(expression.getAsString());
-                }
-            }
-            return List.copyOf(expressions);
+        private static List<String> expressions(JsonElement element) {
+            if (string(element)) return List.of(element.getAsString());
+            if (!(element instanceof JsonArray lines)) return List.of();
+            return lines.asList().stream().filter(BedrockActorData::string).map(JsonElement::getAsString).toList();
         }
     }
 }

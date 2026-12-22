@@ -96,14 +96,11 @@ public final class JavaItemModel extends Model {
 
                 if (original == null || !JavaItemReader.unchangedBounds(cube, original)) {
                     final Vec3 from = cube.getPosition().asJavaPosition(cube.getSize());
-                    element.add("from", from.toJson());
-                    element.add("to", from.add(cube.getSize()).toJson());
+                    var bounds = new JavaItemReader.Bounds(from, from.add(cube.getSize()));
+                    JavaItemReader.BOUNDS.encode(bounds).getAsJsonObject().entrySet().forEach(e -> element.add(e.getKey(), e.getValue()));
                 }
-                if (cube.isThereOneAngleOnly()) {
-                    element.add("rotation", compileAxis(cube));
-                } else {
-                    element.add("rotation", compileRotation(cube));
-                }
+                var poseData = new JavaItemReader.Pose(cube.getPivot(), cube.getRotation(), cube.isThereOneAngleOnly() ? cube.getAxis() : null);
+                element.add("rotation", JavaItemReader.Pose.CODEC.encode(poseData));
                 if (original != null) {
                     if (original.get("rotation") instanceof JsonObject pose && pose.has("rescale")) {
                         element.getAsJsonObject("rotation").add("rescale", pose.get("rescale"));
@@ -137,29 +134,6 @@ public final class JavaItemModel extends Model {
         if (!groups.isEmpty() || !imported.omitEmptyGroups) json.add("groups", imported.groups(bones(), groups, emitted));
 
         return json;
-    }
-
-    private JsonObject compileRotation(final Cube cube) {
-        final Vec3 rotation = cube.getRotation();
-
-        final JsonObject object = new JsonObject();
-        object.addProperty("x", rotation.getX());
-        object.addProperty("y", rotation.getY());
-        object.addProperty("z", rotation.getZ());
-        object.add("origin", cube.getPivot().withJavaOffset().toJson());
-
-        return object;
-    }
-
-    private JsonObject compileAxis(final Cube cube) {
-        final Vec3 rotation = cube.getRotation();
-
-        final JsonObject object = new JsonObject();
-        object.addProperty("angle", rotation.getX() != 0 ? rotation.getX() : rotation.getY() != 0 ? rotation.getY() : rotation.getZ());
-        object.addProperty("axis", cube.getAxis());
-        object.add("origin", cube.getPivot().withJavaOffset().toJson());
-
-        return object;
     }
 
     private JsonObject compileUV(final float textureWidth, final float textureHeight, final Cube element) {

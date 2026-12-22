@@ -4,9 +4,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.Builder;
 import lombok.Singular;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.render.SurfaceRules;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,22 +68,11 @@ public record BedrockRenderController(String identifier,
             values = List.copyOf(values);
         }
 
-        public static List<Array> parse(final JsonObject object) {
-            if (object == null) {
-                return List.of();
-            }
+        public static final JsonDecoder<List<Array>> DECODER = JsonDecoder.of(in -> arrayToList(in.array()))
+                .entries(JsonElement::isJsonArray, Array::new);
 
-            final List<Array> list = new ArrayList<>();
-            for (final String arrayKey : object.keySet()) {
-                final JsonElement element = object.get(arrayKey);
-                if (!element.isJsonArray()) {
-                    continue;
-                }
-
-                list.add(new BedrockRenderController.Array(arrayKey, arrayToList(element.getAsJsonArray())));
-            }
-
-            return List.copyOf(list);
+        public static List<Array> parse(JsonObject object) {
+            return object == null ? List.of() : DECODER.decode(object);
         }
     }
 }

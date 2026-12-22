@@ -23,6 +23,8 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.render.MaterialLibrary;
 
 import java.util.HashSet;
@@ -55,43 +57,29 @@ public final class ActorMaterials {
         }
     }
 
-    private static Effective apply(JsonObject fields, Effective parent) {
+    private static Effective apply(JsonObject source, Effective parent) {
+        var fields = JsonInput.root(source);
         try {
             boolean verified = parent.verifiedFields;
-            for (String key : fields.keySet()) {
+            for (String key : source.keySet()) {
                 if (!Set.of("vertexShader", "fragmentShader", "defines", "+defines", "-defines",
                     "states", "+states", "-states", "msaaSupport", "depthFunc", "blendSrc", "blendDst").contains(key)) verified = false;
             }
-            return new Effective(string(fields, "vertexShader", parent.vertexShader),
-                string(fields, "fragmentShader", parent.fragmentShader),
-                string(fields, "depthFunc", parent.depthFunction),
+            return new Effective(fields.get("vertexShader", JsonCodecs.STRING, parent.vertexShader),
+                fields.get("fragmentShader", JsonCodecs.STRING, parent.fragmentShader),
+                fields.get("depthFunc", JsonCodecs.STRING, parent.depthFunction),
                 flags(fields, "defines", parent.defines), flags(fields, "states", parent.states),
-                string(fields, "blendSrc", parent.blendSource), string(fields, "blendDst", parent.blendDestination), verified);
+                fields.get("blendSrc", JsonCodecs.STRING, parent.blendSource), fields.get("blendDst", JsonCodecs.STRING, parent.blendDestination), verified);
         } catch (RuntimeException invalid) {
             return null;
         }
     }
 
-    private static String string(final JsonObject fields, final String key, final String inherited) {
-        if (!fields.has(key)) return inherited;
-        final JsonElement value = fields.get(key);
-        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-            throw new IllegalArgumentException("Invalid actor material string field");
-        }
-        return value.getAsString();
-    }
-
-    private static Set<String> flags(final JsonObject fields, final String key, final Set<String> inherited) {
-        final Set<String> result = new HashSet<>(fields.has(key) ? strings(fields.get(key)) : inherited);
-        if (fields.has("-" + key)) result.removeAll(strings(fields.get("-" + key)));
-        if (fields.has("+" + key)) result.addAll(strings(fields.get("+" + key)));
+    private static Set<String> flags(JsonInput fields, String key, Set<String> inherited) {
+        var result = fields.has(key) ? new HashSet<>(fields.list(key, JsonCodecs.TEXT)) : new HashSet<>(inherited);
+        result.removeAll(fields.list("-" + key, JsonCodecs.TEXT));
+        result.addAll(fields.list("+" + key, JsonCodecs.TEXT));
         return Set.copyOf(result);
-    }
-
-    private static Set<String> strings(final JsonElement array) {
-        final Set<String> result = new HashSet<>();
-        for (JsonElement value : array.getAsJsonArray()) result.add(value.getAsString());
-        return result;
     }
 
     public record Effective(String vertexShader, String fragmentShader, String depthFunction, Set<String> defines,

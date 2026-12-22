@@ -26,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
-import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Client item properties. Keep every authored icon variant for resource lookup. */
 public record ClientItem(String identifier, Map<String, String> icons, String displayName,
@@ -35,14 +34,14 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
     public record UseModifiers(float movementModifier, boolean emitVibrations, Float useDuration) {}
 
     public static final JsonCodec<Cooldown> COOLDOWN = JsonCodec.object(
-            field("category", STRING, Cooldown::category),
-            field("duration", FLOAT, Cooldown::duration),
+            STRING.fieldOf("category", Cooldown::category),
+            FLOAT.fieldOf("duration", Cooldown::duration),
             Cooldown::new);
 
     public static final JsonCodec<UseModifiers> USE_MODIFIERS = JsonCodec.object(
-            field("movement_modifier", FLOAT, UseModifiers::movementModifier).defaulted(1F),
-            field("emit_vibrations", BOOLEAN, UseModifiers::emitVibrations).defaulted(true),
-            field("use_duration", FLOAT, UseModifiers::useDuration).optional(),
+            FLOAT.fieldOf("movement_modifier", UseModifiers::movementModifier).defaulted(1F),
+            BOOLEAN.fieldOf("emit_vibrations", UseModifiers::emitVibrations).defaulted(true),
+            FLOAT.optionalFieldOf("use_duration", UseModifiers::useDuration),
             UseModifiers::new);
 
     public static final JsonDecoder<ClientItem> DECODER = JsonDecoder.of(input -> {
@@ -59,6 +58,8 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
     public ClientItem {
         icons = Map.copyOf(icons);
     }
+
+    public BedrockCodecs.Identifier id() { return BedrockCodecs.Identifier.parse(identifier); }
 
     public String icon() {
         return icons.get("default");

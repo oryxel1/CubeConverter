@@ -23,11 +23,13 @@ package net.pistonmaster.cubeconverter.particle;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,7 +48,7 @@ public final class ParticleEvents {
         }
 
         public String sound() {
-            return actions.has("sound_effect") ? name(actions.getAsJsonObject("sound_effect").get("event_name")) : null;
+            return actions.has("sound_effect") ? JsonInput.root(actions).field("sound_effect").get("event_name", NAME) : null;
         }
 
         public JsonElement expression() { return actions.get("expression"); }
@@ -68,60 +70,43 @@ public final class ParticleEvents {
     }
 
     public static Map<String, Event> read(JsonObject definitions, int maxDepth, int maxNodes) {
-        var result = new LinkedHashMap<String, Event>();
         var reader = new Reader(maxNodes);
-        definitions.entrySet().forEach(entry -> result.put(entry.getKey(), reader.read(entry.getValue(), maxDepth)));
-        return Collections.unmodifiableMap(result);
+        JsonDecoder<Event> event = in -> reader.read(in, maxDepth);
+        return event.members().decode(definitions);
     }
 
     private static final class Reader {
         private int remaining;
         Reader(int remaining) { this.remaining = remaining; }
 
-        Event read(JsonElement value, int depth) {
+        Event read(JsonInput value, int depth) {
             if (depth < 0 || remaining-- <= 0) throw new IllegalArgumentException("Particle event budget exceeded");
-            var object = value.getAsJsonObject();
-            var sequence = new ArrayList<Event>();
-            if (object.has("sequence")) for (var child : object.getAsJsonArray("sequence"))
-                sequence.add(read(child, depth - 1));
-            var randomize = new ArrayList<Weighted>();
+            JsonDecoder<Event> child = in -> read(in, depth - 1);
+            var sequence = value.list("sequence", child);
+            var randomize = value.list("randomize", in -> {
+                float weight = in.get("weight", BedrockCodecs.WEIGHT, 1F);
+                return new Weighted(weight, child.decode(in));
+            });
             float total = 0;
-            if (object.has("randomize")) for (var child : object.getAsJsonArray("randomize")) {
-                var fields = child.getAsJsonObject();
-                float weight = fields.has("weight") ? fields.get("weight").getAsFloat() : 1;
-                total += weight;
-                if (weight < 0 || !Float.isFinite(total)) throw new IllegalArgumentException("Invalid particle event weight");
-                randomize.add(new Weighted(weight, read(child, depth - 1)));
-            }
-            return new Event(List.copyOf(sequence), List.copyOf(randomize), total, object);
+            for (var option : randomize) total += option.weight();
+            if (!Float.isFinite(total)) throw value.expected("finite total weight");
+            return new Event(sequence, randomize, total, value.object());
         }
     }
 
     public record Timed(String key, float seconds, List<String> names) {}
     public record Lifetime(List<String> creation, List<String> expiration, List<Timed> timeline) {}
 
-    public static Lifetime lifetime(JsonObject value) {
-        var times = new ArrayList<Timed>();
-        if (value.has("timeline")) for (var entry : value.getAsJsonObject("timeline").entrySet()) {
-            float seconds = Float.parseFloat(entry.getKey());
-            if (!Float.isFinite(seconds) || seconds < 0) throw new IllegalArgumentException("Invalid event time");
-            times.add(new Timed(entry.getKey(), seconds, names(entry.getValue())));
-        }
-        times.sort(Comparator.comparingDouble(Timed::seconds));
-        return new Lifetime(names(value.get("creation_event")), names(value.get("expiration_event")), List.copyOf(times));
-    }
+    private static final JsonDecoder<String> NAME = JsonCodecs.STRING.nonEmpty();
+    private static final JsonDecoder<List<String>> NAMES = NAME.singleOrList();
+    private static final JsonDecoder<List<Timed>> TIMELINE = JsonCodecs.INPUT.entries((key, in) ->
+            new Timed(key, BedrockCodecs.TIME.decode(in.withValue(new JsonPrimitive(key))), NAMES.decode(in)));
 
-    public static List<String> names(JsonElement value) {
-        if (value == null) return List.of();
-        if (!value.isJsonArray()) return List.of(name(value));
-        var names = new ArrayList<String>();
-        for (var event : value.getAsJsonArray()) names.add(name(event));
-        return List.copyOf(names);
-    }
+    public static final JsonDecoder<Lifetime> LIFETIME = in -> new Lifetime(
+            in.get("creation_event", NAMES, List.of()), in.get("expiration_event", NAMES, List.of()),
+            in.get("timeline", TIMELINE, List.of()).stream().sorted(Comparator.comparingDouble(Timed::seconds)).toList());
 
-    private static String name(JsonElement value) {
-        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString() || value.getAsString().isEmpty())
-            throw new IllegalArgumentException("Invalid particle event name");
-        return value.getAsString();
-    }
+    public static Lifetime lifetime(JsonObject value) { return LIFETIME.decode(value); }
+
+    public static List<String> names(JsonElement value) { return value == null ? List.of() : NAMES.decode(value); }
 }

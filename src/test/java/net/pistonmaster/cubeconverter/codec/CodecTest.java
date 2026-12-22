@@ -3,13 +3,16 @@ package net.pistonmaster.cubeconverter.codec;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.animation.AnimationController;
 import net.pistonmaster.cubeconverter.animation.BoneTrackReader;
 import net.pistonmaster.cubeconverter.animation.Expression;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
 import net.pistonmaster.cubeconverter.particle.ParticleComponents;
 import net.pistonmaster.cubeconverter.resource.ClientItem;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
+import net.pistonmaster.cubeconverter.resource.PackManifestReader;
 import net.pistonmaster.cubeconverter.resource.ResourceLibrary;
+import net.pistonmaster.cubeconverter.resource.SoundDefinition;
 import net.pistonmaster.cubeconverter.resource.TextureAtlas;
 import org.junit.jupiter.api.Test;
 
@@ -129,5 +132,38 @@ class CodecTest {
         assertEquals("a", tile.select(0, bound -> 0).path());
         assertEquals("b", tile.select(0, bound -> bound - 1).path());
         assertNull(tile.select(1, bound -> fail()));
+    }
+
+    @Test void reportsTheOriginalIndexWhenSkippingScriptDependencies() {
+        var document = json("""
+                {"header":{"uuid":"00000000-0000-0000-0000-000000000001","version":"1"},
+                 "dependencies":[{"module_name":"script"},{"uuid":"bad","version":"2"}]}
+                """);
+        var failure = assertThrows(CodecException.class, () -> PackManifestReader.GRAPH.decode(document, "manifest.json"));
+        assertTrue(failure.getMessage().contains("manifest.json.dependencies[1].uuid"));
+    }
+
+    @Test void retainsDistinctKeySpellingsUntilTheControllerChecksForDuplicateTimes() {
+        var source = json("""
+                {"states":{"idle":{"variables":{"speed":{"remap_curve":{"1":0,"1.0":1}}}}}}
+                """);
+        var failure = assertThrows(CodecException.class, () -> AnimationController.decoder(2, 4).decode(source));
+        assertTrue(failure.getMessage().contains("$.states.idle.variables.speed"));
+    }
+
+    @Test void reportsTheSampleKeyWhenAnObjectContainsAnInvalidWeight() {
+        var source = json("""
+                {"sounds":{"first":"step","next":{"name":"step","weight":1e20}}}
+                """);
+        var failure = assertThrows(CodecException.class, () -> SoundDefinition.DECODER.decode(source, "walk"));
+        assertTrue(failure.getMessage().contains("walk.sounds.next.weight"));
+    }
+
+    @Test void rejectsUnknownTagsAtTheDiscriminatorWithoutReadingThePayload() {
+        JsonDecoder<String> action = JsonDecoder.dispatch("kind", Map.of("play", in -> in.get("name", STRING)));
+        var failure = assertThrows(CodecException.class, () -> action.list().decode(JsonParser.parseString("""
+                [{"kind":"play","name":"bell"},{"kind":"unknown"}]
+                """)));
+        assertTrue(failure.getMessage().contains("$[1].kind"));
     }
 }

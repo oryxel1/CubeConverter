@@ -2,6 +2,8 @@ package net.pistonmaster.cubeconverter.parser.bedrock.data;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockAttachableData;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityData;
@@ -9,10 +11,7 @@ import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityOptions;
 import net.pistonmaster.cubeconverter.util.GsonUtil;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
-
-import static net.pistonmaster.cubeconverter.util.GsonUtil.*;
 
 public final class BedrockDataParser {
     private BedrockDataParser() {}
@@ -37,28 +36,16 @@ public final class BedrockDataParser {
 
     private static <T extends BedrockActorData> T parse(JsonObject json, String identifierName,
             Function<String, BedrockActorData.ActorBuilder<T>> factory) {
-        if (!json.has(identifierName)) {
-            return null;
-        }
-
-        final JsonObject description = json.getAsJsonObject(identifierName).getAsJsonObject("description");
-        final String identifier = description.getAsJsonPrimitive("identifier").getAsString();
-        final Map<String, String> materials = objectToMap(description.getAsJsonObject("materials"));
-        final Map<String, String> textures = objectToMap(description.getAsJsonObject("textures"));
-        final Map<String, String> geometries = objectToMap(description.getAsJsonObject("geometry"));
-        final Map<String, String> animations = objectToMap(description.getAsJsonObject("animations"));
-        final List<BedrockActorData.RenderController> controllers = BedrockActorData.RenderController.parse(description.getAsJsonArray("render_controllers"));
-        final List<BedrockActorData.AnimationController> animationControllers = BedrockActorData.AnimationController.parse(description.getAsJsonArray("animation_controllers"));
-        final BedrockActorData.Scripts scripts;
-        if (description.has("scripts")) {
-            scripts = BedrockActorData.Scripts.parse(description.getAsJsonObject("scripts"));
-        } else {
-            scripts = BedrockActorData.Scripts.EMPTY;
-        }
-
-        final var options = BedrockEntityOptions.parse(description);
-        return factory.apply(identifier).scripts(scripts).controllers(controllers)
-                .materials(materials).animations(animations).textures(textures).geometries(geometries)
-                .animationControllers(animationControllers).options(options).build();
+        if (!json.has(identifierName)) return null;
+        var description = JsonInput.root(json).field(identifierName).field("description");
+        return factory.apply(description.get("identifier", JsonCodecs.TEXT))
+                .materials(description.members("materials", JsonCodecs.TEXT))
+                .textures(description.members("textures", JsonCodecs.TEXT))
+                .geometries(description.members("geometry", JsonCodecs.TEXT))
+                .animations(description.members("animations", JsonCodecs.TEXT))
+                .controllers(description.get("render_controllers", BedrockActorData.RenderController.DECODER, List.of()))
+                .animationControllers(description.get("animation_controllers", BedrockActorData.AnimationController.DECODER, List.of()))
+                .scripts(description.get("scripts", in -> BedrockActorData.Scripts.parse(in.object()), BedrockActorData.Scripts.EMPTY))
+                .options(BedrockEntityOptions.parse(description.object())).build();
     }
 }

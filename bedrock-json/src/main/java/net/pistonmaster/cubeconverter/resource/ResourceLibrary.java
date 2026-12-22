@@ -2,6 +2,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.DecodeContext;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -11,9 +12,7 @@ import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryPar
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
 import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,7 +46,7 @@ public final class ResourceLibrary {
     public static final ResourceType<BlockCulling> CULLING = new ResourceType<>("minecraft:block_culling_rules",
             BlockCulling.DECODER);
     public static final ResourceType<SoundDefinition> SOUNDS = new ResourceType<>("sound_definitions", SoundDefinition.DECODER);
-    public static final ResourceType<BlockEntry> BLOCKS = new ResourceType<>("blocks", input -> BlockEntry.readEntry(input.object()));
+    public static final ResourceType<BlockEntry> BLOCKS = new ResourceType<>("blocks", BlockEntry.DECODER);
 
     private static final List<ResourceType<?>> SINGLE = List.of(ITEMS, BIOMES, FOG, CULLING, PARTICLES);
     private record Key(String section, String name) {}
@@ -62,13 +61,10 @@ public final class ResourceLibrary {
 
     /** Decode one catalog without assigning a pack priority or copying its values. */
     public static Map<String, JsonObject> soundDefinitions(JsonObject document) {
-        var entries = document.has("sound_definitions") ? document.getAsJsonObject("sound_definitions") : document;
-        var sounds = new LinkedHashMap<String, JsonObject>();
-        entries.entrySet().forEach(entry -> {
-            if (!entry.getKey().equals("format_version"))
-                sounds.put(entry.getKey(), entry.getValue() instanceof JsonObject value ? value : new JsonObject());
-        });
-        return Collections.unmodifiableMap(sounds);
+        var root = JsonInput.root(document);
+        JsonDecoder<JsonObject> sound = in -> in.value() instanceof JsonObject value ? value : new JsonObject();
+        return sound.members(key -> !key.equals("format_version"))
+                .decode(root.has("sound_definitions") ? root.field("sound_definitions") : root);
     }
 
     /** Single-definition documents retain format_version for the typed readers. */
@@ -152,8 +148,12 @@ public final class ResourceLibrary {
     }
 
     public <T> Optional<T> get(ResourceType<T> type, String identifier) {
+        return get(type, identifier, DecodeContext.DEFAULT);
+    }
+
+    public <T> Optional<T> get(ResourceType<T> type, String identifier, DecodeContext context) {
         return find(type.section, identifier).map(entry ->
-                type.reader.read(new JsonInput(entry.value, entry.path), this, identifier));
+                type.reader.read(new JsonInput(entry.value, entry.path, context), this, identifier));
     }
 
     public Optional<ClientItem> item(String identifier) {
@@ -215,7 +215,7 @@ public final class ResourceLibrary {
 
     public Optional<BedrockGeometryModel> actorGeometry(String identifier, String alias) {
         return find("minecraft:client_entity", identifier).map(entry -> entry.value.getAsJsonObject("description"))
-                .map(description -> description.getAsJsonObject("geometry")).map(geometry -> Fields.text(geometry, alias))
+                .map(description -> description.getAsJsonObject("geometry")).map(geometry -> JsonInput.root(geometry).text(alias))
                 .flatMap(this::geometry);
     }
 

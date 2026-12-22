@@ -18,10 +18,10 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,7 +34,9 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         tiles = Collections.unmodifiableMap(new LinkedHashMap<>(tiles));
     }
 
-    public record Variation(String path, int weight) {}
+    public record Variation(String path, int weight) {
+        public BedrockCodecs.ResourcePath resourcePath() { return new BedrockCodecs.ResourcePath(path); }
+    }
 
     public record Tile(boolean indexed, List<List<Variation>> variants) {
         public Tile {
@@ -57,43 +59,26 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         }
     }
 
-    public static TextureAtlas read(JsonObject document) {
-        var tiles = new LinkedHashMap<String, Tile>();
-        var data = document.getAsJsonObject("texture_data");
-        if (data != null) data.entrySet().forEach(entry -> {
-            if (!entry.getValue().isJsonObject()) return;
-            var tile = readTile(entry.getValue().getAsJsonObject());
-            if (tile != null) tiles.put(entry.getKey(), tile);
-        });
-        return new TextureAtlas(document.has("texture_name") ? document.get("texture_name").getAsString() : null, tiles);
-    }
+    private static final JsonDecoder<List<Variation>> VARIATION = JsonDecoder.of(in -> {
+        boolean object = in.value() instanceof JsonObject;
+        var path = object ? in.raw("path") : in.value();
+        int weight = object ? in.get("weight", value -> value.value().getAsBigDecimal().intValueExact(), 1) : 1;
+        return path instanceof JsonPrimitive text && text.isString() && weight >= 0
+                ? List.of(new Variation(text.getAsString(), weight)) : List.of();
+    });
+    private static final JsonDecoder<List<Variation>> CHOICES = in ->
+            in.value() instanceof JsonObject && in.raw("variations") instanceof JsonArray
+                    ? in.get("variations", JsonDecoder.flatten(VARIATION)) : VARIATION.decode(in);
+    private static final JsonDecoder<Tile> TILE = in ->
+            new Tile(in.raw("textures") instanceof JsonArray, in.get("textures", CHOICES.singleOrList()));
 
-    public static Tile readTile(JsonObject entry) {
-        var textures = entry.get("textures");
-        if (textures == null) return null;
-        var variants = new ArrayList<List<Variation>>();
-        if (textures.isJsonArray()) {
-            for (var texture : textures.getAsJsonArray()) variants.add(choices(texture));
-        } else variants.add(choices(textures));
-        return new Tile(textures.isJsonArray(), variants);
-    }
+    public static final JsonDecoder<TextureAtlas> DECODER = in -> {
+        var data = in.objectOrEmpty("texture_data");
+        return new TextureAtlas(in.text("texture_name"), TILE.members(key ->
+                data.raw(key) instanceof JsonObject tile && tile.has("textures")).decode(data));
+    };
 
-    private static List<Variation> choices(JsonElement texture) {
-        var result = new ArrayList<Variation>();
-        if (texture instanceof JsonObject object && object.get("variations") instanceof JsonArray values) {
-            for (var value : values) add(result, value);
-        } else add(result, texture);
-        return result;
-    }
+    public static TextureAtlas read(JsonObject document) { return DECODER.decode(document); }
 
-    private static void add(List<Variation> result, JsonElement value) {
-        var path = value;
-        int weight = 1;
-        if (value instanceof JsonObject object) {
-            path = object.get("path");
-            if (object.has("weight")) weight = object.get("weight").getAsBigDecimal().intValueExact();
-        }
-        if (path != null && path.isJsonPrimitive() && path.getAsJsonPrimitive().isString() && weight >= 0)
-            result.add(new Variation(path.getAsString(), weight));
-    }
+    public static Tile readTile(JsonObject entry) { return entry.has("textures") ? TILE.decode(entry) : null; }
 }
