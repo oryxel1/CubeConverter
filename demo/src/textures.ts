@@ -1,6 +1,7 @@
 import type { Pack } from "./files";
 
 export function textureURL(pack: Pack, path: string) {
+  if (pack.tiles && Object.hasOwn(pack.tiles, path)) path = pack.tiles[path];
   path = path.replace(/\.(png|tga)$/i, (suffix) => suffix.toLowerCase());
   const resource = path.match(/^([^:]+):(.+)$/);
   if (resource) {

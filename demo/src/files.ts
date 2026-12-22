@@ -11,7 +11,8 @@ export type Pack = typeof example & {
   skeletons?: typeof example.models;
   paths?: Record<string, string>;
   sounds?: Record<string, string>;
-  soundNames?: Record<string, string>;
+  samples?: Record<string, [string, number, number]>;
+  tiles?: Record<string, string>;
   particles?: Record<string, unknown>;
 };
 
@@ -90,11 +91,13 @@ export async function read(files: File[], selected: string[] = []) {
       layers.get(group)!.push(json);
       return;
     }
-    for (const [name, def] of Object.entries(json.sound_definitions ?? {})) {
-      const sample = (def as { sounds?: (string | { name: string })[] }).sounds?.[0];
-      if (sample)
-        (pack.soundNames ??= {})[name] = typeof sample === "string" ? sample : sample.name;
-    }
+    if (json.sound_definitions)
+      pack.samples = {
+        ...pack.samples,
+        ...JSON.parse(Viewer.sounds(JSON.stringify(json.sound_definitions))),
+      };
+    if (json.texture_data && /(^|\/)(terrain|item)_texture\.json$/i.test(label))
+      pack.tiles = { ...pack.tiles, ...JSON.parse(Viewer.atlas(JSON.stringify(json))) };
     const particle = json.particle_effect;
     if (particle?.description?.identifier)
       (pack.particles ??= {})[particle.description.identifier] = particle.components;
