@@ -20,6 +20,13 @@ class FittingTest {
                 """).get(0);
     }
 
+    @Test void rejectsFittingThatWouldInvertOrOverflowTheModelScale() {
+        for (float below : new float[]{Float.MIN_VALUE, Float.MIN_NORMAL}) {
+            assertThrows(IllegalArgumentException.class, () -> FormatConverter.geometryToItemModel(
+                    Map.of(), model(), RotationType.POST_1_21_11, new Fitting(24, below, 64)));
+        }
+    }
+
     @Test void limitsEachSideIndependentlyAndPreservesTheInput() {
         var geometry = model();
         var type = RotationType.POST_1_21_11;
