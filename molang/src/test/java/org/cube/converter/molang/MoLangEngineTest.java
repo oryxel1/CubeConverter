@@ -135,10 +135,10 @@ class MoLangEngineTest {
     void limitsRecursiveOperandsButParsesLongFlatChains() {
         assertDoesNotThrow(() -> MoLangParser.parse("1+".repeat(4096) + "1"));
         assertDoesNotThrow(() -> MoLangParser.parse("1?".repeat(63) + "1" + ":0".repeat(63)));
-        assertThrows(ParseException.class, () -> MoLangParser.parse("1?".repeat(64) + "1"));
-        assertThrows(ParseException.class, () -> MoLangParser.parse("!".repeat(4096) + "1"));
-        assertThrows(ParseException.class, () -> MoLangParser.parse("v.x=" + "!".repeat(63) + "1;"));
-        assertThrows(ParseException.class, () -> MoLangParser.parse("f(".repeat(4096) + "1"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("1?".repeat(64) + "1"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("!".repeat(4096) + "1"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("v.x=" + "!".repeat(63) + "1;"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("f(".repeat(4096) + "1"));
     }
 
     @Test
@@ -497,7 +497,7 @@ class MoLangEngineTest {
         assertEquals(1F, MoLangEngine.eval(scope, "1.").getAsNumber());
         assertEquals("a=b;c", MoLangEngine.eval(scope, "'a=b;c'").getAsString());
         assertEquals(2F, MoLangEngine.eval(scope, MoLangEngine.parse(new StringReader("v.a=2;return v.a; \n\t"))).getAsNumber());
-        assertThrows(IOException.class, () -> MoLangParser.parse("(".repeat(70) + "1" + ")".repeat(70)));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("(".repeat(70) + "1" + ")".repeat(70)));
     }
 
     @Test

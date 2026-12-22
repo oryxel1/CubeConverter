@@ -189,7 +189,8 @@ public final class MoLangParser {
                 }
             }
             if (depth > 64) {
-                throw error(getCurrentToken(), "The Molang expression is too deeply nested");
+                // A resource limit must bypass callers that recover from malformed syntax.
+                throw new UncheckedIOException(new IOException("The Molang expression is too deeply nested"));
             }
             super.enterRecursionRule(context, state, rule, precedence);
         }
