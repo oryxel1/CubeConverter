@@ -7,7 +7,7 @@ repositories {
 }
 
 dependencies {
-    def viaVersion = 'com.viaversion:viaversion-common:5.9.1'
+    def viaVersion = 'com.viaversion:viaversion-common:5.13.2'
     compileOnly(viaVersion) {
         transitive = false
     }

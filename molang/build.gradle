@@ -18,8 +18,8 @@ dependencies {
 
     compileOnly 'org.jetbrains:annotations:26.1.0'
     compileOnly 'com.google.j2objc:j2objc-annotations:3.1'
-    api 'io.netty:netty-buffer:4.2.18.Final'
-    testImplementation 'com.google.code.gson:gson:2.11.0'
+    api 'io.netty:netty-buffer:4.2.22.Final'
+    testImplementation 'com.google.code.gson:gson:2.15.0'
 }
 
 generateGrammarSource {
