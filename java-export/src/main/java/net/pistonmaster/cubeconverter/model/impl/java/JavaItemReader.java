@@ -4,12 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import net.pistonmaster.cubeconverter.model.element.Cube;
+import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.model.element.Bone;
+import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
+import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
-import net.pistonmaster.cubeconverter.util.element.UVMap;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +38,7 @@ final class JavaItemReader {
     static JavaItemModel read(final JsonObject source) {
         final JsonArray dimensions = source.getAsJsonArray("texture_size");
         final Vec2 size = dimensions == null ? new Vec2(16, 16)
-                : new Vec2(dimensions.get(0).getAsFloat(), dimensions.get(1).getAsFloat());
+                : GeometryCodecs.VEC2.decode(dimensions, "texture_size");
         final var textures = new EnumMap<Direction, String>(Direction.class);
         if (source.get("textures") instanceof JsonObject bindings) {
             for (Direction side : Direction.values()) {

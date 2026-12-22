@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
 /** An item or terrain atlas. Indexed textures and weighted alternatives are separate dimensions. */
 public record TextureAtlas(String name, Map<String, Tile> tiles) {
@@ -43,6 +44,10 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         public List<Variation> choices(int index) {
             if (index < 0 || variants.isEmpty() || indexed && index >= variants.size()) return List.of();
             return variants.get(indexed ? index : 0);
+        }
+
+        public Variation select(int index, IntUnaryOperator random) {
+            return WeightedSelection.select(choices(index), Variation::weight, random);
         }
 
         /** Deterministic path for consumers that do not randomize texture variations. */

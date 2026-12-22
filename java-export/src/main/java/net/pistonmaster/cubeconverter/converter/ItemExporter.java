@@ -1,15 +1,16 @@
 package net.pistonmaster.cubeconverter.converter;
 
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions.RotationFallback;
+import net.pistonmaster.cubeconverter.converter.ItemExportResult.Diagnostic;
+import net.pistonmaster.cubeconverter.converter.ItemExportResult.Issue;
 import net.pistonmaster.cubeconverter.geometry.ModelFit;
+import net.pistonmaster.cubeconverter.model.element.Bone;
+import net.pistonmaster.cubeconverter.model.element.BoneHierarchy;
 import net.pistonmaster.cubeconverter.model.element.BoneTransforms;
 import net.pistonmaster.cubeconverter.model.element.Cube;
-import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
-import net.pistonmaster.cubeconverter.converter.ItemExportResult.Diagnostic;
-import net.pistonmaster.cubeconverter.converter.ItemExportResult.Issue;
-import net.pistonmaster.cubeconverter.converter.ItemExportOptions.RotationFallback;
 import net.pistonmaster.cubeconverter.util.math.Pair;
 import net.pistonmaster.cubeconverter.util.math.matrix.MatrixUtil;
 import org.joml.Matrix4d;
@@ -24,32 +25,14 @@ public final class ItemExporter {
     public static List<JavaItemModel> exportItems(final String texture, final ExportGeometry geometry) {
         final List<JavaItemModel> models = new ArrayList<>();
 
+        final var hierarchy = BoneHierarchy.of(geometry.bones());
         for (final Bone old : geometry.bones()) {
             final Bone parent = javaCopy(old, geometry);
 
             final List<Pair<Vec3, Vec3>> rotations = new ArrayList<>();
-            final Set<Bone> visited = new HashSet<>();
-            Bone next = old;
-            while (next != null) {
-                if (!visited.add(next)) {
-                    throw new IllegalArgumentException("Cyclic bone hierarchy at " + next.getName());
-                }
+            for (var next : hierarchy.ancestorsInclusive(old)) {
                 rotations.add(new Pair<>(next.getPivot(), next.getRotation()));
-
-                final String name = next.getParent();
-                next = null;
-                if (name != null && !name.isEmpty()) {
-                    for (final Bone other : geometry.bones()) {
-                        if (other.getName().equals(name)) {
-                            next = other;
-                            break;
-                        }
-                    }
-                } else {
-                    break;
-                }
             }
-
             Collections.reverse(rotations);
 
             PolygonExporter.append(parent, geometry.textureSize(), true);

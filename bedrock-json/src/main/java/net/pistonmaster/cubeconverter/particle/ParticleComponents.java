@@ -24,11 +24,17 @@ package net.pistonmaster.cubeconverter.particle;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
+import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Views of authored components. Expressions stay in the source tree until bound to a MoLang host. */
 public record ParticleComponents(JsonObject components) {
@@ -39,44 +45,66 @@ public record ParticleComponents(JsonObject components) {
     public record Dynamic(JsonElement acceleration, JsonElement drag, JsonElement rotationAcceleration,
                           JsonElement rotationDrag) {}
     public record Parametric(JsonElement position, JsonElement direction, JsonElement rotation) {
-        public static Parametric read(JsonObject value) {
-            return new Parametric(value.get("relative_position"), value.get("direction"), value.get("rotation"));
-        }
+        public static Parametric read(JsonObject value) { return PARAMETRIC.decoder().decode(value); }
     }
     public record Plane(float a, float b, float c, float d) {}
     public record Trigger(String event, float minimumSpeed) {}
     public record Collision(JsonElement enabled, float drag, float restitution, float radius,
                             boolean expireOnContact, List<Trigger> events) {
-        public static Collision read(JsonObject value) {
-            var events = new ArrayList<Trigger>();
-            var declared = value.get("events");
-            if (declared instanceof JsonArray array) {
-                for (var event : array) events.add(trigger(event.getAsJsonObject()));
-            } else if (declared != null) {
-                events.add(trigger(declared.getAsJsonObject()));
-            }
-            var expire = value.get("expire_on_contact");
-            if (expire != null && (!expire.isJsonPrimitive() || !expire.getAsJsonPrimitive().isBoolean()))
-                throw new IllegalArgumentException("Invalid particle contact expiration");
-            return new Collision(value.get("enabled"), number(value, "collision_drag", 0),
-                    number(value, "coefficient_of_restitution", 0),
-                    Math.max(0, Math.min(.5F, number(value, "collision_radius", 0))),
-                    expire != null && expire.getAsBoolean(), List.copyOf(events));
-        }
+        public static Collision read(JsonObject value) { return COLLISION.decoder().decode(value); }
+    }
 
-        private static Trigger trigger(JsonObject value) {
-            var name = value.get("event");
-            if (name == null || !name.isJsonPrimitive() || !name.getAsJsonPrimitive().isString())
-                throw new IllegalArgumentException("Missing collision event name");
-            return new Trigger(name.getAsString(), Math.max(2, number(value, "min_speed", 2)));
-        }
+    public record ComponentType<T>(String name, JsonDecoder<T> decoder) {}
 
-        private static float number(JsonObject value, String field, float fallback) {
-            if (!value.has(field)) return fallback;
-            float number = value.get(field).getAsFloat();
-            if (!Float.isFinite(number)) throw new IllegalArgumentException("Invalid " + field);
-            return number;
-        }
+    private static final JsonCodec<Trigger> TRIGGER = JsonCodec.object(
+            field("event", STRING, Trigger::event),
+            field("min_speed", FLOAT.normalized(speed -> Math.max(2F, speed)), Trigger::minimumSpeed).defaulted(2F),
+            Trigger::new);
+
+    public static final ComponentType<Collision> COLLISION = new ComponentType<>("minecraft:particle_motion_collision",
+            JsonCodec.object(
+                    field("enabled", JSON, Collision::enabled).optional(),
+                    field("collision_drag", FLOAT, Collision::drag).defaulted(0F),
+                    field("coefficient_of_restitution", FLOAT, Collision::restitution).defaulted(0F),
+                    field("collision_radius", clamped(0, .5F), Collision::radius).defaulted(0F),
+                    field("expire_on_contact", BOOLEAN, Collision::expireOnContact).defaulted(false),
+                    field("events", TRIGGER.singleOrList(), Collision::events).defaulted(List.of()),
+                    Collision::new));
+
+    public static final ComponentType<Dynamic> DYNAMIC = new ComponentType<>("minecraft:particle_motion_dynamic",
+            JsonCodec.object(
+                    field("linear_acceleration", JSON, Dynamic::acceleration).optional(),
+                    field("linear_drag_coefficient", JSON, Dynamic::drag).optional(),
+                    field("rotation_acceleration", JSON, Dynamic::rotationAcceleration).optional(),
+                    field("rotation_drag_coefficient", JSON, Dynamic::rotationDrag).optional(),
+                    Dynamic::new));
+
+    public static final ComponentType<Parametric> PARAMETRIC = new ComponentType<>("minecraft:particle_motion_parametric",
+            JsonCodec.object(
+                    field("relative_position", JSON, Parametric::position).optional(),
+                    field("direction", JSON, Parametric::direction).optional(),
+                    field("rotation", JSON, Parametric::rotation).optional(),
+                    Parametric::new));
+
+    public static final ComponentType<Plane> KILL_PLANE = new ComponentType<>("minecraft:particle_kill_plane",
+            JsonCodec.tuple(FLOAT, Plane::a, FLOAT, Plane::b, FLOAT, Plane::c, FLOAT, Plane::d, Plane::new));
+
+    private static final JsonCodec<Initialization> INITIALIZATION = JsonCodec.object(
+            field("creation_expression", JSON, Initialization::creation).optional(),
+            field("per_update_expression", JSON, Initialization::update).optional(),
+            field("per_render_expression", JSON, Initialization::render).optional(),
+            Initialization::new);
+
+    public static final ComponentType<Initialization> EMITTER_INITIALIZATION =
+            new ComponentType<>("minecraft:emitter_initialization", INITIALIZATION);
+    public static final ComponentType<Initialization> PARTICLE_INITIALIZATION =
+            new ComponentType<>("minecraft:particle_initialization", INITIALIZATION);
+    public static final ComponentType<Spin> SPIN = new ComponentType<>("minecraft:particle_initial_spin",
+            JsonCodec.object(field("rotation", JSON, Spin::rotation).optional(),
+                    field("rotation_rate", JSON, Spin::rotationRate).optional(), Spin::new));
+
+    public <T> T get(ComponentType<T> type) {
+        return new JsonInput(components, "$.particle_effect.components").get(type.name(), type.decoder(), null);
     }
 
     /** Preserve declaration order when an effect supplies multiple rate components. */
@@ -97,57 +125,31 @@ public record ParticleComponents(JsonObject components) {
         return List.copyOf(result);
     }
 
-    public Initialization emitterInitialization() { return initialization("minecraft:emitter_initialization"); }
-    public Initialization particleInitialization() { return initialization("minecraft:particle_initialization"); }
+    public Initialization emitterInitialization() { return initialization(EMITTER_INITIALIZATION); }
+    public Initialization particleInitialization() { return initialization(PARTICLE_INITIALIZATION); }
 
-    private Initialization initialization(String key) {
-        var value = components.getAsJsonObject(key);
-        return value == null ? new Initialization(null, null, null) : new Initialization(value.get("creation_expression"),
-                value.get("per_update_expression"), value.get("per_render_expression"));
+    private Initialization initialization(ComponentType<Initialization> type) {
+        var value = get(type);
+        return value == null ? new Initialization(null, null, null) : value;
     }
 
     public JsonElement initialSpeed() { return components.get("minecraft:particle_initial_speed"); }
 
     public Spin spin() {
-        var value = components.getAsJsonObject("minecraft:particle_initial_spin");
-        return value == null ? new Spin(null, null) : new Spin(value.get("rotation"), value.get("rotation_rate"));
+        var value = get(SPIN);
+        return value == null ? new Spin(null, null) : value;
     }
 
-    public Dynamic dynamic() {
-        var value = components.getAsJsonObject("minecraft:particle_motion_dynamic");
-        return value == null ? null : new Dynamic(value.get("linear_acceleration"), value.get("linear_drag_coefficient"),
-                value.get("rotation_acceleration"), value.get("rotation_drag_coefficient"));
-    }
-
-    public Parametric parametric() {
-        var value = components.getAsJsonObject("minecraft:particle_motion_parametric");
-        return value == null ? null : Parametric.read(value);
-    }
-
-    public Collision collision() {
-        var value = components.getAsJsonObject("minecraft:particle_motion_collision");
-        return value == null ? null : Collision.read(value);
-    }
-
-    public Plane killPlane() {
-        var plane = components.getAsJsonArray("minecraft:particle_kill_plane");
-        if (plane == null) return null;
-        if (plane.size() != 4) throw new IllegalArgumentException("Expected four plane coefficients");
-        return new Plane(plane.get(0).getAsFloat(), plane.get(1).getAsFloat(), plane.get(2).getAsFloat(), plane.get(3).getAsFloat());
-    }
+    public Dynamic dynamic() { return get(DYNAMIC); }
+    public Parametric parametric() { return get(PARAMETRIC); }
+    public Collision collision() { return get(COLLISION); }
+    public Plane killPlane() { return get(KILL_PLANE); }
 
     public List<String> expireInBlocks() { return blocks("minecraft:particle_expire_if_in_blocks"); }
     public List<String> expireOutsideBlocks() { return blocks("minecraft:particle_expire_if_not_in_blocks"); }
 
     private List<String> blocks(String key) {
-        if (!components.has(key)) return List.of();
-        var result = new ArrayList<String>();
-        for (var block : components.getAsJsonArray(key)) {
-            if (!block.isJsonPrimitive() || !block.getAsJsonPrimitive().isString())
-                throw new IllegalArgumentException("Invalid particle expiration block");
-            result.add(block.getAsString());
-        }
-        return List.copyOf(result);
+        return new JsonInput(components, "$.particle_effect.components").get(key, STRING.list(), List.of());
     }
 
     public enum ShapeKind { POINT, CUSTOM, BOX, SPHERE, DISC, ENTITY_AABB }

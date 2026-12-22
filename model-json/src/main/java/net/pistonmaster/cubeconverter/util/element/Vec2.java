@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
+import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 
 @AllArgsConstructor
 @Getter
@@ -25,9 +26,6 @@ public class Vec2 {
     }
 
     public final JsonArray toJson() {
-        final JsonArray array = new JsonArray();
-        array.add(this.x);
-        array.add(this.y);
-        return array;
+        return GeometryCodecs.VEC2.encode(this).getAsJsonArray();
     }
 }

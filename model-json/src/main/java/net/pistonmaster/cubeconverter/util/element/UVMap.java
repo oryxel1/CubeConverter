@@ -4,14 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import lombok.AccessLevel;
 import lombok.Getter;
+import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.util.minecraft.UVUtil;
 
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
-import net.pistonmaster.cubeconverter.util.minecraft.UVUtil;
 
 @Getter
 public final class UVMap {
@@ -169,11 +169,13 @@ public final class UVMap {
         final JsonArray arrayUv = object.getAsJsonArray("uv");
         final JsonArray arrayUvSize = object.getAsJsonArray("uv_size");
 
-        final float width = arrayUvSize != null ? arrayUvSize.get(0).getAsFloat()
+        var dimensions = arrayUvSize == null ? null : GeometryCodecs.VEC2.decode(arrayUvSize, "uv_size");
+        final float width = dimensions != null ? dimensions.getX()
                 : direction == Direction.EAST || direction == Direction.WEST ? size.getZ() : size.getX();
-        final float height = arrayUvSize != null ? arrayUvSize.get(1).getAsFloat()
+        final float height = dimensions != null ? dimensions.getY()
                 : direction == Direction.UP || direction == Direction.DOWN ? size.getZ() : size.getY();
-        final float u = arrayUv.get(0).getAsFloat(), v = arrayUv.get(1).getAsFloat();
+        var uv = GeometryCodecs.VEC2.decode(arrayUv, "uv");
+        final float u = uv.getX(), v = uv.getY();
         return new Float[] {u, v, u + width, v + height};
     }
 

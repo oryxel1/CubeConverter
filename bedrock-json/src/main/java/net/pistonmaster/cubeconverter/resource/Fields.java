@@ -2,9 +2,8 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -27,8 +26,6 @@ final class Fields {
     }
 
     static <T> Map<String, T> map(JsonObject source, Function<JsonElement, T> read) {
-        var result = new LinkedHashMap<String, T>();
-        source.entrySet().forEach(entry -> result.put(entry.getKey(), read.apply(entry.getValue())));
-        return Collections.unmodifiableMap(result);
+        return JsonDecoder.of(input -> read.apply(input.value())).members().decode(source);
     }
 }

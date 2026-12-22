@@ -6,29 +6,21 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 public final class BoneTransforms {
     private BoneTransforms() {}
 
     /** Java export space (reflected X). Missing parents end a chain. */
-    public static Matrix4d javaPose(Bone bone, final Map<String, Bone> bones) {
-        final Set<Bone> visited = new HashSet<>();
+    public static Matrix4d javaPose(Bone start, final Map<String, Bone> bones) {
         Matrix4d pose = null;
-        while (bone != null) {
-            if (!visited.add(bone)) {
-                throw new IllegalArgumentException("Cyclic bone hierarchy at " + bone.getName());
-            }
+        for (var bone : new BoneHierarchy(bones).ancestorsInclusive(start)) {
             if (!bone.getRotation().isZero()) {
                 final Vec3 pivot = bone.getPivot();
                 final Matrix4d local = rotateJava(new Matrix4d().translate(-pivot.getX(), pivot.getY(), pivot.getZ()), bone.getRotation())
                         .translate(pivot.getX(), -pivot.getY(), -pivot.getZ());
                 pose = pose == null ? local : local.mul(pose);
             }
-            final String name = bone.getParent();
-            bone = name == null || name.isEmpty() ? null : bones.get(name);
         }
         return pose == null ? new Matrix4d() : pose;
     }

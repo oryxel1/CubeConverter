@@ -19,10 +19,15 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
+import java.util.List;
 import java.util.Map;
 
-import static net.pistonmaster.cubeconverter.resource.Fields.*;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
+import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Distance entries can supply just a color. Absent properties stay absent for pack inheritance. */
 public record FogSettings(String identifier, Map<String, Distance> distances, Map<String, Density> density,
@@ -32,33 +37,52 @@ public record FogSettings(String identifier, Map<String, Distance> distances, Ma
     public record Density(Float maxDensity, Float zeroDensityHeight, Float maxDensityHeight, Boolean uniform) {}
     public record Medium(JsonElement scattering, JsonElement absorption) {}
 
-    public static FogSettings read(JsonObject document) {
-        return settings(document.getAsJsonObject("minecraft:fog_settings"));
+    private static final JsonCodec<Density> DENSITY = JsonCodec.object(
+            field("max_density", FLOAT, Density::maxDensity).optional(),
+            field("zero_density_height", FLOAT, Density::zeroDensityHeight).optional(),
+            field("max_density_height", FLOAT, Density::maxDensityHeight).optional(),
+            field("uniform", BOOLEAN, Density::uniform).optional(),
+            Density::new);
+
+    private static final JsonCodec<Medium> MEDIUM = JsonCodec.object(
+            field("scattering", JSON, Medium::scattering).optional(),
+            field("absorption", JSON, Medium::absorption).optional(),
+            Medium::new);
+
+    private static final JsonCodec<Distance> INITIAL = JsonCodec.object(
+            field("fog_color", STRING, Distance::color).optional(),
+            field("fog_start", FLOAT, Distance::start).optional(),
+            field("fog_end", FLOAT, Distance::end).optional(),
+            field("render_distance_type", STRING, Distance::type).optional(),
+            (color, start, end, type) -> new Distance(color, start, end, type, null));
+
+    private static final JsonCodec<Transition> TRANSITION = JsonCodec.object(
+            field("init_fog", INITIAL, Transition::initial),
+            field("min_percent", FLOAT, Transition::minimumPercent),
+            field("mid_seconds", FLOAT, Transition::midSeconds),
+            field("mid_percent", FLOAT, Transition::midPercent),
+            field("max_seconds", FLOAT, Transition::maxSeconds),
+            Transition::new);
+
+    private static Distance distance(JsonInput input) {
+        var base = INITIAL.decode(input);
+        if (!input.object().has("transition_fog")) return base;
+        var transition = input.field("transition_fog");
+        if (!transition.object().keySet().containsAll(List.of("init_fog", "min_percent", "mid_seconds", "mid_percent", "max_seconds")))
+            return base;
+        return new Distance(base.color(), base.start(), base.end(), base.type(), TRANSITION.decode(transition));
     }
 
-    public static FogSettings settings(JsonObject fog) {
-        var volumetric = object(fog, "volumetric");
-        return new FogSettings(fog.getAsJsonObject("description").get("identifier").getAsString(),
-                map(object(fog, "distance"), v -> distance(v.getAsJsonObject(), true)),
-                map(object(volumetric, "density"), v -> {
-                    var d = v.getAsJsonObject();
-                    return new Density(number(d, "max_density"), number(d, "zero_density_height"),
-                            number(d, "max_density_height"), d.has("uniform") ? d.get("uniform").getAsBoolean() : null);
-                }), map(object(volumetric, "media_coefficients"), v -> {
-                    var m = v.getAsJsonObject();
-                    return new Medium(m.get("scattering"), m.get("absorption"));
-                }));
-    }
+    public static final JsonDecoder<FogSettings> SETTINGS = JsonDecoder.of(fog -> {
+        var volumetric = fog.objectOrEmpty("volumetric");
+        return new FogSettings(fog.field("description").get("identifier", STRING),
+                fog.get("distance", JsonDecoder.of(FogSettings::distance).members(), Map.of()),
+                volumetric.get("density", DENSITY.map(), Map.of()),
+                volumetric.get("media_coefficients", MEDIUM.map(), Map.of()));
+    });
 
-    private static Distance distance(JsonObject value, boolean allowTransition) {
-        Transition transition = null;
-        if (allowTransition && value.has("transition_fog")) {
-            var t = value.getAsJsonObject("transition_fog");
-            if (t.has("init_fog") && t.has("min_percent") && t.has("mid_seconds") && t.has("mid_percent") && t.has("max_seconds"))
-                transition = new Transition(distance(t.getAsJsonObject("init_fog"), false), number(t, "min_percent"),
-                        number(t, "mid_seconds"), number(t, "mid_percent"), number(t, "max_seconds"));
-        }
-        return new Distance(text(value, "fog_color"), number(value, "fog_start"), number(value, "fog_end"),
-                text(value, "render_distance_type"), transition);
-    }
+    public static final JsonDecoder<FogSettings> DECODER = input -> input.get("minecraft:fog_settings", SETTINGS);
+
+    public static FogSettings read(JsonObject document) { return DECODER.decode(document); }
+    public static FogSettings settings(JsonObject fog) { return SETTINGS.decode(fog); }
 }
