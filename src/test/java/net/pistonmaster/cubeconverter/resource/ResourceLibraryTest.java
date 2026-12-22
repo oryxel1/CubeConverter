@@ -38,4 +38,30 @@ class ResourceLibraryTest {
         library.find("animations", "new").orElseThrow().value().remove("loop");
         assertTrue(library.find("animations", "new").orElseThrow().value().has("loop"));
     }
+
+    @Test void mixedSectionsKeepTheirOrderAndVersionWithoutLeakingSiblingModels() {
+        var manifest = new PackManifest(new PackManifest.Id(new UUID(0, 1), "1"), List.of());
+        var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, Map.of("multi.json", json("""
+                {"format_version":"1.16.0","animations":{"walk":{},"idle":{}},
+                 "minecraft:geometry":[{"description":{"identifier":"geometry.a"}},
+                                       {"description":{"identifier":"geometry.b"}}],
+                 "geometry.c:geometry.a":{}}
+                """)))));
+        assertEquals(List.of("walk", "idle"), library.names("animations"));
+        assertEquals(List.of("geometry.a", "geometry.b", "geometry.c"), library.names("geometry"));
+        var model = library.find("geometry", "geometry.b").orElseThrow().value();
+        assertEquals(1, model.getAsJsonArray("minecraft:geometry").size());
+        assertEquals("1.16.0", model.get("format_version").getAsString());
+        assertTrue(library.find("geometry", "geometry.c").orElseThrow().value().has("geometry.c:geometry.a"));
+    }
+
+    @Test void brokenSamplesDoNotBlockMetadataOrTheNextEvent() {
+        var catalog = ResourceLibrary.SOUND_ENTRIES.decode(json("""
+                {"sound_definitions":{"bad":{"category":"ui","sounds":[{"weight":1e30}]},
+                 "good":{"sounds":["sounds/bell"]}}}
+                """));
+        assertEquals("ui", catalog.get(0).category());
+        assertThrows(IllegalArgumentException.class, catalog.get(0)::definition);
+        assertEquals("sounds/bell", catalog.get(1).definition().samples().get(0).name());
+    }
 }

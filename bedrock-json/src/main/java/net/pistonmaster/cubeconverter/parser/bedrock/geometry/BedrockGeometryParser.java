@@ -105,8 +105,7 @@ public class BedrockGeometryParser {
         bone.getGeometry().read(in.object());
         if (in.has("parent") && !in.raw("parent").isJsonNull()) bone.setParent(in.text("parent"));
         if (in.has("cubes")) {
-            var defaults = new CubeDefaults(bone, bindPoseRotation(in.object()), in.flag("mirror"),
-                    in.get("inflate", v -> v.value().getAsFloat(), 0F));
+            var defaults = new CubeDefaults(bone, bindPoseRotation(in.object()), in);
             for (var cube : in.list("cubes", defaults)) bone.getCubes().put(bone.getCubes().size(), cube);
         }
         return bone;
@@ -116,7 +115,7 @@ public class BedrockGeometryParser {
         return in.getOrCreate(key, GeometryCodecs.VEC3, Vec3::zero);
     }
 
-    private record CubeDefaults(Bone bone, JsonArray bindPose, boolean mirror, float inflate) implements JsonDecoder<Cube> {
+    private record CubeDefaults(Bone bone, JsonArray bindPose, JsonInput parent) implements JsonDecoder<Cube> {
         @Override
         public Cube decode(JsonInput in) {
             var position = vector(in, "origin");
@@ -130,7 +129,7 @@ public class BedrockGeometryParser {
                 pivot = new Vec3(position.getX() + size.getX() / 2F, position.getY() + size.getY() / 2F,
                         position.getZ() + size.getZ() / 2F);
             } else pivot = vector(in, "pivot");
-            boolean mirrored = in.has("mirror") ? in.flag("mirror") : mirror;
+            boolean mirrored = in.inherited("mirror", v -> v.value().getAsBoolean(), parent, false);
             UVMap map;
             if (in.raw("uv") instanceof JsonArray) {
                 var uv = in.get("uv", GeometryCodecs.VEC2);
@@ -138,7 +137,7 @@ public class BedrockGeometryParser {
             } else map = UVMap.fromPerfaceUV(in.object());
             var cube = new Cube(pivot, position, size, rotation, mirrored, map);
             cube.setParent(bone.getName());
-            cube.setInflate(in.get("inflate", v -> v.value().getAsFloat(), inflate));
+            cube.setInflate(in.inherited("inflate", v -> v.value().getAsFloat(), parent, 0F));
             return cube;
         }
     }

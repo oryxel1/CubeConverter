@@ -82,13 +82,8 @@ public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> name
         });
     }
 
-    private static final JsonDecoder<Range> RANGE = JsonDecoder.<Range>of(in -> {
-        if (in.array().size() != 2) throw in.expected("sound range");
-        return new Range(in.index(0).value().getAsFloat(), in.index(1).value().getAsFloat());
-    }).when(JsonElement::isJsonArray, in -> {
-        float value = in.value().getAsFloat();
-        return new Range(value, value);
-    });
+    private static final JsonDecoder<Range> RANGE =
+            JsonDecoder.of(in -> in.value().getAsFloat()).rangeOrConstant(Range::new);
 
     private static Sound sound(JsonInput in, JsonInput group) {
         var entry = in.value().isJsonObject() ? in : JsonInput.root(new JsonObject());
@@ -97,6 +92,6 @@ public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> name
     }
 
     private static Range range(JsonInput entry, JsonInput group, String key) {
-        return (group == null || entry.has(key) ? entry : group).get(key, RANGE, new Range(1, 1));
+        return entry.inherited(key, RANGE, group, new Range(1, 1));
     }
 }

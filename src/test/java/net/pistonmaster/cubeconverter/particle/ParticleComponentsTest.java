@@ -51,4 +51,26 @@ class ParticleComponentsTest {
                 """));
         assertEquals(List.of("a", "b"), lifetime.timeline().get(0).names());
     }
+
+    @Test void equalTimesRetainTheirAuthoredKeysAndOrder() {
+        var events = ParticleEvents.lifetime(JsonParser.parseString("""
+                {"timeline":{"1":"first","0":"start","1.0":["second"]}}
+                """).getAsJsonObject());
+        assertEquals(List.of("0", "1", "1.0"), events.timeline().stream().map(ParticleEvents.Timed::key).toList());
+        assertEquals(List.of("second"), events.timeline().get(2).names());
+    }
+
+    @Test void durationAndExpressionCoexistButTwoDurationsConflict() {
+        var data = JsonParser.parseString("""
+                {"minecraft:emitter_lifetime_once":{"active_time":3},
+                 "minecraft:emitter_lifetime_expression":{"activation_expression":"q.active"}}
+                """).getAsJsonObject();
+        var components = new ParticleComponents(data);
+        assertEquals(ParticleComponents.Duration.ONCE, components.emitterLifetime().kind());
+        assertTrue(components.emitterLifetime().hasExpression());
+        data.add("minecraft:emitter_lifetime_looping", new JsonObject());
+        var failure = assertThrows(IllegalArgumentException.class, components::emitterLifetime);
+        assertTrue(failure.getMessage().contains("emitter_lifetime_looping"));
+        assertTrue(failure.getMessage().contains("emitter_lifetime_once"));
+    }
 }

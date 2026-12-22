@@ -5,9 +5,12 @@ import com.google.gson.JsonElement;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -50,6 +53,102 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
 
     default <U> JsonDecoder<U> map(Function<T, U> convert) { return of(in -> convert.apply(decode(in))); }
 
+    /** Select a decoder from a previously decoded part of the same input. */
+    default <U> JsonDecoder<U> flatMap(Function<T, JsonDecoder<U>> next) {
+        return of(in -> next.apply(decode(in)).decode(in));
+    }
+
+    /** Decode a scalar shorthand or the full array form. */
+    default <U> JsonDecoder<U> scalarOrVector(Function<T, U> expand, JsonDecoder<U> vector) {
+        return vector.when(value -> value instanceof JsonArray, map(expand));
+    }
+
+    default <U> JsonDecoder<U> rangeOrConstant(BiFunction<T, T, U> range) {
+        return scalarOrVector(value -> range.apply(value, value),
+                listOfSize(2).map(pair -> range.apply(pair.get(0), pair.get(1))));
+    }
+
+    /** Read known enum fields while leaving aliases and extension properties untouched. */
+    default <E extends Enum<E>> JsonDecoder<Map<E, T>> enumMap(Class<E> type, Function<E, String> name) {
+        return object(in -> {
+            var result = new EnumMap<E, T>(type);
+            for (E key : type.getEnumConstants()) {
+                String field = name.apply(key);
+                if (in.has(field)) result.put(key, in.get(field, this));
+            }
+            return Collections.unmodifiableMap(result);
+        });
+    }
+
+    default JsonDecoder<Set<T>> orderedSet() {
+        return list().map(values -> Collections.unmodifiableSet(new LinkedHashSet<>(values)));
+    }
+
+    default <U> JsonDecoder<U> singletonEntry(BiFunction<String, T, U> entry) {
+        return of(in -> {
+            if (in.object().size() != 1) throw in.expected("exactly one entry");
+            String key = in.object().keySet().iterator().next();
+            return entry.apply(key, in.get(key, this));
+        });
+    }
+
+    /** Read a weight on the same object as its payload. The caller defines units and defaults. */
+    default <W, U> JsonDecoder<List<U>> weightedList(JsonDecoder<W> weight, BiFunction<W, T, U> pair) {
+        return of(in -> pair.apply(weight.decode(in), decode(in))).list();
+    }
+
+    default <U> JsonDecoder<List<U>> indexedList(BiFunction<Integer, T, U> entry) {
+        return indexedList(new SizeRange(0, Integer.MAX_VALUE), entry);
+    }
+
+    private <U> JsonDecoder<List<U>> indexedList(SizeRange bounds, BiFunction<Integer, T, U> entry) {
+        return in -> {
+            int size = in.array().size();
+            bounds.check(size, in.path());
+            var result = new ArrayList<U>(size);
+            for (int i = 0; i < size; i++) {
+                int index = i;
+                result.add(at(in.index(i), child -> entry.apply(index, decode(child))));
+            }
+            return Collections.unmodifiableList(result);
+        };
+    }
+
+    @FunctionalInterface
+    interface KeyedEntry<K, V, R> {
+        R create(String spelling, K key, V value);
+    }
+
+    /** Keep source order and distinct spellings even when keys compare equal. */
+    default <K, U> JsonDecoder<List<U>> keyedEntries(JsonDecoder<K> keys, KeyedEntry<K, T, U> entry) {
+        return of(in -> {
+            var result = new ArrayList<U>();
+            for (String name : in.object().keySet()) {
+                K key = in.key(name, keys);
+                result.add(at(in.field(name), child -> entry.create(name, key, decode(child))));
+            }
+            return List.copyOf(result);
+        });
+    }
+
+    static <T> JsonDecoder<T> exclusive(Map<String, ? extends JsonDecoder<? extends T>> cases) {
+        return exclusive(cases, () -> { throw new IllegalArgumentException("Expected one of " + cases.keySet()); });
+    }
+
+    /** Unrelated fields are ignored. Detect conflicts before decoding either payload. */
+    static <T> JsonDecoder<T> exclusive(Map<String, ? extends JsonDecoder<? extends T>> cases, Supplier<T> fallback) {
+        var choices = Map.copyOf(cases);
+        return of(in -> {
+            String selected = null;
+            for (String name : in.object().keySet()) {
+                if (!choices.containsKey(name)) continue;
+                if (selected != null) throw in.field(name).expected("only one of " + selected + " and " + name);
+                selected = name;
+            }
+            return selected == null ? fallback.get() : in.get(selected, choices.get(selected));
+        });
+    }
+
     default JsonDecoder<T> validate(Predicate<T> valid, String requirement) {
         return in -> {
             T value = decode(in);
@@ -65,6 +164,12 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     default JsonDecoder<T> nullable() { return in -> in.required().isJsonNull() ? null : decode(in); }
 
     static <T> JsonDecoder<T> recursive(Supplier<JsonDecoder<T>> reader) { return in -> reader.get().decode(in); }
+
+    /** Bound recursion by the number of enclosing definitions, independently for each sibling. */
+    static <T> JsonDecoder<T> recursive(int levels, Function<JsonDecoder<T>, JsonDecoder<T>> schema) {
+        if (levels < 1) return in -> { throw in.expected("shallower nesting"); };
+        return schema.apply(recursive(() -> recursive(levels - 1, schema)));
+    }
 
     /** Choose the most recent applicable schema. No version is inferred for an unversioned document. */
     static <T> JsonDecoder<T> versioned(Map<FormatVersion, JsonDecoder<T>> schemas) {
@@ -82,14 +187,7 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     default JsonDecoder<List<T>> listOfSize(int size) { return list(size, size); }
 
     default JsonDecoder<List<T>> list(int min, int max) {
-        var bounds = new SizeRange(min, max);
-        return in -> {
-            int size = in.array().size();
-            bounds.check(size, in.path());
-            var values = new ArrayList<T>(size);
-            for (int i = 0; i < size; i++) values.add(decode(in.index(i)));
-            return Collections.unmodifiableList(values);
-        };
+        return indexedList(new SizeRange(min, max), (index, value) -> value);
     }
 
     default JsonDecoder<List<T>> singleOrList() {

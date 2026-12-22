@@ -23,7 +23,6 @@ package net.pistonmaster.cubeconverter.particle;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -83,10 +82,8 @@ public final class ParticleEvents {
             if (depth < 0 || remaining-- <= 0) throw new IllegalArgumentException("Particle event budget exceeded");
             JsonDecoder<Event> child = in -> read(in, depth - 1);
             var sequence = value.list("sequence", child);
-            var randomize = value.list("randomize", in -> {
-                float weight = in.get("weight", BedrockCodecs.WEIGHT, 1F);
-                return new Weighted(weight, child.decode(in));
-            });
+            JsonDecoder<Float> weight = in -> in.get("weight", BedrockCodecs.WEIGHT, 1F);
+            var randomize = value.get("randomize", child.weightedList(weight, Weighted::new), List.of());
             float total = 0;
             for (var option : randomize) total += option.weight();
             if (!Float.isFinite(total)) throw value.expected("finite total weight");
@@ -99,8 +96,7 @@ public final class ParticleEvents {
 
     private static final JsonDecoder<String> NAME = JsonCodecs.STRING.nonEmpty();
     private static final JsonDecoder<List<String>> NAMES = NAME.singleOrList();
-    private static final JsonDecoder<List<Timed>> TIMELINE = JsonCodecs.INPUT.entries((key, in) ->
-            new Timed(key, BedrockCodecs.TIME.decode(in.withValue(new JsonPrimitive(key))), NAMES.decode(in)));
+    private static final JsonDecoder<List<Timed>> TIMELINE = NAMES.keyedEntries(BedrockCodecs.TIME, Timed::new);
 
     public static final JsonDecoder<Lifetime> LIFETIME = in -> new Lifetime(
             in.get("creation_event", NAMES, List.of()), in.get("expiration_event", NAMES, List.of()),

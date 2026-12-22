@@ -26,6 +26,13 @@ public record JsonOutput(Consumer<JsonElement> sink, String path) {
 
         private Builder(JsonObject object) { this.object = object; }
 
+        /** Replace an object's owned fields, including any omitted by the new encoding. */
+        public Builder replace(JsonObject fields, String... owned) {
+            for (String name : owned) object.remove(name);
+            fields.entrySet().forEach(entry -> object.add(entry.getKey(), entry.getValue()));
+            return this;
+        }
+
         public <T> Builder put(String name, JsonCodec<T> codec, T value) {
             codec.encode(new JsonOutput(element -> object.add(name, element), "$." + name), value);
             return this;

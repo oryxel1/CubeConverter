@@ -26,6 +26,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -115,13 +116,12 @@ public final class ParticleCurves<C> {
         if (!in.value().isJsonPrimitive() || in.value().getAsJsonPrimitive().isBoolean()) throw in.expected("number");
         return JsonCodecs.NUMBER.decode(in);
     };
-    private static final JsonDecoder<List<Node>> POINTS = JsonCodecs.INPUT.entries((key, in) -> {
-        float time = Float.parseFloat(key);
-        if (!Float.isFinite(time)) throw in.expected("finite time");
-        float center = in.get("value", PARAMETER, 0F), slope = in.get("slope", PARAMETER, 0F);
-        return new Node(time, in.get("left_value", PARAMETER, center), in.get("right_value", PARAMETER, center),
-                in.get("left_slope", PARAMETER, slope), in.get("right_slope", PARAMETER, slope));
-    });
+    private static final JsonDecoder<List<Node>> POINTS = JsonCodecs.INPUT.keyedEntries(
+            BedrockCodecs.FLOAT_KEY, (key, time, in) -> {
+                float center = in.get("value", PARAMETER, 0F), slope = in.get("slope", PARAMETER, 0F);
+                return new Node(time, in.get("left_value", PARAMETER, center), in.get("right_value", PARAMETER, center),
+                        in.get("left_slope", PARAMETER, slope), in.get("right_slope", PARAMETER, slope));
+            });
     private static final JsonDecoder<SimpleNodes> SIMPLE = in -> new SimpleNodes(in.field("nodes").array());
     private static final JsonDecoder<Nodes> NODES = JsonDecoder.dispatch("type",
             Map.<String, JsonDecoder<? extends Nodes>>of(

@@ -68,13 +68,10 @@ public final class BoneTrackReader {
         return new Frame(time, pre, post, mode.equals("catmullrom"));
     }
 
-    private static final JsonDecoder<Step> STEP = input -> {
-        var step = input.object();
-        if (step.size() != 1) throw input.expected("one rotation axis");
-        var axis = step.keySet().iterator().next();
-        if (axis.length() != 1 || !"xyz".contains(axis)) throw input.expected("x, y or z rotation");
-        return new Step(axis.charAt(0), input.get(axis, ExpressionReader.CODEC));
-    };
+    private static final JsonDecoder<Step> STEP = ExpressionReader.CODEC.singletonEntry((axis, expression) -> {
+        if (axis.length() != 1 || !"xyz".contains(axis)) throw new IllegalArgumentException("Expected x, y or z rotation");
+        return new Step(axis.charAt(0), expression);
+    });
 
     private static Value value(JsonInput source, float fallback, boolean rotation) {
         if (rotation && source.value() instanceof JsonArray values && !values.isEmpty() && values.get(0).isJsonObject())
