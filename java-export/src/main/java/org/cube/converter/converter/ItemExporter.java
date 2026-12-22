@@ -5,7 +5,6 @@ import org.cube.converter.geometry.ModelFit;
 import org.cube.converter.model.element.BoneTransforms;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
-import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.model.impl.java.JavaItemModel;
 import org.cube.converter.util.element.Direction;
 import org.cube.converter.util.element.Position3V;
@@ -17,9 +16,11 @@ import org.joml.Vector3d;
 
 import java.util.*;
 
-public class FormatConverter {
+public final class ItemExporter {
+    private ItemExporter() {}
+
     private static final Matrix4d IDENTITY = new Matrix4d();
-    public static List<JavaItemModel> geometryToMultiItemModel(final String texture, final BedrockGeometryModel geometry) {
+    public static List<JavaItemModel> geometryToMultiItemModel(final String texture, final ExportGeometry geometry) {
         final List<JavaItemModel> models = new ArrayList<>();
 
         for (final Parent old : geometry.getParents()) {
@@ -96,7 +97,7 @@ public class FormatConverter {
         return models;
     }
 
-    public static JavaItemModel geometryToItemModel(String texture, final BedrockGeometryModel geometry, final RotationType type) {
+    public static JavaItemModel geometryToItemModel(String texture, final ExportGeometry geometry, final RotationType type) {
         final Map<Direction, String> map = new HashMap<>();
 
         for (Direction direction : Direction.values()) {
@@ -106,23 +107,13 @@ public class FormatConverter {
         return geometryToItemModel(map, geometry, type);
     }
 
-    public static JavaItemModel geometryToItemModel(final Map<Direction, String> textureMap, final BedrockGeometryModel geometry, final RotationType type) {
-        return geometryToItemModel(textureMap, geometry, type, Fitting.JAVA_ITEM);
+    public static JavaItemModel geometryToItemModel(final Map<Direction, String> textureMap, final ExportGeometry geometry, final RotationType type) {
+        return geometryToItemModel(textureMap, geometry, type, ModelFit.JAVA_ITEM);
     }
 
-    /** Available distances from the model origin, before adding Java's horizontal offset. */
-    public record Fitting(float horizontal, float below, float above) {
-        public static final Fitting JAVA_ITEM = new Fitting(24, 16, 32);
-        public static final Fitting UNBOUNDED = new Fitting(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE);
-
-        public Fitting {
-            new ModelFit(horizontal, below, above);
-        }
-    }
-
-    public static JavaItemModel geometryToItemModel(Map<Direction, String> textureMap, BedrockGeometryModel geometry,
-                                                    RotationType type, Fitting fitting) {
-        var limits = new ModelFit(fitting.horizontal(), fitting.below(), fitting.above());
+    public static JavaItemModel geometryToItemModel(Map<Direction, String> textureMap, ExportGeometry geometry,
+                                                    RotationType type, ModelFit limits) {
+        Objects.requireNonNull(limits);
         float scale = 1;
 
         final Map<String, Parent> bones = new HashMap<>();
@@ -182,7 +173,7 @@ public class FormatConverter {
         return model;
     }
 
-    private static void copyDisplay(final BedrockGeometryModel source, final JavaItemModel target) {
+    private static void copyDisplay(final ExportGeometry source, final JavaItemModel target) {
         source.getItemDisplayTransforms().forEach((context, transform) -> {
             switch (context) {
                 case "firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand",
@@ -191,7 +182,7 @@ public class FormatConverter {
         });
     }
 
-    private static Parent javaCopy(final Parent source, final BedrockGeometryModel geometry) {
+    private static Parent javaCopy(final Parent source, final ExportGeometry geometry) {
         final Parent copy = source.clone();
         if (source.getGeometry().neverRender()) copy.getCubes().clear();
         for (final Cube cube : copy.getCubes().values()) {

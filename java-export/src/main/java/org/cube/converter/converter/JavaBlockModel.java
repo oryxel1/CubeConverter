@@ -2,7 +2,7 @@ package org.cube.converter.converter;
 
 import com.google.gson.JsonObject;
 import org.cube.converter.converter.enums.RotationType;
-import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
+import org.cube.converter.geometry.ModelFit;
 import org.cube.converter.util.element.Direction;
 
 import java.util.ArrayList;
@@ -13,21 +13,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-public final class BlockExporter {
-    private BlockExporter() {}
-
-    /** One source per emitted element, in JSON order. */
+/** Preserve the source bone and material bindings of each emitted element. */
+public record JavaBlockModel(JsonObject model, List<Source> sources) {
     public record Source(String bone, int cube, Map<Direction, String> materials) {}
-    public record Block(JsonObject model, List<Source> sources) {}
 
-    public static Block export(BedrockGeometryModel geometry, Map<Direction, String> textures,
-                               Map<String, String> materials) {
+    public static JavaBlockModel export(ExportGeometry geometry, Map<Direction, String> textures,
+                                        Map<String, String> materials) {
         var names = new HashSet<String>();
         for (var bone : geometry.getParents())
             if (!names.add(bone.getName())) throw new IllegalArgumentException("Duplicate geometry bone");
 
-        var converted = FormatConverter.geometryToItemModel(textures, geometry, RotationType.POST_1_21_11,
-                FormatConverter.Fitting.UNBOUNDED);
+        var converted = ItemExporter.geometryToItemModel(textures, geometry, RotationType.POST_1_21_11,
+                ModelFit.UNBOUNDED);
         converted.getMaterialTextures().putAll(materials);
         var model = converted.compile();
         model.remove("groups");
@@ -48,6 +45,6 @@ public final class BlockExporter {
                 sources.add(new Source(bone.getName(), entry.getKey(), Map.copyOf(bindings)));
             }
         }
-        return new Block(model, List.copyOf(sources));
+        return new JavaBlockModel(model, List.copyOf(sources));
     }
 }
