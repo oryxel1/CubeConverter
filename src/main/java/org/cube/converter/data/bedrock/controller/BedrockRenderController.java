@@ -3,6 +3,7 @@ package org.cube.converter.data.bedrock.controller;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.cube.converter.render.SurfaceRules;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,10 +89,10 @@ public record BedrockRenderController(String identifier, List<MaterialAssignment
     public record MaterialAssignment(String pattern, String expression) {
     }
 
-    public record BoneVisibility(String pattern, String expression) {
+    public record BoneVisibility(String pattern, String expression) implements SurfaceRules.Rule {
     }
 
-    public record UvAnimation(String offsetU, String offsetV, String scaleU, String scaleV) {
+    public record UvAnimation(String offsetU, String offsetV, String scaleU, String scaleV) implements SurfaceRules.Uv {
         public static final UvAnimation IDENTITY = new UvAnimation("0", "0", "1", "1");
     }
 
