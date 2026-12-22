@@ -21,28 +21,61 @@
 
 package net.pistonmaster.cubeconverter.particle;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ParticleTest {
-    @Test void compiledDefinitionsConsumeTheEntireDocument() throws IOException {
-        var bytes = definition();
-        var effect = ParticleDefinition.read(bytes).getAsJsonObject("particle_effect");
-        assertEquals("minecraft:fixture", effect.getAsJsonObject("description").get("identifier").getAsString());
-        assertTrue(effect.getAsJsonObject("components").has("minecraft:emitter_lifetime_once"));
-        assertThrows(IOException.class, () -> ParticleDefinition.read(Arrays.copyOf(bytes, bytes.length - 1)));
-        assertThrows(IOException.class, () -> ParticleDefinition.read(Arrays.copyOf(bytes, bytes.length + 1)));
+    @Test void authoredEffectsPreserveExtensionComponentsAndDoNotRequireAGameVersion() throws IOException {
+        var document = JsonParser.parseString("""
+                {"format_version":"1.10.0","particle_effect":{
+                  "description":{"identifier":"demo:spark","basic_render_parameters":{"material":"particles_alpha","texture":"textures/spark"}},
+                  "components":{"demo:custom":{"count":7}},"events":{"burst":{"expression":"v.x=1;"}}}}
+                """).getAsJsonObject();
+        var effect = ParticleDefinition.read(document);
+        assertEquals("demo:spark", effect.identifier());
+        assertEquals(7, effect.components().getAsJsonObject("demo:custom").get("count").getAsInt());
+        assertTrue(effect.events().has("burst"));
+        assertTrue(effect.curves().isEmpty());
+        document.getAsJsonObject("particle_effect").addProperty("curves", false);
+        assertThrows(IOException.class, () -> ParticleDefinition.read(document));
+    }
+
+    @Test void curveSizeIsNotAFormatRestriction() throws IOException {
+        var nodes = new JsonArray();
+        for (int i = 0; i <= 256; i++) nodes.add(i);
+        var curve = new JsonObject();
+        curve.addProperty("type", "linear");
+        curve.addProperty("input", .5);
+        curve.add("nodes", nodes);
+        var curves = new JsonObject();
+        for (int i = 0; i <= 128; i++) curves.add("variable.c" + i, curve);
+        var bound = ParticleCurves.<Map<String, Float>>read(curves, (source, fallback) -> fail(),
+                key -> (variables, value) -> variables.put(key, value));
+        var variables = new HashMap<String, Float>();
+        bound.apply(variables);
+        assertEquals(128F, variables.get("c128"));
+    }
+
+    @Test void bezierChainUsesSortedTimesAndIgnoresHorizontalRange() throws IOException {
+        var document = JsonParser.parseString("""
+                {"particle_effect":{"description":{"identifier":"demo:chain"},"components":{},
+                  "curves":{"variable.height":{"type":"bezier_chain","input":0.5,"horizontal_range":10,
+                    "nodes":{"1":{"value":"4","slope":"0"},"0":{"value":"2","slope":"0"}}}}}}
+                """).getAsJsonObject();
+        var effect = ParticleDefinition.read(document);
+        var curves = ParticleCurves.<Map<String, Float>>read(effect.curves(), (source, fallback) -> fail(),
+                key -> (variables, value) -> variables.put(key, value));
+        var variables = new HashMap<String, Float>();
+        curves.apply(variables);
+        assertEquals(3F, variables.get("height"));
     }
 
     @Test void laterCurvesReadEarlierVariablesAndEmptyChainsKeepTheirValue() throws IOException {
@@ -55,41 +88,5 @@ class ParticleTest {
         var variables = new HashMap<>(Map.of("c", 2F));
         curves.apply(variables);
         assertEquals(Map.of("a", .5F, "b", .5F, "c", 2F), variables);
-    }
-
-    private static byte[] definition() {
-        final var bytes = new ByteArrayOutputStream();
-        bytes.writeBytes(
-                ByteBuffer.allocate(12)
-                        .order(ByteOrder.LITTLE_ENDIAN)
-                        .putInt(0x42434D7F)
-                        .putShort((short) 1)
-                        .putShort((short) 26)
-                        .putShort((short) 10)
-                        .put((byte) 0)
-                        .put((byte) 0)
-                        .array());
-        for (final String value :
-                new String[] {
-                    "particle_effect",
-                    "minecraft:fixture",
-                    "particles_alpha",
-                    "textures/particle/particles"
-                }) {
-            final byte[] text = value.getBytes(StandardCharsets.UTF_8);
-            bytes.write(text.length);
-            bytes.writeBytes(text);
-        }
-        bytes.writeBytes(
-                ByteBuffer.allocate(13)
-                        .order(ByteOrder.LITTLE_ENDIAN)
-                        .putInt(1)
-                        .putInt(ParticleDefinition.hash("minecraft:emitter_lifetime_once"))
-                        .put((byte) 1)
-                        .putFloat(1.25F)
-                        .array());
-        bytes.write(0);
-        bytes.write(0);
-        return bytes.toByteArray();
     }
 }

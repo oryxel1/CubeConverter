@@ -34,7 +34,7 @@ def generateTestSources = tasks.register('generateTestSources', Sync) {
 sourceSets {
     main {
         java.setSrcDirs([generateMainSources])
-        resources.setSrcDirs([rootProject.file('src/main/resources'), rootProject.file('bedrock-json/src/main/resources')])
+        resources.setSrcDirs([rootProject.layout.projectDirectory.dir('src/main/resources')])
     }
     test {
         java.setSrcDirs([generateTestSources])

@@ -5,8 +5,9 @@ import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.resource.PackManifest.Id;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 public final class PackManifestReader {
@@ -22,12 +23,16 @@ public final class PackManifestReader {
         return new PackManifest(id(manifest.getAsJsonObject("header")), dependencies);
     }
 
-    public static Set<String> subpacks(JsonObject manifest) {
-        var folders = new LinkedHashSet<String>();
+    /** Map folder_name to the display name in manifest order. Selection is up to the host. */
+    public static Map<String, String> subpacks(JsonObject manifest) {
+        var folders = new LinkedHashMap<String, String>();
         if (manifest.has("subpacks")) for (var entry : manifest.getAsJsonArray("subpacks")) {
-            folders.add(entry.getAsJsonObject().get("folder_name").getAsString());
+            var subpack = entry.getAsJsonObject();
+            String folder = subpack.get("folder_name").getAsString();
+            String name = subpack.has("name") ? subpack.get("name").getAsString() : folder;
+            folders.put(folder, name);
         }
-        return folders;
+        return Collections.unmodifiableMap(folders);
     }
 
     private static Id id(JsonObject object) {

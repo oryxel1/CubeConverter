@@ -3,6 +3,10 @@ package net.pistonmaster.cubeconverter.animation;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PosePlaybackTest {
@@ -18,24 +22,42 @@ class PosePlaybackTest {
         assertEquals(170, before.rotation().x());
     }
 
-    @Test void delayConsumesOnlyTheWaitingPartOfTheFirstActiveTick() {
-        var clock = new ClipClock(1, AnimationTiming.Loop.ONCE);
-        assertNull(clock.tick(.25F, () -> .5, Float::sum, () -> 0));
-        var active = clock.tick(.5F, () -> .5, Float::sum, () -> 0);
-        assertEquals(.25F, active.delta());
-        assertEquals(.25F, active.to());
+    @Test void exactStartDelaySamplesZeroAndEachLoopGetsItsOwnDelay() {
+        var clock = new ClipClock(1, AnimationTiming.Loop.REPEAT, 8);
+        var starts = new AtomicInteger();
+        var loops = new AtomicInteger();
+        var windows = new ArrayList<List<Float>>();
+        ClipClock.Events events = (from, to) -> windows.add(List.of(from, to));
+        assertTrue(clock.advance(1, starts::incrementAndGet, Float::sum, loops::incrementAndGet, events));
+        assertEquals(0, clock.time());
+        assertFalse(clock.advance(1.5F, starts::incrementAndGet, Float::sum, loops::incrementAndGet, events));
+        assertTrue(clock.completed());
+        assertTrue(clock.advance(.75F, starts::incrementAndGet, Float::sum, loops::incrementAndGet, events));
+        assertEquals(.25F, clock.time());
+        assertEquals(1, starts.get());
+        assertEquals(1, loops.get());
+        assertEquals(List.of(List.of(-1F, 0F), List.of(0F, 1F), List.of(-1F, .25F)), windows);
+        assertTrue(clock.advance(3, starts::incrementAndGet, Float::sum, loops::incrementAndGet, events));
+        assertEquals(.25F, clock.time());
+        assertEquals(2, loops.get());
     }
 
-    @Test void ticksDispatchOnceAtTheBoundaryAndRestartTheWindowAfterWrapping() {
-        var clock = new ClipClock(1, AnimationTiming.Loop.REPEAT);
-        var first = clock.tick(1, () -> 1, Float::sum, () -> 0);
-        assertTrue(first.contains(1));
-        assertTrue(clock.completed());
-        assertFalse(clock.tick(0, () -> 0, Float::sum, () -> 0).contains(1));
-        var wrapped = clock.tick(.25F, () -> 0, Float::sum, () -> 0);
-        assertTrue(wrapped.contains(0));
-        assertEquals(.25F, clock.time());
-        clock.reset();
-        assertFalse(clock.completed());
+    @Test void aLargeStepEvaluatesEachLoopDelayAndIncludesBothSidesOfEveryWrap() {
+        var clock = new ClipClock(1, AnimationTiming.Loop.REPEAT, 8);
+        var loops = new AtomicInteger();
+        var windows = new ArrayList<List<Float>>();
+        assertTrue(clock.advance(5.5F, () -> 0, Float::sum, loops::incrementAndGet,
+                (from, to) -> windows.add(List.of(from, to))));
+        assertEquals(2, loops.get());
+        assertEquals(List.of(List.of(-1F, 1F), List.of(-1F, 1F), List.of(-1F, .5F)), windows);
+    }
+
+    @Test void heldAndOneShotClipsNeverEvaluateLoopDelayOrRepeatTheEndEvent() {
+        for (var mode : List.of(AnimationTiming.Loop.ONCE, AnimationTiming.Loop.HOLD)) {
+            var clock = new ClipClock(1, mode, 8);
+            assertTrue(clock.advance(1, () -> 0, Float::sum, () -> fail(), (from, to) -> assertEquals(1, to)));
+            assertEquals(mode == AnimationTiming.Loop.HOLD,
+                    clock.advance(.5F, () -> fail(), Float::sum, () -> fail(), (from, to) -> fail()));
+        }
     }
 }

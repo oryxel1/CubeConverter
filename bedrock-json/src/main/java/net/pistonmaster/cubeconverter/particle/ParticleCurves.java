@@ -33,7 +33,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
 
-/** Particle render curves, including the target client's evaluation order and float arithmetic. */
+/** Bind the four Bedrock particle curve types to the host's MoLang environment. */
 public final class ParticleCurves<C> {
     @FunctionalInterface
     public interface Input<C> {
@@ -71,7 +71,7 @@ public final class ParticleCurves<C> {
                                                         Function<String, Output<C>> output) throws IOException {
         final Map<String, Curve<C>> curves = new TreeMap<>();
         if (value != null) {
-            if (!value.isJsonObject() || value.getAsJsonObject().size() > 128)
+            if (!value.isJsonObject())
                 throw new IOException("Invalid particle curves");
             for (final var entry : value.getAsJsonObject().entrySet()) {
                 final String name = entry.getKey().toLowerCase(Locale.ROOT);
@@ -109,7 +109,7 @@ public final class ParticleCurves<C> {
         final var input = input(compiler, value.get("input"), 0);
         if (type.equals("bezier_chain")) {
             final JsonObject nodes = value.getAsJsonObject("nodes");
-            if (nodes == null || nodes.size() > 256) throw new IOException("Invalid Bezier chain nodes");
+            if (nodes == null) throw new IOException("Invalid Bezier chain nodes");
             final List<Node> points = new ArrayList<>();
             for (final var entry : nodes.entrySet()) {
                 final float time = Float.parseFloat(entry.getKey());
@@ -132,7 +132,7 @@ public final class ParticleCurves<C> {
         if (!List.of("linear", "bezier", "catmull_rom").contains(type))
             throw new IOException("Unsupported particle curve type: " + type);
         final JsonElement nodes = value.get("nodes");
-        if (nodes == null || !nodes.isJsonArray() || nodes.getAsJsonArray().size() > 256
+        if (nodes == null || !nodes.isJsonArray()
                 || type.equals("bezier") && nodes.getAsJsonArray().size() != 4)
             throw new IOException("Invalid particle curve nodes");
         final List<Input<C>> programs = new ArrayList<>();
@@ -143,7 +143,7 @@ public final class ParticleCurves<C> {
     private static float number(final JsonObject node, final String name, final float fallback) throws IOException {
         if (!node.has(name)) return fallback;
         final var value = node.get(name);
-        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber() || !Float.isFinite(value.getAsFloat()))
+        if (!value.isJsonPrimitive() || value.getAsJsonPrimitive().isBoolean() || !Float.isFinite(value.getAsFloat()))
             throw new IOException("Invalid Bezier chain value");
         return value.getAsFloat();
     }
@@ -160,7 +160,7 @@ public final class ParticleCurves<C> {
             final float time = input / Math.max(Math.ulp(1F), this.range.evaluate(environment));
             final int size = this.nodes.size();
             if (this.type.equals("bezier")) {
-                // The native evaluator reads every Bezier node, from last to first, before clamping.
+                // Evaluate all four expressions before clamping so their side effects are preserved.
                 final float last = this.node(3, environment), right = this.node(2, environment);
                 final float left = this.node(1, environment), first = this.node(0, environment);
                 if (time <= 0) return first;
@@ -195,7 +195,7 @@ public final class ParticleCurves<C> {
     private record Chain<C>(Input<C> input, List<Segment> segments) implements Curve<C> {
         @Override
         public Float sample(final C environment) {
-            // An empty native chain leaves its registered variable unchanged.
+            // Without a segment there is no value to assign.
             if (this.segments.isEmpty()) return null;
             final float time = this.input.evaluate(environment);
             if (time <= this.segments.get(0).start) return this.segments.get(0).left;

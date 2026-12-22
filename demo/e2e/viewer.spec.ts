@@ -1156,7 +1156,7 @@ test("a wrapped pack replaces geometry and loads TGA textures from a selected su
     "wrap/manifest.json": strToU8(
       JSON.stringify({
         header: { uuid: "eca21e70-23dd-4e8f-8562-98ef4614733f", version: [1, 0, 0] },
-        subpacks: [{ folder_name: "winter/high" }],
+        subpacks: [{ folder_name: "winter/high", name: "Winter in HD", memory_tier: 2 }],
       }),
     ),
     "wrap/models/body.json": model("base"),
@@ -1166,15 +1166,13 @@ test("a wrapped pack replaces geometry and loads TGA textures from a selected su
     ]),
   });
   await page.goto("/?example=pip");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "winter.mcpack",
-      mimeType: "application/zip",
-      buffer: Buffer.from(pack),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "winter.mcpack",
+    mimeType: "application/zip",
+    buffer: Buffer.from(pack),
+  });
   await expect(page.locator("small")).toContainText("geometry.base");
-  await page.getByLabel("Subpack 1").selectOption("winter/high");
+  await page.getByLabel("Subpack 1").selectOption({ label: "Winter in HD" });
   await expect(page.locator("small")).toContainText("geometry.winter");
   await expect(page.getByLabel("Texture", { exact: true }).locator("option:checked")).toContainText(
     "winter.tga",

@@ -5,7 +5,7 @@ import { Viewer } from "./runtime";
 import type { example } from "./example";
 
 export type Pack = typeof example & {
-  variants?: { files: File[]; selected: string[]; folders: string[][] };
+  variants?: { files: File[]; selected: string[]; folders: [string, string][][] };
   library?: Library;
   javaModels?: Set<string>;
   skeletons?: typeof example.models;
@@ -62,10 +62,7 @@ export async function read(files: File[], selected: string[] = []) {
       });
       return;
     }
-    const compiled = bytes[0] === 127 && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
-    const source = compiled
-      ? Viewer.particle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length))
-      : decoder.decode(bytes);
+    const source = decoder.decode(bytes);
     const errors: ParseError[] = [];
     const json = parse(source, errors, { allowTrailingComma: true });
     if (errors.length) return;
@@ -125,8 +122,8 @@ export async function read(files: File[], selected: string[] = []) {
       } else if (include(file.name, file.size)) await add(file.name, bytes);
     }
     if (archives.length) {
-      const folders: string[][] = archives.map(({ manifest }) =>
-        JSON.parse(Viewer.subpacks(manifest)),
+      const folders: [string, string][][] = archives.map(({ manifest }) =>
+        Object.entries<string>(JSON.parse(Viewer.subpacks(manifest))),
       );
       if (folders.some((options) => options.length)) pack.variants = { files, selected, folders };
       const input = archives.map(({ entries, manifest }, i) => ({

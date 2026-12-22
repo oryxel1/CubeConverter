@@ -34,7 +34,6 @@ import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
-import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 import net.pistonmaster.cubeconverter.resource.AttachableIndex;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
 import net.pistonmaster.cubeconverter.resource.PackLayout;
@@ -268,11 +267,6 @@ public final class Viewer {
     private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
 
     @JSExport
-    public static String particle(byte[] bytes) throws IOException {
-        return ParticleDefinition.read(bytes).toString();
-    }
-
-    @JSExport
     public static JSObject tga(byte[] bytes, int maxPixels) {
         return Browser.image(TgaTexture.read(bytes, maxPixels));
     }
@@ -296,7 +290,7 @@ public final class Viewer {
             var pack = entry.getAsJsonObject();
             var manifest = pack.getAsJsonObject("manifest");
             String selected = pack.has("subpack") ? pack.get("subpack").getAsString() : "";
-            var layout = new PackLayout(PackManifestReader.subpacks(manifest).contains(selected) ? selected : "");
+            var layout = new PackLayout(PackManifestReader.subpacks(manifest).containsKey(selected) ? selected : "");
             var paths = new ArrayList<String>();
             for (var path : pack.getAsJsonArray("paths")) paths.add(path.getAsString());
             var files = new HashMap<String, Source>();

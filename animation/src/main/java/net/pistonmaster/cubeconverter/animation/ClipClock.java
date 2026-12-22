@@ -2,17 +2,14 @@ package net.pistonmaster.cubeconverter.animation;
 
 import java.util.function.DoubleSupplier;
 
-/** One animation instance. A render tick samples one event window, while a seek can cross several loops. */
+/** One instance of an authored animation. All times are in seconds. */
 public final class ClipClock {
     @FunctionalInterface
     public interface Update {
         float time(float previous, float delta);
     }
 
-    public record Window(float from, float to, float delta) {
-        public boolean contains(float time) { return from < time && time <= to; }
-    }
-
+    /** Dispatch events in (from, to]. A negative start includes events at time zero. */
     @FunctionalInterface
     public interface Events {
         void emit(float from, float to);
@@ -20,20 +17,23 @@ public final class ClipClock {
 
     private final float length;
     private final AnimationTiming.Loop loop;
+    private final int maxLoopsPerUpdate;
     private float time;
     private float delay = Float.NaN;
     private float previous = -1;
     private boolean completed;
 
-    public ClipClock(float length, AnimationTiming.Loop loop) {
+    /** The caller bounds replay work for large seeks and very short loops. */
+    public ClipClock(float length, AnimationTiming.Loop loop, int maxLoopsPerUpdate) {
         if (!Float.isFinite(length) || length < 0) throw new IllegalArgumentException("Invalid clip length");
+        if (maxLoopsPerUpdate < 1) throw new IllegalArgumentException("Invalid replay budget");
         this.length = length;
         this.loop = loop;
+        this.maxLoopsPerUpdate = maxLoopsPerUpdate;
     }
 
     public float time() { return time; }
     public boolean completed() { return completed; }
-    public boolean stopped() { return length > 0 && loop == AnimationTiming.Loop.ONCE && time > length; }
 
     public void reset() {
         time = 0;
@@ -42,56 +42,54 @@ public final class ClipClock {
         completed = false;
     }
 
-    /** Native playback retains the full delta when a delay reaches exactly zero. */
-    public Window tick(float delta, DoubleSupplier startDelay, Update update, DoubleSupplier loopDelay) {
-        if (Float.isNaN(delay)) delay = Math.max(0, (float) startDelay.getAsDouble());
-        if (delay > 0) {
+    /**
+     * Evaluate start_delay once per start and loop_delay once per completed repeat.
+     * Return whether the host should sample a pose at time(). Zero length means
+     * an unbounded procedural animation.
+     */
+    public boolean advance(float delta, DoubleSupplier startDelay, Update update, DoubleSupplier loopDelay, Events events) {
+        if (!Float.isFinite(delta) || delta < 0) throw new IllegalArgumentException("Invalid animation delta");
+        if (Float.isNaN(delay)) delay = delay(startDelay);
+        if (delta < delay) {
             delay -= delta;
-            if (delay > 0) return null;
-            if (delay < 0) delta = -delay;
+            return false;
         }
-        time = update.time(time, delta);
-        if (length > 0 && time >= length) {
+        delta -= delay;
+        delay = 0;
+        float next = update.time(time, delta);
+        if (!Float.isFinite(next)) throw new IllegalArgumentException("Invalid animation time");
+        if (next < previous) previous = -1;
+        completed = false;
+        int loops = 0;
+        while (length > 0 && next >= length) {
             completed = true;
-            delay = 0;
-        }
-        if (length > 0 && loop == AnimationTiming.Loop.HOLD) time = Math.min(time, length);
-        if (loop == AnimationTiming.Loop.REPEAT && completed) {
-            // The completion flag stays set after the first wrap.
-            delay = Math.max(0, (float) loopDelay.getAsDouble());
-            if (time > length) {
-                previous = -1;
-                time %= length;
+            if (previous < length) events.emit(previous, length);
+            if (loop != AnimationTiming.Loop.REPEAT) {
+                previous = length;
+                time = loop == AnimationTiming.Loop.HOLD ? length : next;
+                return time <= length;
             }
+            if (++loops > maxLoopsPerUpdate) throw new IllegalArgumentException("Animation replay budget exceeded");
+            float wait = delay(loopDelay);
+            next -= length;
+            previous = -1;
+            time = 0;
+            if (next < wait) {
+                delay = wait - next;
+                return false;
+            }
+            next -= wait;
         }
-        if (stopped()) return null;
-        Window window = new Window(previous, time, delta);
+        time = next;
+        if (time < 0) return false;
+        if (time > previous) events.emit(previous, time);
         previous = time;
-        return window;
+        return true;
     }
 
-    /** Scrub through events, including the end and start of a loop. Bound work for tiny periods. */
-    public boolean seek(float delta, DoubleSupplier startDelay, Update update, DoubleSupplier loopDelay, Events events) {
-        if (Float.isNaN(delay)) delay = Math.max(0, (float) startDelay.getAsDouble());
-        if (delay > 0) {
-            float waited = Math.min(delay, delta);
-            delta -= waited;
-            delay -= waited;
-            if (delay > 0) return false;
-        }
-        time = update.time(time, delta);
-        if (time < 0) return false;
-        completed = length > 0 && time >= length;
-        events.emit(time < previous ? -1 : previous, length > 0 ? Math.min(time, length) : time);
-        if (completed && loop == AnimationTiming.Loop.REPEAT) {
-            float wait = Math.max(0, (float) loopDelay.getAsDouble());
-            float period = length + wait;
-            int loops = (int) ((time - length) / period);
-            for (int i = 0; i < Math.min(loops, 32); i++) events.emit(-1, length);
-            time = (time - length) % period - wait;
-            if (time >= 0) events.emit(-1, time);
-        }
-        previous = time;
-        return time >= 0 && !stopped();
+    private static float delay(DoubleSupplier expression) {
+        float value = (float) expression.getAsDouble();
+        if (!Float.isFinite(value)) throw new IllegalArgumentException("Invalid animation delay");
+        return Math.max(0, value);
     }
 }

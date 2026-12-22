@@ -15,7 +15,7 @@ final class ClipPlayer {
     ClipPlayer(Viewer viewer, AnimationClip clip) {
         this.viewer = viewer;
         this.clip = clip;
-        clock = new ClipClock(clip.length(), clip.timing().loop());
+        clock = new ClipClock(clip.length(), clip.timing().loop(), 32);
         engine = viewer::number;
     }
 
@@ -26,13 +26,19 @@ final class ClipPlayer {
 
     void play(float delta, float weight, Viewer.Pose pose) {
         var timing = clip.timing();
-        boolean active = clock.seek(delta, () -> engine.value(timing.startDelay()), (previous, elapsed) -> {
+        viewer.query("delta_time", delta);
+        boolean active = clock.advance(delta, () -> engine.value(timing.startDelay()), (previous, elapsed) -> {
             viewer.query("anim_time", previous);
+            viewer.query("delta_time", elapsed);
             return timing.timeUpdate() == null ? previous + elapsed : engine.value(timing.timeUpdate());
-        }, () -> engine.value(timing.loopDelay()), (from, to) -> viewer.events(clip.events(), from, to));
+        }, () -> {
+            viewer.query("anim_time", clip.length());
+            return engine.value(timing.loopDelay());
+        }, (from, to) -> viewer.events(clip.events(), from, to));
+        viewer.query("delta_time", delta);
         finished = clock.completed();
         if (!active) return;
-        float time = clip.length() > 0 ? Math.min(clip.length(), clock.time()) : clock.time();
+        float time = clock.time();
         viewer.query("anim_time", time);
         pose.apply(clip, time, weight * engine.value(timing.weight()));
     }
