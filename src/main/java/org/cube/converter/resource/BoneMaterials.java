@@ -51,12 +51,12 @@ public final class BoneMaterials {
         int star = -1;
         int retry = 0;
         while (boneIndex < bone.length()) {
-            if (patternIndex < pattern.length() && pattern.charAt(patternIndex) == bone.charAt(boneIndex)) {
-                patternIndex++;
-                boneIndex++;
-            } else if (patternIndex < pattern.length() && pattern.charAt(patternIndex) == '*') {
+            if (patternIndex < pattern.length() && pattern.charAt(patternIndex) == '*') {
                 star = patternIndex++;
                 retry = boneIndex;
+            } else if (patternIndex < pattern.length() && pattern.charAt(patternIndex) == bone.charAt(boneIndex)) {
+                patternIndex++;
+                boneIndex++;
             } else if (star != -1) {
                 patternIndex = star + 1;
                 boneIndex = ++retry;
