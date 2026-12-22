@@ -1,4 +1,5 @@
-import { textureURL, type Preview } from "./preview";
+import { type Preview } from "./preview";
+import { textureURL } from "./textures";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 

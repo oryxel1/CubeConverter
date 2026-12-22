@@ -2,6 +2,22 @@ import { strToU8, zipSync, unzipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { Viewer } from "../src/runtime";
+import { textureURL } from "../src/textures";
+import type { Pack } from "../src/files";
+
+test("flat texture fallback honors explicit PNG and TGA references", () => {
+  const pack: Pack = {
+    models: [],
+    clips: [],
+    textures: [
+      { label: "foo.png", url: "png" },
+      { label: "foo.TGA", url: "tga" },
+    ],
+  };
+  expect(textureURL(pack, "textures/foo.png")).toBe("png");
+  expect(textureURL(pack, "textures/foo.tga")).toBe("tga");
+  expect(textureURL(pack, "textures/foo")).toBeUndefined();
+});
 
 test("compiled poses retain their matrices across animation samples", () => {
   const viewer = new Viewer(
@@ -1166,13 +1182,28 @@ test("a wrapped pack replaces geometry and loads TGA textures from a selected su
     ]),
   });
   await page.goto("/?example=pip");
-  await page.locator("input[type=file]").setInputFiles({
-    name: "winter.mcpack",
-    mimeType: "application/zip",
-    buffer: Buffer.from(pack),
+  const second = zipSync({
+    "manifest.json": strToU8(
+      JSON.stringify({
+        header: { uuid: "77cd4842-11ac-4f06-affe-c4d36c501fc9", version: [1, 0, 0] },
+        subpacks: [{ folder_name: "night" }],
+      }),
+    ),
   });
+  await page.locator("input[type=file]").setInputFiles([
+    { name: "winter.mcpack", mimeType: "application/zip", buffer: Buffer.from(pack) },
+    { name: "night.mcpack", mimeType: "application/zip", buffer: Buffer.from(second) },
+  ]);
   await expect(page.locator("small")).toContainText("geometry.base");
-  await page.getByLabel("Subpack 1").selectOption({ label: "Winter in HD" });
+  await expect(page.getByLabel("Subpack 1").locator("option").last()).toHaveText("Winter in HD");
+  // Select both variants in the same turn, before the first image finishes decoding.
+  await page.getByLabel(/^Subpack [12]/).evaluateAll((fields) => {
+    for (const field of fields) {
+      (field as HTMLSelectElement).selectedIndex = 1;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  await expect(page.getByLabel("Subpack 2")).toHaveValue("night");
   await expect(page.locator("small")).toContainText("geometry.winter");
   await expect(page.getByLabel("Texture", { exact: true }).locator("option:checked")).toContainText(
     "winter.tga",

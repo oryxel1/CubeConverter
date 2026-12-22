@@ -55,7 +55,10 @@ export async function read(files: File[], selected: string[] = []) {
         image = await canvas.convertToBlob();
       } else image = new Blob([bytes.slice()], { type: "image/png" });
       const url = URL.createObjectURL(image);
-      (pack.paths ??= {})[label.slice(0, -4)] = url;
+      const paths = (pack.paths ??= {});
+      const base = label.slice(0, -4);
+      paths[base] = url;
+      paths[base + label.slice(-4).toLowerCase()] = url;
       pack.textures.push({
         label,
         url,

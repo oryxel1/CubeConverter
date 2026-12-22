@@ -1,0 +1,22 @@
+import type { Pack } from "./files";
+
+export function textureURL(pack: Pack, path: string) {
+  path = path.replace(/\.(png|tga)$/i, (suffix) => suffix.toLowerCase());
+  const resource = path.match(/^([^:]+):(.+)$/);
+  if (resource) {
+    const url = pack.paths?.[`assets/${resource[1]}/textures/${resource[2]}`];
+    if (url) return url;
+    path = resource[2];
+  }
+  const exact = pack.paths?.[path];
+  if (exact) return exact;
+  const file = path.split("/").pop();
+  const explicit = /\.(png|tga)$/.test(path);
+  const matches = pack.textures.filter(({ label }) => {
+    const name = label.split("/").pop()!;
+    return (
+      name.replace(/\.(png|tga)$/i, (suffix) => (explicit ? suffix.toLowerCase() : "")) === file
+    );
+  });
+  return matches.length === 1 ? matches[0].url : undefined;
+}

@@ -9,7 +9,8 @@ import { mount, type Frame, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
 import { actorFor, flags, inputs as actorInputs } from "./actors";
-import { type Preview, prepare, pairedTexture, textureURL } from "./preview";
+import { type Preview, prepare, pairedTexture } from "./preview";
+import { textureURL } from "./textures";
 import { gallery } from "./example";
 import { defaults, downloadModel, ExportControls } from "./exports";
 import "./style.css";
@@ -124,6 +125,7 @@ function App() {
   const timeline = useRef<HTMLInputElement>(null);
   const clock = useRef<HTMLOutputElement>(null);
   const time = useRef(0);
+  const pending = useRef<{ files: FileList | File[]; selected?: string[] } | null>(null);
   const duration = session?.duration || (equipment > 0 && !composition ? 10 : 0);
 
   const visible = session?.display.active();
@@ -174,6 +176,7 @@ function App() {
     setPattern("*");
   }
   function open(next: Pack, push = true) {
+    pending.current = null;
     if (push) {
       const url = new URL(location.href);
       const id = exampleId(next);
@@ -192,9 +195,15 @@ function App() {
     return () => window.removeEventListener("popstate", back);
   }, []);
   async function load(files: FileList | File[], selected?: string[]) {
+    const request = { files, selected };
+    pending.current = request;
     try {
-      open(await read(Array.from(files), selected));
+      const result = await read(Array.from(files), selected);
+      if (pending.current !== request) return release(result);
+      open(result);
     } catch (e) {
+      if (pending.current !== request) return;
+      pending.current = null;
       setError(describeError(e));
     }
   }
@@ -519,7 +528,10 @@ function App() {
                       value={pack.variants!.selected[index] ?? ""}
                       onChange={(event) => {
                         const { files, selected } = pack.variants!;
-                        const next = selected.slice();
+                        const loading = pending.current;
+                        const next = (
+                          loading?.files === files ? (loading.selected ?? selected) : selected
+                        ).slice();
                         next[index] = event.target.value;
                         void load(files, next);
                       }}
