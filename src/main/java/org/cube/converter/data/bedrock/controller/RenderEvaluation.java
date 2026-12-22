@@ -4,8 +4,10 @@ import org.cube.converter.animation.Molang;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -25,14 +27,14 @@ public final class RenderEvaluation {
 
     public static <E extends Exception> Selection select(BedrockRenderController controller, Names<E> names,
                                                          Consumer<Map<String, String[]>> bind) throws E {
-        var arrays = new LinkedHashMap<String, String[]>();
+        var definitions = new LinkedHashMap<String, List<String>>();
         for (var group : List.of(controller.geometries(), controller.textures(), controller.materials())) {
-            for (var array : group) {
-                var values = new String[array.values().size()];
-                for (int i = 0; i < values.length; i++) values[i] = names.evaluate(array.values().get(i));
-                var key = array.name();
-                arrays.put(key.regionMatches(true, 0, "array.", 0, 6) ? key.substring(6) : key, values);
-            }
+            for (var array : group) definitions.put(key(array.name()), array.values());
+        }
+        var arrays = new LinkedHashMap<String, String[]>();
+        if (!definitions.isEmpty()) {
+            var resolver = new ArrayResolver<>(definitions, names);
+            for (var key : definitions.keySet()) arrays.put(key, resolver.resolve(key, 0));
         }
         bind.accept(arrays);
         String geometry = names.evaluate(controller.geometryExpression());
@@ -42,6 +44,52 @@ public final class RenderEvaluation {
             materials.put(assignment.pattern(), names.evaluate(assignment.expression()));
         }
         return new Selection(geometry, Collections.unmodifiableMap(materials));
+    }
+
+    private static String key(String name) {
+        return name.regionMatches(true, 0, "array.", 0, 6) ? name.substring(6) : name;
+    }
+
+    private static final class ArrayResolver<E extends Exception> {
+        private final Map<String, List<String>> definitions;
+        private final Map<String, String> keys = new HashMap<>();
+        private final Map<String, String[]> resolved = new HashMap<>();
+        private final Names<E> names;
+        // Bound extra slots copied through references, including repeated doubling.
+        private int remaining = 65536;
+
+        ArrayResolver(Map<String, List<String>> definitions, Names<E> names) {
+            this.definitions = definitions;
+            this.names = names;
+            for (String key : definitions.keySet()) keys.put(key.toLowerCase(Locale.ROOT), key);
+        }
+
+        String[] resolve(String name, int depth) throws E {
+            if (resolved.containsKey(name)) {
+                var values = resolved.get(name);
+                if (values == null) throw new IllegalArgumentException("Cyclic render array " + name);
+                return values;
+            }
+            if (depth >= 64) throw new IllegalArgumentException("Excessive render array nesting");
+            resolved.put(name, null);
+            var result = new ArrayList<String>();
+            for (String source : definitions.get(name)) {
+                String token = source.trim();
+                String target = token.regionMatches(true, 0, "array.", 0, 6)
+                        ? keys.get(token.substring(6).toLowerCase(Locale.ROOT)) : null;
+                if (target == null) {
+                    result.add(names.evaluate(source));
+                } else {
+                    var nested = resolve(target, depth + 1);
+                    remaining -= nested.length;
+                    if (remaining < 0) throw new IllegalArgumentException("Excessive render array expansion");
+                    Collections.addAll(result, nested);
+                }
+            }
+            var values = result.toArray(String[]::new);
+            resolved.put(name, values);
+            return values;
+        }
     }
 
     public static <E extends Exception> List<String> textures(BedrockRenderController controller, Names<E> names) throws E {

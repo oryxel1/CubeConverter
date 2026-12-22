@@ -14,19 +14,27 @@ public final class ControllerPlayback {
     private String current;
     private String outgoing;
     private float elapsed;
+    private boolean needsReset;
 
     public ControllerPlayback(AnimationController controller) {
         this.controller = controller;
     }
 
     public void reset() {
+        needsReset = false;
         current = outgoing = null;
         elapsed = 0;
     }
 
+    /**
+     * Host callbacks may have side effects that cannot be rolled back. If a callback throws,
+     * restore the host scope and call reset() before advancing this actor again.
+     */
     public <E extends Exception> Frame advance(float delta, Molang.Numbers<E> engine,
                                                BiConsumer<String, Float> variables) throws E {
         if (!Float.isFinite(delta) || delta < 0) throw new IllegalArgumentException("Invalid time step");
+        if (needsReset) throw new IllegalStateException("Reset controller playback after a failed update");
+        needsReset = true;
         if (current == null) {
             current = controller.initial();
             for (var script : controller.states().get(current).entry()) engine.evaluate(script);
@@ -57,6 +65,7 @@ public final class ControllerPlayback {
             }
         }
         sample(controller.states().get(current), 1 - oldWeight, engine, variables, animations);
+        needsReset = false;
         return new Frame(current, outgoing, oldWeight, shortest, List.copyOf(animations));
     }
 
