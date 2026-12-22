@@ -10,11 +10,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public record AnimationController(String initial, Map<String, State> states) {
-    public record Transition(String target, Expression condition) {}
-    public record Reference(String name, Expression weight) {}
+public record AnimationController(String initial, Map<String, State> states) implements ControllerPlayback.Definition {
+    public record Transition(String target, Expression condition) implements ControllerPlayback.Transition {}
+    public record Reference(String name, Expression weight) implements ControllerPlayback.Reference {}
     public record Point(float input, float output) {}
-    public record Variable(Expression input, List<Point> curve) {
+    public record Variable(Expression input, List<Point> curve) implements ControllerPlayback.Variable {
         public float remap(float value) {
             if (curve.isEmpty()) return value;
             Point left = curve.get(0);
@@ -30,7 +30,7 @@ public record AnimationController(String initial, Map<String, State> states) {
     }
 
     public record State(List<Reference> animations, List<Transition> transitions, Map<String, Variable> variables,
-                        List<String> entry, List<String> exit, float blend, boolean shortestPath) {}
+                        List<String> entry, List<String> exit, float blend, boolean shortestPath) implements ControllerPlayback.State {}
 
     public static AnimationController read(JsonObject source, int maxStates, int maxReferences) {
         var definitions = source.getAsJsonObject("states");

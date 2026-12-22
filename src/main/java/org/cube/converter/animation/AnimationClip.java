@@ -9,7 +9,7 @@ import java.util.Map;
 /** One named animation's body. Length is in seconds, zero for an untimed static pose. */
 public record AnimationClip(AnimationTiming timing, Map<String, BoneTrack> bones, AnimationEvents events, float length) {
     public static AnimationClip read(JsonObject source, int maxBones, int maxKeys, int maxEvents, float maxTime) {
-        var timing = AnimationTiming.read(source);
+        var timing = AnimationTimingReader.read(source);
         var events = AnimationEvents.read(source, false, maxEvents, maxTime);
         float end = events.end();
         var bones = new LinkedHashMap<String, BoneTrack>();
@@ -17,7 +17,7 @@ public record AnimationClip(AnimationTiming timing, Map<String, BoneTrack> bones
             var definitions = source.getAsJsonObject("bones");
             if (definitions.size() > maxBones) throw new IllegalArgumentException("Too many bones");
             for (var entry : definitions.entrySet()) {
-                var bone = BoneTrack.read(entry.getValue().getAsJsonObject(), maxKeys, maxTime);
+                var bone = BoneTrackReader.read(entry.getValue().getAsJsonObject(), maxKeys, maxTime);
                 bones.put(entry.getKey(), bone);
                 end = Math.max(end, Math.max(bone.position().end(), Math.max(bone.rotation().end(), bone.scale().end())));
             }

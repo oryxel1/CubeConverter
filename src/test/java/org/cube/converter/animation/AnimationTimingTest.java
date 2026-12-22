@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AnimationTimingTest {
     @Test
     void distinguishesHoldFromLoopAndDoesNotExecuteTheClock() {
-        var timing = AnimationTiming.read(JsonParser.parseString("""
+        var timing = AnimationTimingReader.read(JsonParser.parseString("""
                 {"loop":"hold_on_last_frame","anim_time_update":"q.anim_time + v.speed","start_delay":0.5}
                 """).getAsJsonObject());
         assertEquals(AnimationTiming.Loop.HOLD, timing.loop());
