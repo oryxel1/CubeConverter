@@ -13,6 +13,9 @@ export interface Model {
   select(geometry: string, pattern: string): Promise<string>;
   animate(body: string): Promise<number>;
   evaluate(source: string, time: number): Promise<number>;
+  setup(): Promise<string>;
+  equip(scripts: string): Promise<void>;
+  exportBlock(geometry: string): Promise<string>;
   exportGeometry(geometry: string): Promise<string>;
 }
 declare function cheerpOSAddStringFile(path: string, data: Uint8Array): void;

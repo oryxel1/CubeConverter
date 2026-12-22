@@ -11,6 +11,7 @@ interface Box {
   rotation: Point;
   inflate: number;
   boxUv: boolean;
+  instances: Record<string, string>;
   faces: Record<string, number[]>;
   turns: Record<string, number>;
 }
@@ -18,19 +19,25 @@ type Vertex = { position: Point; normal: Point; u: number; v: number };
 export interface Scene {
   name: string;
   size: { x: number; y: number };
+  bounds: {
+    visible_bounds_width?: number;
+    visible_bounds_height?: number;
+    visible_bounds_offset?: number[];
+  };
+  display: Record<string, { rotation: number[]; translation: number[]; scale: number[] }>;
   bones: { name: string; pivot: Point; parent: string; boxes: Box[]; polygons: Vertex[][] }[];
 }
 const vector = (p: Point) => new T.Vector3(p.x, p.y, p.z);
 
 // BoxGeometry stores four vertices per face in top-left, top-right, bottom-left, bottom-right order.
-function geometry(box: Box, atlas: Scene["size"]) {
+function geometry(box: Box, atlas: Scene["size"], instance: string) {
   const size = vector(box.size).addScalar(2 * box.inflate);
   const geo = new T.BoxGeometry(size.x, size.y, size.z);
   const uv = geo.attributes.uv;
   const indices: number[] = [];
   ["WEST", "EAST", "UP", "DOWN", "SOUTH", "NORTH"].forEach((face, i) => {
     const rect = box.faces[face];
-    if (!rect) return;
+    if (!rect || (box.instances[face] ?? "") !== instance) return;
     const [u, v, right, bottom] = rect;
     const turns =
       (Math.trunc((box.turns[face] ?? 0) / 90) % 4) +
@@ -204,6 +211,7 @@ function shade(material: Surface, layer: Layer, frame: Frame) {
 }
 
 function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = false) {
+  const overrides = new Map<string, string>();
   let signature = "",
     wire = false,
     hidden = new Set<string>();
@@ -237,36 +245,47 @@ function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = f
           node.matrixAutoUpdate = false;
           passes.push({ node, bone: bone.name, index: i, layer: l });
           root.add(node);
-          const id = layer.materials[bone.name] ?? "";
+
           for (const box of bone.polygons.length ? [...bone.boxes, undefined] : bone.boxes) {
-            const alias = box?.texture && preview.data?.textures?.[box.texture];
-            const named =
-              alias && preview.follow && pass === 0 ? textureURL(preview.pack, alias) : undefined;
-            const key = JSON.stringify([l, pass, id, named ? alias : ""]);
-            let entry = surfaces.get(key);
-            if (!entry) {
-              const material = surface(
-                preview,
-                id,
-                named ?? texture ?? preview.fallback,
-                unlit || layer.unlit,
-                pass > 0 || l > 0,
-                draw,
+            const groups = box
+              ? new Set(Object.keys(box.faces).map((side) => box.instances[side] ?? ""))
+              : [""];
+            for (const instance of groups) {
+              const id = preview.data?.materials?.[instance] ?? layer.materials[bone.name] ?? "";
+              const face =
+                instance && pass === 0
+                  ? (overrides.get(instance) ??
+                    textureURL(preview.pack, preview.data?.textures?.[instance] ?? instance))
+                  : undefined;
+              const alias = box?.texture && preview.data?.textures?.[box.texture];
+              const named =
+                alias && preview.follow && pass === 0 ? textureURL(preview.pack, alias) : undefined;
+              const key = JSON.stringify([l, pass, id, instance, named ? alias : ""]);
+              let entry = surfaces.get(key);
+              if (!entry) {
+                const material = surface(
+                  preview,
+                  id,
+                  face ?? named ?? texture ?? preview.fallback,
+                  unlit || layer.unlit,
+                  pass > 0 || l > 0,
+                  draw,
+                );
+                material.wireframe = wire;
+                entry = { material, layer: l };
+                surfaces.set(key, entry);
+              }
+              const mesh = new T.Mesh(
+                box ? geometry(box, data.size, instance) : polygons(bone.polygons),
+                entry.material,
               );
-              material.wireframe = wire;
-              entry = { material, layer: l };
-              surfaces.set(key, entry);
+              const priority = ++order;
+              mesh.renderOrder = priority;
+              mesh.onBeforeRender = () => {
+                mesh.material.polygonOffsetUnits = -Math.min(priority, 64) - pass - l;
+              };
+              node.add(mesh);
             }
-            const mesh = new T.Mesh(
-              box ? geometry(box, data.size) : polygons(bone.polygons),
-              entry.material,
-            );
-            const priority = ++order;
-            mesh.renderOrder = priority;
-            mesh.onBeforeRender = () => {
-              mesh.material.polygonOffsetUnits = -Math.min(priority, 64) - pass - l;
-            };
-            node.add(mesh);
           }
         });
       });
@@ -301,6 +320,11 @@ function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = f
   }
   return {
     update,
+    face(name: string, url?: string) {
+      if (url) overrides.set(name, url);
+      else overrides.delete(name);
+      signature = "";
+    },
     clear,
     visibility(names: Set<string>) {
       hidden = names;
@@ -322,7 +346,33 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
   const markers = new T.Group();
   const light = new T.DirectionalLight(0xfff4e4, 2.1);
   light.position.set(-4, 8, -6);
-  scene.add(root, equipment, markers, light, new T.AmbientLight(0xffffff, 1.9));
+  const stage = new T.Group();
+  const outline = new T.Box3Helper(new T.Box3(), 0xffb15e);
+  stage.add(root, equipment, markers, outline);
+  scene.add(stage, light, new T.AmbientLight(0xffffff, 1.9));
+  let context = "",
+    showBounds = false;
+  function presentation(data?: Scene) {
+    const t = data?.display[context];
+    stage.position.fromArray(t?.translation ?? [0, 0, 0]);
+    stage.scale.fromArray(t?.scale ?? [1, 1, 1]);
+    const [x, y, z] = t?.rotation ?? [0, 0, 0];
+    stage.rotation.set(
+      T.MathUtils.degToRad(x),
+      T.MathUtils.degToRad(y),
+      T.MathUtils.degToRad(z),
+      "XYZ",
+    );
+    const b = data?.bounds;
+    const w = b?.visible_bounds_width ?? 0,
+      h = b?.visible_bounds_height ?? 0;
+    outline.visible = showBounds && w > 0 && h > 0;
+    if (outline.visible)
+      outline.box.setFromCenterAndSize(
+        new T.Vector3().fromArray(b?.visible_bounds_offset ?? [0, 0, 0]).multiplyScalar(16),
+        new T.Vector3(w, h, w).multiplyScalar(16),
+      );
+  }
   let disposed = false,
     anchor = "",
     sound = false;
@@ -335,10 +385,12 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     itemActive = true;
   const axes = new Map<string, T.AxesHelper>();
   const anchors = new Map<string, T.Matrix4>();
-  const sounds = new Set<HTMLAudioElement>();
+  const sounds = new Map<HTMLAudioElement, Preview>();
+  let itemPreview: Preview | undefined;
+  const itemAnchors = new Map<string, T.Matrix4>();
   const sparks = new Map<
     T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>,
-    { end: number; locator?: string }
+    { end: number; locator?: string; source: Preview }
   >();
   let angle = 0,
     previousTime = 0;
@@ -390,37 +442,50 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     }
   }
 
-  function stopSounds() {
-    for (const audio of sounds) audio.pause();
-    sounds.clear();
+  function stopSounds(source?: Preview) {
+    for (const [audio, owner] of sounds)
+      if (!source || source === owner) {
+        audio.pause();
+        sounds.delete(audio);
+      }
   }
 
-  function effects(frame: Frame, time: number) {
+  function effects(
+    frame: Frame | null,
+    time: number,
+    source: Preview,
+    points: Map<string, T.Matrix4>,
+  ) {
     for (const [mesh, particle] of sparks) {
-      if (time < previousTime || time >= particle.end) {
-        scene.remove(mesh);
+      if (particle.source !== source) continue;
+      if (!frame || time < previousTime || time >= particle.end) {
+        stage.remove(mesh);
         mesh.geometry.dispose();
         mesh.material.dispose();
         sparks.delete(mesh);
       } else if (particle.locator) {
-        const matrix = anchors.get(particle.locator);
+        const matrix = points.get(particle.locator);
         if (matrix) mesh.position.setFromMatrixPosition(matrix);
       }
     }
-    if (time < previousTime) stopSounds();
+    if (!frame || time < previousTime) stopSounds(source);
+    if (!frame) return;
     for (const effect of frame.effects) {
       if (effect.kind === "sound") {
-        const name = preview.data?.sound_effects?.[effect.id] ?? effect.id;
-        const url = preview.pack.sounds?.[preview.pack.soundNames?.[name] ?? name];
+        const name = source.data?.sound_effects?.[effect.id] ?? effect.id;
+        const url = source.pack.sounds?.[source.pack.soundNames?.[name] ?? name];
         if (sound && url && sounds.size < 16) {
           const audio = new Audio(url);
-          sounds.add(audio);
+          sounds.set(audio, source);
           audio.onended = () => sounds.delete(audio);
           audio.play().catch(() => sounds.delete(audio));
         }
       } else if (sparks.size < 64) {
-        const id = preview.data?.particle_effects?.[effect.id] ?? effect.id;
-        const components = preview.pack.particles?.[id] as
+        const id =
+          source.data?.particle_effects?.[effect.id] ??
+          source.data?.particle_emitters?.[effect.id] ??
+          effect.id;
+        const components = source.pack.particles?.[id] as
           | Record<string, { color?: number[]; max_lifetime?: number }>
           | undefined;
         const rgb = components?.["minecraft:particle_appearance_tinting"]?.color;
@@ -435,13 +500,14 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
           new T.SphereGeometry(0.55, 8, 6),
           new T.MeshBasicMaterial({ color }),
         );
-        const matrix = anchors.get(effect.locator);
+        const matrix = points.get(effect.locator) ?? points.get("");
         if (matrix) spark.position.setFromMatrixPosition(matrix);
         sparks.set(spark, {
+          source,
           end: time + (lifetime > 0 ? Math.min(lifetime, 10) : 0.45),
           locator: effect.attached ? effect.locator : undefined,
         });
-        scene.add(spark);
+        stage.add(spark);
       }
     }
   }
@@ -450,7 +516,9 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     latest = frame;
     const layers = base.update(frame);
     position(frame, layers);
-    effects(frame, time);
+    presentation(preview.scenes.find((s) => s.name === layers[0]?.geometry));
+    effects(frame, time, preview, anchors);
+    if (time < previousTime && itemPreview) effects(null, time, itemPreview, itemAnchors);
     previousTime = time;
     draw();
     summary = layers
@@ -504,6 +572,21 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
   return {
     update,
     reset,
+    face(name: string, url?: string) {
+      base.face(name, url);
+      base.update(latest);
+      draw();
+    },
+    presentation(key: string, visible: boolean) {
+      context = key;
+      showBounds = visible;
+      presentation(
+        preview.follow && latest.layers
+          ? preview.scenes.find((s) => s.name === latest.layers?.[0]?.geometry)
+          : preview.scenes[0],
+      );
+      draw();
+    },
     summary: () => summary,
     finished: () => latest.finished,
     active: () => (preview.follow ? latest.layers?.[0] : undefined),
@@ -522,6 +605,8 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       if (!enable) stopSounds();
     },
     equip(name: string, part?: Preview, offset = 0) {
+      if (itemPreview) effects(null, previousTime, itemPreview, itemAnchors);
+      itemPreview = part;
       anchor = name;
       grip = offset;
       attached?.clear();
@@ -533,8 +618,19 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     },
     item(frame: Frame) {
       itemActive = frame.item !== "";
-      attached?.update(frame);
+      const layers = attached?.update(frame);
       equipment.visible = itemActive && anchors.has(anchor) && !latest.hideItem;
+      if (itemPreview && layers) {
+        itemAnchors.clear();
+        itemAnchors.set("", equipment.matrix);
+        for (const layer of layers)
+          for (const [name, local] of Object.entries(frame.locators[layer.geometry] ?? {}))
+            itemAnchors.set(
+              name,
+              new T.Matrix4().multiplyMatrices(equipment.matrix, new T.Matrix4().fromArray(local)),
+            );
+        effects(equipment.visible ? frame : null, previousTime, itemPreview, itemAnchors);
+      }
       draw();
     },
     visibility(names: Set<string>) {
@@ -560,6 +656,7 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
         mesh.material.dispose();
       }
       stopSounds();
+      outline.dispose();
       grid.dispose();
       renderer.dispose();
     },

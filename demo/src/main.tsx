@@ -5,7 +5,7 @@ import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Box, Boxes, Download, FileUp, Focus, Pause, Play, BookOpen } from "lucide-react";
 import { run, type Model } from "./runtime";
-import { mount, type Scene } from "./scene";
+import { mount, type Frame, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
 import { actorFor, flags, inputs as actorInputs } from "./actors";
@@ -55,6 +55,10 @@ function describeError(error: unknown) {
   }
 }
 
+function effectLabel(frame: Frame) {
+  return frame.effects.map((e) => [e.kind, e.id, e.locator].filter(Boolean).join(" · ")).join(", ");
+}
+
 function App() {
   const [pack, setPack] = useState<Pack>(selectedPack);
   const [model, setModel] = useState(0);
@@ -64,6 +68,9 @@ function App() {
   const automatic = !!actor && clip === pack.clips.length;
   const [values, setValues] = useState<Record<string, number>>({});
   const [follow, setFollow] = useState(true);
+  const [context, setContext] = useState("");
+  const [bounds, setBounds] = useState(false);
+  const [faces, setFaces] = useState<Record<string, number>>({});
   const [markers, setMarkers] = useState(false);
   const [sound, setSound] = useState(false);
   const [anchor, setAnchor] = useState("");
@@ -82,6 +89,7 @@ function App() {
   const [session, setSession] = useState<{
     java: Model;
     preview: Preview;
+    setup?: string;
     item?: { part: Preview; actor: ReturnType<typeof actorFor> };
     scenes: Scene[];
     display: Display;
@@ -118,6 +126,8 @@ function App() {
       paired >= 0
         ? paired
         : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
+    setContext("");
+    setFaces({});
     setManual(false);
     setComposition(undefined);
     setBound("");
@@ -187,7 +197,7 @@ function App() {
       time.current = 0;
       setState(pose.state);
       setLayer(display.summary());
-      setEvent(pose.effects.map((e) => e.kind + " · " + e.id).join(", "));
+      setEvent(effectLabel(pose));
       setSession({ preview, java, scenes, display, duration, sampled });
       setStatus("");
     }
@@ -202,6 +212,11 @@ function App() {
       display?.dispose();
     };
   }, [pack, model, texture, clip, follow, manual, composition]);
+  useEffect(() => session?.display.presentation(context, bounds), [session, context, bounds]);
+  useEffect(() => {
+    for (const [id, index] of Object.entries(faces))
+      session?.display.face(id, pack.textures[index]?.url);
+  }, [session, faces, pack]);
   useEffect(() => session?.display.markers(markers), [session, markers]);
   useEffect(() => session?.display.angle(angle), [session, angle]);
   useEffect(() => session?.display.sound(sound), [session, sound]);
@@ -213,8 +228,24 @@ function App() {
     setBinding("");
     setBound("");
     owner.display.equip(anchor || owner.display.anchors()[0]);
-    if (equipment < 0 || composition) return;
+    async function setup(scripts: string) {
+      if (!active || (owner.setup ?? "[]") === scripts) return;
+      owner.setup = scripts;
+      await run(() => owner.java.equip(scripts));
+      const pose = await sample(owner.java, owner.sampled.time, speed, owner.sampled.inputs);
+      if (!active) return;
+      owner.display.update(pose, owner.sampled.time);
+      setLayer(owner.display.summary());
+      setState(pose.state);
+      setEvent(effectLabel(pose));
+    }
     async function attach() {
+      if (
+        equipment < 0 ||
+        composition ||
+        (slot === "slot.armor.head" && owner.preview.options.hideArmor)
+      )
+        return setup("[]");
       const source = equipment === 0 ? gallery.sword : pack;
       const index = equipment === 0 ? 0 : equipment - 1;
       const itemActor = actorFor(source, index);
@@ -230,7 +261,9 @@ function App() {
       const resolved =
         bone && anchors.find((a) => a.toLowerCase() === ("Bone · " + bone).toLowerCase());
       const target = anchor || resolved || anchors[0];
-      if (!target) return;
+      if (!target) return setup("[]");
+      await setup(await run(() => part.java.setup()));
+      if (!active) return;
       const time = owner.sampled.time;
       const frame = await sample(
         part.java,
@@ -239,12 +272,13 @@ function App() {
         actorInputs(time, { ...values, ground_speed: speed }, itemActor),
       );
       if (!active) return;
-      if (slot === "slot.armor.head" && owner.preview.options.hideArmor) return;
+
       setBound(target);
       setBinding(frame.item ?? "");
       owner.item = { part, actor: itemActor };
       owner.display.equip(target, part, equipment === 0 ? 4 : 0);
       owner.display.item(frame);
+      if (frame.effects.length) setEvent(effectLabel(frame));
     }
     attach().catch((e) => {
       if (active) setError(describeError(e));
@@ -289,6 +323,7 @@ function App() {
           if (!active) return;
           session!.sampled = { time: previous, inputs };
           session!.display.update(pose, previous);
+          const events = [effectLabel(pose)];
           const item = session!.item;
           if (item) {
             const frame = await sample(
@@ -300,18 +335,14 @@ function App() {
             if (!active) return;
             if (item === session!.item) {
               session!.display.item(frame);
+              events.push(effectLabel(frame));
               setBinding(frame.item ?? "");
             }
           }
           if (pose.finished && playing) play(false);
           setState(pose.state);
           setLayer(session!.display.summary());
-          if (pose.effects.length)
-            setEvent(
-              pose.effects
-                .map((e) => [e.kind, e.id, e.locator].filter(Boolean).join(" · "))
-                .join(", "),
-            );
+          if (events.some(Boolean)) setEvent(events.filter(Boolean).join(", "));
         }
         const shown = session!.display.finished()
           ? duration
@@ -332,16 +363,30 @@ function App() {
       cancelAnimationFrame(frame);
     };
   }, [session, playing, duration, speed, values, automatic]);
-  async function download() {
+  const instances = [
+    ...new Set(
+      current?.bones.flatMap((b) => b.boxes.flatMap((box) => Object.values(box.instances))) ?? [],
+    ),
+  ];
+  async function download(block = false) {
     if (!session) return;
     try {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(
-        new Blob([await run(() => session.java.exportGeometry(current!.name))], {
-          type: "application/json",
-        }),
+        new Blob(
+          [
+            await run(() =>
+              block
+                ? session.java.exportBlock(current!.name)
+                : session.java.exportGeometry(current!.name),
+            ),
+          ],
+          {
+            type: "application/json",
+          },
+        ),
       );
-      a.download = "item.json";
+      a.download = block ? "block.json" : "item.json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) {
@@ -378,9 +423,13 @@ function App() {
               }}
             />
           </label>
-          <button disabled={!session} onClick={download}>
+          <button disabled={!session} onClick={() => download()}>
             <Download />
             Export Java
+          </button>
+          <button disabled={!session} onClick={() => download(true)}>
+            <Boxes />
+            Export block
           </button>
         </div>
         <Gallery pack={pack} open={open} />
@@ -512,7 +561,48 @@ function App() {
                 {event}
               </div>
             )}
+            {current && Object.keys(current.display).length > 0 && (
+              <label>
+                Display context
+                <select
+                  aria-label="Display context"
+                  value={context}
+                  onChange={(e) => setContext(e.target.value)}
+                >
+                  <option value="">Model</option>
+                  {Object.keys(current.display).map((key) => (
+                    <option key={key} value={key}>
+                      {key.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {current?.bounds.visible_bounds_width && current.bounds.visible_bounds_height ? (
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={bounds}
+                  onChange={(e) => setBounds(e.target.checked)}
+                />{" "}
+                Show visible bounds
+              </label>
+            ) : null}
             <Accordions defaultValue={["bones"]}>
+              {instances.length > 0 && (
+                <Accordion value="faces" title="Face materials">
+                  {instances.map((id) => (
+                    <Picker
+                      key={id}
+                      label={id}
+                      items={pack.textures}
+                      empty="Automatic"
+                      index={faces[id] ?? -1}
+                      onChange={(i) => setFaces({ ...faces, [id]: i })}
+                    />
+                  ))}
+                </Accordion>
+              )}
               <Accordion title="Attachments and effects" value="attachments">
                 <label className="toggle">
                   <input
@@ -755,7 +845,11 @@ function App() {
           <p>
             Export Java converts the first visible geometry’s bind pose to a Java item model for
             1.21.11+. Supply your own texture at <code>textures/item/preview.png</code>. Playback
-            and hidden bones only affect the preview.
+            and hidden bones only affect the preview. Export block uses the original model scale and
+            references textures under <code>block/</code>. Face materials use their instance names.
+            Use Face materials to preview a different PNG for each instance. Choose a display
+            context to inspect the transforms in the pack. Show visible bounds outlines the area the
+            pack declares for visibility checks.
           </p>
         </article>
       </main>

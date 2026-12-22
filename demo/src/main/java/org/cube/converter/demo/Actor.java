@@ -96,6 +96,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         states.clear();
         if (!started) scripts.initialize().forEach(viewer::number);
         started = true;
+        viewer.setupEquipment();
         scripts.pre_animation().forEach(viewer::number);
         for (var root : roots) {
             float weight = root.weight.isEmpty() ? 1 : engine.evaluate(root.weight);

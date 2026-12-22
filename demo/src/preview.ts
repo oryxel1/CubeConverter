@@ -33,7 +33,7 @@ async function mask(java: Model, alias: string, url: string) {
   ctx.drawImage(img, 0, 0);
   const pixels = ctx.getImageData(0, 0, width, height).data;
   let mask = "";
-  for (let i = 3; i < pixels.length; i += 4) mask += pixels[i] ? "1" : "0";
+  for (let i = 3; i < pixels.length; i += 4) mask += String.fromCharCode(pixels[i]);
   await run(() => java.texture(alias, width, height, mask));
 }
 

@@ -1,4 +1,5 @@
 import type { Pack } from "./files";
+import { runtime, run } from "./runtime";
 import { parse } from "jsonc-parser";
 import { index, revision } from "./vanilla.json";
 
@@ -11,6 +12,8 @@ type Description = {
   render_controllers?: (string | Record<string, string>)[];
   textures?: Record<string, string>;
   sound_effects?: Record<string, string>;
+  particle_emitters?: Record<string, string>;
+  materials?: Record<string, string>;
   particle_effects?: Record<string, string>;
   geometry?: Record<string, string>;
   animations?: Record<string, string>;
@@ -31,10 +34,8 @@ type Document = {
 
 export type Library = {
   actors: Document[];
-  renders: Record<string, unknown>;
+  files: Document[];
   materials: Document[];
-  controllers: Record<string, unknown>;
-  versions: Record<string, string>;
 };
 
 export function description(doc: Document) {
@@ -43,21 +44,12 @@ export function description(doc: Document) {
 
 export function collect(pack: Pack, doc: Document) {
   const entity = description(doc);
-  if (!entity && !doc.animation_controllers && !doc.render_controllers && !doc.materials) return;
-  const library = (pack.library ??= {
-    actors: [],
-    controllers: {},
-    versions: {},
-    renders: {},
-    materials: [],
-  } as Library);
+  const definitions = doc.animations || doc.animation_controllers || doc.render_controllers;
+  if (!entity && !definitions && !doc.materials) return;
+  const library: Library = (pack.library ??= { actors: [], files: [], materials: [] });
   if (entity) library.actors.push(doc);
-  if (doc.render_controllers) Object.assign(library.renders, doc.render_controllers);
+  if (definitions) library.files.push(doc);
   if (doc.materials) library.materials.push(doc);
-  for (const [id, controller] of Object.entries(doc.animation_controllers ?? {})) {
-    library.controllers[id] = controller;
-    library.versions[id] = doc.format_version ?? "1.10.0";
-  }
 }
 
 export function actorFor(pack: Pack, model: number) {
@@ -120,46 +112,27 @@ export async function resources(pack: Pack, actor: Document, playback: boolean) 
       Object.values(entry),
     ),
   ];
-  const needed = new Set(ids);
-  const clips = Object.fromEntries(
-    pack.clips.filter((c) => needed.has(c.label)).map((c) => [c.label, JSON.parse(c.body)]),
-  );
-  const { controllers, versions } = pack.library!;
+  const Viewer = await runtime;
+  const { files, materials } = pack.library!;
+  async function resolve(extra: Document[]) {
+    const input = JSON.stringify({ actors: [], files: [...extra, ...files], references: ids });
+    return JSON.parse(await run(() => Viewer.resolve(input)));
+  }
+  let graph = await resolve([]);
   const paths = new Set<string>();
-  for (const id of needed) {
+  for (const id of ids) {
     if (
-      Object.hasOwn(pack.library!.renders, id) ||
-      Object.hasOwn(controllers, id) ||
-      Object.hasOwn(clips, id)
+      Object.hasOwn(graph.render_controllers, id) ||
+      Object.hasOwn(graph.controllers, id) ||
+      Object.hasOwn(graph.clips, id)
     )
       continue;
     const path = locations.get(id);
     if (path) paths.add(path);
   }
   if (paths.size > 64) throw Error("Too many inherited resource files for this actor.");
-  const base: Pack = { models: [], textures: [], clips: [] };
-  const inherited: Record<string, unknown> = {};
-  for (const doc of await Promise.all([...paths].map(vanilla))) {
-    collect(base, doc);
-    for (const [id, body] of Object.entries(doc.animations ?? {}))
-      if (needed.has(id)) inherited[id] = body;
-  }
-  return JSON.stringify({
-    actor,
-    render_controllers: Object.fromEntries(
-      Object.entries({ ...base.library?.renders, ...pack.library!.renders }).filter(([id]) =>
-        needed.has(id),
-      ),
-    ),
-    materials: pack.library!.materials,
-    clips: { ...inherited, ...clips },
-    controllers: Object.fromEntries(
-      Object.entries({ ...base.library?.controllers, ...controllers }).filter(([id]) =>
-        needed.has(id),
-      ),
-    ),
-    versions: { ...base.library?.versions, ...versions },
-  });
+  if (paths.size) graph = await resolve(await Promise.all([...paths].map(vanilla)));
+  return JSON.stringify({ ...graph, actor, materials });
 }
 
 export const flags = {

@@ -9,6 +9,7 @@ import org.cube.converter.resource.ResourceLibrary;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -44,15 +45,55 @@ final class Library {
         });
         result.add("actors", entities);
         var files = new LinkedHashMap<String, JsonObject>();
-        for (var file : documents.getAsJsonArray("geometry"))
+        var geometries = new LinkedHashSet<String>();
+        var clips = new LinkedHashSet<String>();
+        for (var file : documents.getAsJsonArray("files")) {
+            var doc = file.getAsJsonObject();
             // ResourceStack sorts paths lexically. Preserve the order of the already layered documents.
-            files.put(String.format(Locale.ROOT, "%08d", files.size()), file.getAsJsonObject());
+            files.put(String.format(Locale.ROOT, "%08d", files.size()), doc);
+            if (doc.get("minecraft:geometry") instanceof JsonArray models) {
+                for (var model : models)
+                    geometries.add(model.getAsJsonObject().getAsJsonObject("description").get("identifier").getAsString());
+            }
+            for (String key : doc.keySet())
+                if (key.startsWith("geometry.")) geometries.add(key.split(":geometry[.]", 2)[0]);
+            if (doc.get("animations") instanceof JsonObject animations) clips.addAll(animations.keySet());
+        }
         var manifest = new PackManifest(new PackManifest.Id(new UUID(0, 0), "1"), List.of());
         var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, files)));
         var resolved = new JsonObject();
-        for (var id : documents.getAsJsonArray("inherited"))
-            library.geometry(id.getAsString()).ifPresent(model -> resolved.add(id.getAsString(), model.compile()));
+        for (var id : geometries) {
+            var doc = library.find("geometry", id).orElseThrow().value();
+            if (doc.has("minecraft:geometry") || doc.has(id)) resolved.add(id, doc);
+            else library.geometry(id).ifPresent(model -> {
+                var compiled = model.compile();
+                compiled.addProperty("studio:legacy", true);
+                resolved.add(id, compiled);
+            });
+        }
         result.add("geometry", resolved);
+        var animations = new JsonObject();
+        var controllers = new JsonObject();
+        var renders = new JsonObject();
+        var versions = new JsonObject();
+        if (documents.get("references") instanceof JsonArray references) {
+            clips.clear();
+            for (var reference : references) {
+                String id = reference.getAsString();
+                clips.add(id);
+                library.find("render_controllers", id).ifPresent(def -> renders.add(id, def.value()));
+                library.find("animation_controllers", id).ifPresent(def -> {
+                    controllers.add(id, def.value());
+                    var doc = files.get(def.path());
+                    versions.addProperty(id, doc.has("format_version") ? doc.get("format_version").getAsString() : "1.10.0");
+                });
+            }
+        }
+        for (var id : clips) library.find("animations", id).ifPresent(def -> animations.add(id, def.value()));
+        result.add("clips", animations);
+        result.add("controllers", controllers);
+        result.add("render_controllers", renders);
+        result.add("versions", versions);
         return result;
     }
 }

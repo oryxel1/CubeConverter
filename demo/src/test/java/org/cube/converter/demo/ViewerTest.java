@@ -214,10 +214,9 @@ class ViewerTest {
                   "geometry":{"default":"geometry.child"}}}},
                   {"minecraft:client_entity":{"description":{"identifier":"demo:a","min_engine_version":"9.0.0",
                   "geometry":{"default":"geometry.future"}}}}]],
-                 "geometry":[{"geometry.base":{"texturewidth":16,"textureheight":16,
+                 "files":[{"geometry.base":{"texturewidth":16,"textureheight":16,
                    "bones":[{"name":"body","pivot":[0,0,0]}]}},
-                   {"geometry.child:geometry.base":{"bones":[{"name":"head","pivot":[0,1,0]}]}}],
-                 "inherited":["geometry.child"]}
+                   {"geometry.child:geometry.base":{"bones":[{"name":"head","pivot":[0,1,0]}]}}]}
                 """)).getAsJsonObject();
         var entity = result.getAsJsonArray("actors").get(0).getAsJsonObject()
                 .getAsJsonObject("minecraft:client_entity").getAsJsonObject("description");
@@ -317,5 +316,97 @@ class ViewerTest {
         assertEquals(JsonParser.parseString("""
                 {"geometry.test":["a"],"geometry.part":["b"]}
                 """), JsonParser.parseString(viewer.bindings()));
+    }
+
+    @Test
+    void parentSetupRunsOnTheHostBeforeAnimationAndClearsOnUnequip() {
+        var host = actorViewer();
+        host.actor("""
+                {"actor":{"minecraft:client_entity":{"description":{"identifier":"demo:host",
+                 "animations":{"move":"animation.move"},"scripts":{"initialize":["v.grip = 0;"],"pre_animation":["v.height = v.grip + 1;"],"animate":["move"]}}}},
+                 "clips":{"animation.move":{"loop":true,"bones":{"arm":{"position":[0,"v.height",0]}}}},
+                 "controllers":{}}
+                """);
+        var item = new Viewer(PART, 0);
+        item.actor("""
+                {"actor":{"minecraft:attachable":{"description":{"identifier":"demo:tool",
+                 "scripts":{"parent_setup":["v.grip = 2 * q.ground_speed;"]}}}}}
+                """);
+        assertEquals(1, height(host, 0, "{}"));
+        host.equip(item.setup());
+        assertEquals(3, height(host, 0, "{}"));
+        assertEquals(3, height(host, 1, "{}"));
+        host.equip("[]");
+        assertEquals(1, height(host, 1, "{}"));
+    }
+
+    @Test
+    void differentFilesOverrideByIdentifierAndKeepTheWinningControllerVersion() {
+        var catalog = JsonParser.parseString(Viewer.resolve("""
+                {"actors":[],"references":["animation.a","controller.animation.a","controller.render.a"],
+                 "files":[{"format_version":"1.8.0","animation_controllers":{"controller.animation.a":{"initial_state":"old"}},
+                   "animations":{"animation.a":{"animation_length":1}},
+                   "render_controllers":{"controller.render.a":{"geometry":"Geometry.old"}}},
+                 {"format_version":"1.20.0","animation_controllers":{"controller.animation.a":{"initial_state":"new"}},
+                   "animations":{"animation.a":{"animation_length":2}},
+                   "render_controllers":{"controller.render.a":{"geometry":"Geometry.new"}}}]}
+                """)).getAsJsonObject();
+        assertEquals("1.20.0", catalog.getAsJsonObject("versions").get("controller.animation.a").getAsString());
+        assertEquals("new", catalog.getAsJsonObject("controllers").getAsJsonObject("controller.animation.a")
+                .get("initial_state").getAsString());
+        assertEquals(2, catalog.getAsJsonObject("clips").getAsJsonObject("animation.a").get("animation_length").getAsInt());
+        assertEquals("Geometry.new", catalog.getAsJsonObject("render_controllers").getAsJsonObject("controller.render.a")
+                .get("geometry").getAsString());
+    }
+
+    @Test
+    void legacyLocatorKeepsItsOffsetButIgnoresModernRotation() {
+        String bone = """
+                {"name":"body","pivot":[2,1,0],"locators":{"grip":{"offset":[3,4,0],"rotation":[0,0,90]}}}
+                """;
+        var legacy = new Viewer("{\"geometry.test\":{\"bones\":[" + bone + "]}}", 0);
+        var modern = new Viewer("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.test"},"bones":[%s]}]}
+                """.formatted(bone), 0);
+        for (var viewer : new Viewer[]{legacy, modern}) {
+            var matrix = JsonParser.parseString(viewer.draw(0, 0, "{}")).getAsJsonObject()
+                    .getAsJsonObject("locators").getAsJsonObject("geometry.test").getAsJsonArray("grip");
+            assertEquals(3, matrix.get(12).getAsFloat());
+            assertEquals(4, matrix.get(13).getAsFloat());
+            assertEquals(viewer == legacy ? 1 : 0, matrix.get(0).getAsFloat(), .001f);
+        }
+    }
+
+    @Test
+    void textureMeshUsesUnsignedAlphaAtTheExtrusionThreshold() {
+        var viewer = new Viewer("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.test","texture_width":4,"texture_height":1},
+                 "bones":[{"name":"root","texture_meshes":["icon"]}]}]}
+                """, 0);
+        viewer.texture("icon", 4, 1, new String(new char[]{0, 1, 2, 255}));
+        var boxes = JsonParser.parseString(viewer.scene()).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject().getAsJsonArray("boxes");
+        assertEquals(2, boxes.size());
+        assertEquals(2, boxes.get(0).getAsJsonObject().getAsJsonObject("position").get("x").getAsFloat());
+    }
+
+    @Test
+    void blockExportKeepsFaceBindingsAndOriginalDimensionsWithoutItemTransforms() {
+        var viewer = new Viewer("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.test","texture_width":16,"texture_height":16},
+                 "item_display_transforms":{"gui":{"rotation":[0,0,90],"rotation_pivot":[1,0,0]}},
+                 "bones":[{"name":"body","cubes":[{"origin":[0,-32,0],"size":[2,96,2],
+                 "uv":{"north":{"uv":[0,0],"material_instance":"trim"}}}]}]}]}
+                """, 0);
+        var display = JsonParser.parseString(viewer.scene()).getAsJsonObject().getAsJsonObject("display");
+        var shift = display.getAsJsonObject("gui").getAsJsonArray("translation");
+        assertEquals(1, shift.get(0).getAsFloat(), .001f);
+        assertEquals(-1, shift.get(1).getAsFloat(), .001f);
+        var block = JsonParser.parseString(viewer.exportBlock("geometry.test")).getAsJsonObject();
+        assertTrue(!block.has("display"));
+        assertEquals("block/trim", block.getAsJsonObject("textures").get("material_trim").getAsString());
+        var element = block.getAsJsonArray("elements").get(0).getAsJsonObject();
+        assertEquals(96, element.getAsJsonArray("to").get(1).getAsFloat() - element.getAsJsonArray("from").get(1).getAsFloat());
+        assertEquals("#material_trim", element.getAsJsonObject("faces").getAsJsonObject("north").get("texture").getAsString());
     }
 }

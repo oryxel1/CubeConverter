@@ -10,12 +10,14 @@ import org.cube.converter.animation.BoneTrack;
 import org.cube.converter.animation.ChannelSampler;
 import org.cube.converter.animation.Expression.Constant;
 import org.cube.converter.animation.Expression.Script;
+import org.cube.converter.converter.BlockExporter;
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.data.bedrock.BedrockEntityData;
 import org.cube.converter.data.bedrock.BedrockEntityOptions;
 import org.cube.converter.geometry.PoseTransforms;
 import org.cube.converter.model.GeometryQueries;
 import org.cube.converter.model.element.BoneGeometry;
+import org.cube.converter.model.element.BoneTransforms;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.model.element.TextureMeshExtruder;
@@ -68,6 +70,9 @@ public final class Viewer {
     private BedrockEntityOptions options = BedrockEntityOptions.EMPTY;
     private String hideHeldItems;
     private Actor actor;
+    private List<String> parentSetup = List.of();
+    private List<String> equippedSetup = List.of();
+    private final Set<String> legacy = new HashSet<>();
     private float previous;
     private float distance;
     private MutableObjectBinding variables = new MutableObjectBinding();
@@ -82,8 +87,16 @@ public final class Viewer {
 
     public static String resolve(String input) { return Library.resolve(input).toString(); }
 
+    private BedrockGeometryModel read(String document, int index) {
+        var source = JsonParser.parseString(document).getAsJsonObject();
+        var geometry = BedrockGeometryModel.fromJson(source).get(index);
+        if (!source.has("minecraft:geometry") || source.has("studio:legacy"))
+            legacy.add(geometry.getIdentifier());
+        return geometry;
+    }
+
     public void variant(String document, int index) {
-        selected = BedrockGeometryModel.fromJson(document).get(index);
+        selected = read(document, index);
         models.put(selected.getIdentifier(), selected);
         resolvePivots();
     }
@@ -97,6 +110,7 @@ public final class Viewer {
         surfaces = new Surfaces(this, scope, data, resources);
         options = data.getOptions();
         hideHeldItems = data.getScripts().hideHeldItems();
+        parentSetup = data.getScripts().parentSetup();
         resolvePivots();
     }
 
@@ -109,6 +123,23 @@ public final class Viewer {
             if (alias.startsWith("geometry.")) alias = alias.substring(9);
             pivots = GeometryQueries.pivots(models.getOrDefault(data.getGeometries().getOrDefault(alias, id), model));
         }
+    }
+
+    public String setup() {
+        return JSON.toJson(parentSetup);
+    }
+
+    public void equip(String scripts) {
+        var values = new ArrayList<String>();
+        for (var script : JsonParser.parseString(scripts).getAsJsonArray()) values.add(script.getAsString());
+        if (!values.equals(equippedSetup)) {
+            equippedSetup = List.copyOf(values);
+            previous = Float.POSITIVE_INFINITY;
+        }
+    }
+
+    void setupEquipment() {
+        equippedSetup.forEach(this::number);
     }
 
     public String options() {
@@ -167,7 +198,7 @@ public final class Viewer {
     }
 
     public Viewer(String document, int index) {
-        model = BedrockGeometryModel.fromJson(document).get(index);
+        model = read(document, index);
         selected = model;
         models.put(model.getIdentifier(), model);
         pivots = GeometryQueries.pivots(model);
@@ -215,15 +246,16 @@ public final class Viewer {
     }
 
     private record Box(Position3V position, Position3V size, Position3V pivot, Position3V rotation, float inflate,
-                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv, String texture) {}
+                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv, String texture,
+                       Map<Direction, String> instances) {}
     private record Bone(String name, String parent, Position3V pivot, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
-    private record Scene(String name, Position2V size, List<Bone> bones) {}
+    private record Scene(String name, Position2V size, JsonObject bounds, JsonObject display, List<Bone> bones) {}
 
     private static Box box(Cube cube) {
         var uv = cube.getUvMap().clone();
         if (cube.isMirror()) uv.mirrorForJava();
         return new Box(cube.getPosition(), cube.getSize(), cube.getPivot(), cube.getRotation(),
-                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, null);
+                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, null, uv.getMaterialInstances());
     }
 
     /** The browser decodes the selected PNG. Only its opacity is needed for extrusion. */
@@ -231,7 +263,7 @@ public final class Viewer {
         if (width <= 0 || height <= 0 || width > 512 || height > 512 || mask.length() != width * height)
             throw new IllegalArgumentException("Invalid texture mesh mask");
         var sprite = new BedrockGeometryModel.Sprite(width, height,
-                (x, y) -> mask.charAt(y * width + x) == '1' ? 255 : 0);
+                (x, y) -> mask.charAt(y * width + x));
         for (var bone : selected.getParents())
             for (var mesh : bone.getGeometry().textureMeshes())
                 if (alias.isEmpty() || alias.equals(mesh.texture()))
@@ -253,14 +285,17 @@ public final class Viewer {
                 for (var face : Direction.values())
                     faces.put(face, new Float[]{pixel.u(), pixel.v(), pixel.u(), pixel.v()});
                 boxes.add(new Box(pixel.origin(), pixel.size(), mesh.position(), mesh.rotation(),
-                        0, faces, Map.of(), false, mesh.texture()));
+                        0, faces, Map.of(), false, mesh.texture(), Map.of()));
             }
         }
         return boxes;
     }
 
     public String scene() {
-        return JSON.toJson(new Scene(selected.getIdentifier(), selected.getTextureSize(), selected.getParents().stream()
+        var display = new JsonObject();
+        selected.getItemDisplayTransforms().forEach((key, transform) -> display.add(key, transform.toJava()));
+        return JSON.toJson(new Scene(selected.getIdentifier(), selected.getTextureSize(),
+                selected.getVisibleBounds(), display, selected.getParents().stream()
                 .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), boxes(bone),
                         bone.getGeometry().neverRender() ? List.of() : bone.getGeometry().polygons(
                                 selected.getTextureSize().getX(), selected.getTextureSize().getY(), 65536, 65536))).toList()));
@@ -370,8 +405,9 @@ public final class Viewer {
                 actor.reset();
                 throw failure;
             }
-        } else if (player != null) {
-            player.play(delta, 1, pose);
+        } else {
+            setupEquipment();
+            if (player != null) player.play(delta, 1, pose);
         }
         return JSON.toJson(pose.render());
     }
@@ -489,10 +525,12 @@ public final class Viewer {
                     var matrix = new Matrix4f(world(bone, parents, cache, 0)).scaleLocal(rootScale.x, rootScale.y, rootScale.z);
                     matrix.get(matrices[i++]);
                     bone.getGeometry().locators().forEach((name, locator) -> {
-                        var p = locator.offset();
-                        var r = locator.rotation();
-                        var attachment = new PoseTransforms.Attachment(p.getX(), p.getY(), p.getZ(),
-                                -r.getX(), r.getY(), -r.getZ(), locator.ignoreInheritedScale()).transform(matrix);
+                        var pivot = bone.getPivot();
+                        var local = BoneTransforms.resolve(pivot, locator, !legacy.contains(geometry.getIdentifier()));
+                        // The preview uses model-space Y-up matrices, while resolve returns pivot-relative Y-down values.
+                        var attachment = new PoseTransforms.Attachment(pivot.getX() + local.x(),
+                                pivot.getY() - local.y(), pivot.getZ() + local.z(), -local.rotationX(),
+                                local.rotationY(), -local.rotationZ(), local.ignoreScale()).transform(matrix);
                         if (attachment != null) points.put(name, attachment.get(new float[16]));
                     });
                 }
@@ -507,7 +545,30 @@ public final class Viewer {
         }
     }
 
+    private Map<String, String> faceTextures(BedrockGeometryModel geometry, String prefix) {
+        var result = new LinkedHashMap<String, String>();
+        for (var bone : geometry.getParents()) {
+            for (var cube : bone.getCubes().values()) {
+                for (String id : cube.getUvMap().getMaterialInstances().values()) {
+                    if (id.isBlank() || id.equals("*")) continue;
+                    result.computeIfAbsent(id, key -> prefix + (key.matches("[a-z0-9_-]+") ? key : "face_" + result.size()));
+                }
+            }
+        }
+        return result;
+    }
+
+    public String exportBlock(String geometry) {
+        var source = models.get(geometry);
+        var textures = new EnumMap<Direction, String>(Direction.class);
+        for (var side : Direction.values()) textures.put(side, "block/preview");
+        return BlockExporter.export(source, textures, faceTextures(source, "block/")).model().toString();
+    }
+
     public String exportGeometry(String geometry) {
-        return models.get(geometry).toJavaItemModel("item/preview", RotationType.POST_1_21_11).compile().toString();
+        var source = models.get(geometry);
+        var item = source.toJavaItemModel("item/preview", RotationType.POST_1_21_11);
+        item.getMaterialTextures().putAll(faceTextures(source, "item/"));
+        return item.compile().toString();
     }
 }
