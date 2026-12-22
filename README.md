@@ -41,10 +41,36 @@ Use the named artifact. The JitPack repository dependency (`com.github.AlexProgr
 The two artifacts define the same CubeConverter classes and cannot share a classpath.
 Existing dependencies pinned to commits on the `vv-json` branch remain valid.
 
-Run `./gradlew build publishToMavenLocal` to build and test both artifacts with Java 17 or later.
-The build generates the ViaVersion sources and tests under `vv-json/build/` by replacing the Gson package name.
-Edit `src/main/java` and `src/test/java` to change either artifact.
-The ViaVersion source JAR contains the generated sources used by its compiler.
+### Modules
+
+For the existing conversion API, keep one distribution dependency. Each distribution includes all six runtime modules.
+If you use individual modules instead, omit both distributions to avoid duplicate classes.
+
+| Module | Use |
+| --- | --- |
+| `core` | Directions, primitive types and matrix decomposition |
+| `geometry` | Mesh extrusion, model fitting and pose transforms |
+| `molang-api` | Expression values and host evaluator interfaces |
+| `animation` | Keyframes, sampling, animation graphs and playback |
+| `render` | Render arrays, material inheritance, bone patterns and surface rules |
+| `resources` | Pack order, file overrides and entity version selection |
+
+These modules use neither Gson nor ViaVersion. The optional `molang` interpreter runs on Java 17.
+The optional `molang-modern` compiler requires Java 25. Neither distribution includes an engine.
+
+For standard Gson, `model-json` provides the existing JSON-backed geometry types.
+Use `java-export` to convert an `ExportGeometry` to an item or block without a Bedrock parser.
+Use `bedrock-json` for Bedrock parsing, resource documents and the existing model conversion methods.
+It depends on `java-export` because `BedrockGeometryModel.toJavaItemModel` returns a Java model.
+
+Run `./gradlew build publishToMavenLocal` to test and install the modules locally.
+The build compiles each shared runtime module once. It generates ViaVersion sources from the three JSON modules.
+Edit the original module sources and the distribution tests in `src/test/java`.
+Both distribution test suites run against packaged JARs.
+
+For code that used the unreleased readers, call `ExpressionReader.read`, `AnimationTimingReader.read`,
+`BoneTrackReader.read` or `PackManifestReader.read` in the same package as the corresponding value type.
+The parser and conversion calls from 1.4.1 stay the same.
 
 Render controllers now expose ordered material declarations through `materialAssignments()`.
 Use this accessor when evaluating overrides because a pattern can occur more than once.

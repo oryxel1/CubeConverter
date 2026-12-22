@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.ItemDisplayTransform;
 import org.cube.converter.model.element.Parent;
+import org.cube.converter.converter.ExportGeometry;
 import org.cube.converter.converter.FormatConverter;
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.model.GeneralModel;
@@ -24,9 +25,9 @@ import java.util.Map;
 import java.util.function.IntBinaryOperator;
 
 @Getter
-public final class BedrockGeometryModel extends GeneralModel {
+public final class BedrockGeometryModel extends GeneralModel implements ExportGeometry {
     /** Optional sprite data for Java export. Alpha takes (x, y) and returns 0 through 255. */
-    public record Sprite(int width, int height, IntBinaryOperator alpha) {
+    public record Sprite(int width, int height, IntBinaryOperator alpha) implements ExportGeometry.Sprite {
         public Sprite {
             if (width <= 0 || height <= 0 || alpha == null) throw new IllegalArgumentException("Invalid sprite");
         }

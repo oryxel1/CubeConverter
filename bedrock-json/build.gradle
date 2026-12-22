@@ -1,0 +1,10 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Bedrock parsers and compatibility entry points'
+
+dependencies {
+    api project(':java-export')
+    api project(':animation')
+    api project(':render')
+    api project(':resources')
+}

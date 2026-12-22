@@ -5,13 +5,12 @@ import org.cube.converter.model.element.BoneGeometry.TextureMesh;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
 import org.cube.converter.model.element.TextureMeshExtruder;
-import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
 import org.cube.converter.util.element.Direction;
 import org.cube.converter.util.element.Position3V;
 import org.cube.converter.util.element.UVMap;
 
 final class TextureMeshExporter {
-    static void append(Parent parent, BedrockGeometryModel geometry) {
+    static void append(Parent parent, ExportGeometry geometry) {
         float width = geometry.getTextureSize().getX();
         float height = geometry.getTextureSize().getY();
         int index = parent.getCubes().size();
