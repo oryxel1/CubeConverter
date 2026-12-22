@@ -180,7 +180,10 @@ public class FormatConverter {
 
         // Position and size round independently before the client adds them.
         // Leave room for that last addition at the inclusive coordinate limit.
-        scale(model, scale < 1 ? Math.nextDown(scale) : scale);
+        final float factor = scale < 1 ? Math.nextDown(scale) : scale;
+        if (!(factor > 0) || !Float.isFinite(1F / factor))
+            throw new IllegalArgumentException("Unrepresentable model fitting scale");
+        scale(model, factor);
         return model;
     }
 
