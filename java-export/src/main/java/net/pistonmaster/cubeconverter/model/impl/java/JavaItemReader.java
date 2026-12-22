@@ -5,6 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.JsonOutput;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
@@ -138,20 +142,49 @@ final class JavaItemReader {
         return data.has("origin") ? new Vec3(data.getAsJsonArray("origin")).add(-8, 0, -8) : new Vec3(0, 8, 0);
     }
 
+    record Bounds(Vec3 from, Vec3 to) {
+        Vec3 size() { return to.subtract(from); }
+    }
+
+    static final JsonCodec<Bounds> BOUNDS = JsonCodec.object(
+            GeometryCodecs.VEC3.fieldOf("from", Bounds::from).defaultFrom(Vec3::zero),
+            GeometryCodecs.VEC3.fieldOf("to", Bounds::to).defaultFrom(Vec3::zero), Bounds::new);
+
+    record Pose(Vec3 pivot, Vec3 angles, String axis) {
+        private static float angle(JsonInput in, String axis) {
+            if (axis.equals(in.text("axis"))) return in.get("angle", JsonCodecs.NUMBER);
+            return in.get(axis, JsonCodecs.NUMBER, 0F);
+        }
+
+        static final JsonCodec<Pose> CODEC = JsonCodec.of((out, pose) -> {
+            var angles = pose.angles;
+            var value = JsonOutput.object();
+            if (pose.axis == null) {
+                value.put("x", JsonCodecs.FLOAT, angles.getX()).put("y", JsonCodecs.FLOAT, angles.getY())
+                        .put("z", JsonCodecs.FLOAT, angles.getZ());
+            } else {
+                float angle = angles.getX() != 0 ? angles.getX() : angles.getY() != 0 ? angles.getY() : angles.getZ();
+                value.put("angle", JsonCodecs.FLOAT, angle).put("axis", JsonCodecs.STRING, pose.axis);
+            }
+            out.write(value.put("origin", GeometryCodecs.VEC3, pose.pivot.withJavaOffset()).build());
+        }, in -> new Pose(JavaItemReader.pivot(in.object()),
+                new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")));
+    }
+
     // Reversing the X reflection and model offset can round fractional coordinates twice.
     static boolean unchangedBounds(Cube cube, JsonObject original) {
-        final Vec3 from = new Vec3(original.getAsJsonArray("from"));
-        final Vec3 size = new Vec3(original.getAsJsonArray("to")).subtract(from);
+        var bounds = BOUNDS.decode(original);
+        var size = bounds.size();
         return size.subtract(cube.getSize()).isZero()
-                && from.asBedrockPosition(size).subtract(cube.getPosition()).isZero();
+                && bounds.from().asBedrockPosition(size).subtract(cube.getPosition()).isZero();
     }
 
     private static void add(JavaItemModel item, Bone parent, int index, JsonObject element) {
-        final Vec3 from = new Vec3(element.getAsJsonArray("from"));
-        final Vec3 to = new Vec3(element.getAsJsonArray("to"));
-        final Vec3 size = to.subtract(from);
-        final JsonObject pose = element.has("rotation") ? element.getAsJsonObject("rotation") : new JsonObject();
-        final Vec3 angles = new Vec3(angle(pose, "x"), angle(pose, "y"), angle(pose, "z"));
+        var bounds = BOUNDS.decode(element);
+        var from = bounds.from();
+        var to = bounds.to();
+        var size = bounds.size();
+        var pose = Pose.CODEC.decode(JsonInput.root(element).objectOrEmpty("rotation"));
         final UVMap map = UVMap.fromPerfaceUV(new JsonObject());
         final Map<Direction, Float[]> implicit = new EnumMap<>(Direction.class);
         final JsonObject saved = element.deepCopy();
@@ -179,7 +212,7 @@ final class JavaItemReader {
             if (!face.has("uv")) implicit.put(direction, uv.clone());
             if (face.has("rotation")) map.getUvRotation().put(direction, face.get("rotation").getAsFloat());
         }
-        final Cube cube = new Cube(pivot(pose), from.asBedrockPosition(size), size, angles, false, map);
+        final Cube cube = new Cube(pose.pivot(), from.asBedrockPosition(size), size, pose.angles(), false, map);
         if (!implicit.isEmpty()) item.imported.implicitUvs.put(cube, implicit);
         cube.setParent(parent.getName());
         parent.getCubes().put(index, cube);
@@ -192,11 +225,6 @@ final class JavaItemReader {
         if (defaults == null || !Arrays.equals(defaults.get(side), current)) return null;
         final Vec3 from = cube.getPosition().asJavaPosition(cube.getSize());
         return defaultUv(side, from, from.add(cube.getSize()));
-    }
-
-    private static float angle(JsonObject pose, String axis) {
-        if (pose.has("axis") && axis.equals(pose.get("axis").getAsString())) return pose.get("angle").getAsFloat();
-        return pose.has(axis) ? pose.get(axis).getAsFloat() : 0;
     }
 
     private static Float[] defaultUv(Direction side, Vec3 a, Vec3 b) {

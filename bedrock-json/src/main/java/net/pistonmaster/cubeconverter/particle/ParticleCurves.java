@@ -21,8 +21,11 @@
 
 package net.pistonmaster.cubeconverter.particle;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -104,23 +107,37 @@ public final class ParticleCurves<C> {
         return context -> constant;
     }
 
+    private sealed interface Nodes permits ChainNodes, SimpleNodes {}
+    private record ChainNodes(List<Node> points) implements Nodes {}
+    private record SimpleNodes(JsonArray values) implements Nodes {}
+
+    private static final JsonDecoder<Float> PARAMETER = in -> {
+        if (!in.value().isJsonPrimitive() || in.value().getAsJsonPrimitive().isBoolean()) throw in.expected("number");
+        return JsonCodecs.NUMBER.decode(in);
+    };
+    private static final JsonDecoder<List<Node>> POINTS = JsonCodecs.INPUT.entries((key, in) -> {
+        float time = Float.parseFloat(key);
+        if (!Float.isFinite(time)) throw in.expected("finite time");
+        float center = in.get("value", PARAMETER, 0F), slope = in.get("slope", PARAMETER, 0F);
+        return new Node(time, in.get("left_value", PARAMETER, center), in.get("right_value", PARAMETER, center),
+                in.get("left_slope", PARAMETER, slope), in.get("right_slope", PARAMETER, slope));
+    });
+    private static final JsonDecoder<SimpleNodes> SIMPLE = in -> new SimpleNodes(in.field("nodes").array());
+    private static final JsonDecoder<Nodes> NODES = JsonDecoder.dispatch("type",
+            Map.<String, JsonDecoder<? extends Nodes>>of(
+            "linear", SIMPLE, "catmull_rom", SIMPLE, "bezier", in -> {
+                var nodes = SIMPLE.decode(in);
+                if (nodes.values.size() != 4) throw in.field("nodes").expected("four control points");
+                return nodes;
+            },
+            "bezier_chain", in -> new ChainNodes(in.get("nodes", POINTS).stream()
+                    .sorted(Comparator.comparingDouble(Node::time)).toList())));
+
     private static <C> Curve<C> readCurve(JsonObject value, Compiler<C> compiler) throws IOException {
-        final String type = value.get("type").getAsString();
+        var nodes = NODES.decode(value);
         final var input = input(compiler, value.get("input"), 0);
-        if (type.equals("bezier_chain")) {
-            final JsonObject nodes = value.getAsJsonObject("nodes");
-            if (nodes == null) throw new IOException("Invalid Bezier chain nodes");
-            final List<Node> points = new ArrayList<>();
-            for (final var entry : nodes.entrySet()) {
-                final float time = Float.parseFloat(entry.getKey());
-                if (!Float.isFinite(time) || !entry.getValue().isJsonObject())
-                    throw new IOException("Invalid Bezier chain node");
-                final var node = entry.getValue().getAsJsonObject();
-                final float center = number(node, "value", 0), slope = number(node, "slope", 0);
-                points.add(new Node(time, number(node, "left_value", center), number(node, "right_value", center),
-                        number(node, "left_slope", slope), number(node, "right_slope", slope)));
-            }
-            points.sort(Comparator.comparingDouble(Node::time));
+        if (nodes instanceof ChainNodes chain) {
+            var points = chain.points;
             final List<Segment> segments = new ArrayList<>();
             for (int index = 1; index < points.size(); index++) {
                 final Node left = points.get(index - 1), right = points.get(index);
@@ -129,23 +146,10 @@ public final class ParticleCurves<C> {
             }
             return new Chain<>(input, List.copyOf(segments));
         }
-        if (!List.of("linear", "bezier", "catmull_rom").contains(type))
-            throw new IOException("Unsupported particle curve type: " + type);
-        final JsonElement nodes = value.get("nodes");
-        if (nodes == null || !nodes.isJsonArray()
-                || type.equals("bezier") && nodes.getAsJsonArray().size() != 4)
-            throw new IOException("Invalid particle curve nodes");
         final List<Input<C>> programs = new ArrayList<>();
-        for (final var node : nodes.getAsJsonArray()) programs.add(input(compiler, node, 0));
-        return new Simple<>(type, input, input(compiler, value.get("horizontal_range"), 1), List.copyOf(programs));
-    }
-
-    private static float number(final JsonObject node, final String name, final float fallback) throws IOException {
-        if (!node.has(name)) return fallback;
-        final var value = node.get(name);
-        if (!value.isJsonPrimitive() || value.getAsJsonPrimitive().isBoolean() || !Float.isFinite(value.getAsFloat()))
-            throw new IOException("Invalid Bezier chain value");
-        return value.getAsFloat();
+        for (var node : ((SimpleNodes) nodes).values) programs.add(input(compiler, node, 0));
+        return new Simple<>(value.get("type").getAsString(), input, input(compiler, value.get("horizontal_range"), 1),
+                List.copyOf(programs));
     }
 
     private interface Curve<C> {

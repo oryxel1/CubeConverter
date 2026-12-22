@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
-import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Distance entries can supply just a color. Absent properties stay absent for pack inheritance. */
 public record FogSettings(String identifier, Map<String, Distance> distances, Map<String, Density> density,
@@ -38,30 +37,30 @@ public record FogSettings(String identifier, Map<String, Distance> distances, Ma
     public record Medium(JsonElement scattering, JsonElement absorption) {}
 
     private static final JsonCodec<Density> DENSITY = JsonCodec.object(
-            field("max_density", FLOAT, Density::maxDensity).optional(),
-            field("zero_density_height", FLOAT, Density::zeroDensityHeight).optional(),
-            field("max_density_height", FLOAT, Density::maxDensityHeight).optional(),
-            field("uniform", BOOLEAN, Density::uniform).optional(),
+            FLOAT.optionalFieldOf("max_density", Density::maxDensity),
+            FLOAT.optionalFieldOf("zero_density_height", Density::zeroDensityHeight),
+            FLOAT.optionalFieldOf("max_density_height", Density::maxDensityHeight),
+            BOOLEAN.optionalFieldOf("uniform", Density::uniform),
             Density::new);
 
     private static final JsonCodec<Medium> MEDIUM = JsonCodec.object(
-            field("scattering", JSON, Medium::scattering).optional(),
-            field("absorption", JSON, Medium::absorption).optional(),
+            JSON.optionalFieldOf("scattering", Medium::scattering),
+            JSON.optionalFieldOf("absorption", Medium::absorption),
             Medium::new);
 
     private static final JsonCodec<Distance> INITIAL = JsonCodec.object(
-            field("fog_color", STRING, Distance::color).optional(),
-            field("fog_start", FLOAT, Distance::start).optional(),
-            field("fog_end", FLOAT, Distance::end).optional(),
-            field("render_distance_type", STRING, Distance::type).optional(),
+            STRING.optionalFieldOf("fog_color", Distance::color),
+            FLOAT.optionalFieldOf("fog_start", Distance::start),
+            FLOAT.optionalFieldOf("fog_end", Distance::end),
+            STRING.optionalFieldOf("render_distance_type", Distance::type),
             (color, start, end, type) -> new Distance(color, start, end, type, null));
 
     private static final JsonCodec<Transition> TRANSITION = JsonCodec.object(
-            field("init_fog", INITIAL, Transition::initial),
-            field("min_percent", FLOAT, Transition::minimumPercent),
-            field("mid_seconds", FLOAT, Transition::midSeconds),
-            field("mid_percent", FLOAT, Transition::midPercent),
-            field("max_seconds", FLOAT, Transition::maxSeconds),
+            INITIAL.fieldOf("init_fog", Transition::initial),
+            FLOAT.fieldOf("min_percent", Transition::minimumPercent),
+            FLOAT.fieldOf("mid_seconds", Transition::midSeconds),
+            FLOAT.fieldOf("mid_percent", Transition::midPercent),
+            FLOAT.fieldOf("max_seconds", Transition::maxSeconds),
             Transition::new);
 
     private static Distance distance(JsonInput input) {

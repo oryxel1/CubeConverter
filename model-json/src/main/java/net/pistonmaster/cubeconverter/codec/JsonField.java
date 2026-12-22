@@ -2,49 +2,77 @@ package net.pistonmaster.cubeconverter.codec;
 
 import com.google.gson.JsonObject;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-/** An optional member defaults only when absent. Explicit JSON null is passed to the codec. */
+/** Canonical names take precedence. Only the canonical name is written. */
 public final class JsonField<T, V> {
     private final String name;
     private final JsonCodec<V> codec;
     private final Function<T, V> getter;
     private final Supplier<V> fallback;
     private final boolean omitDefault;
+    private final List<String> aliases;
+    private final boolean lenient;
 
-    private JsonField(String name, JsonCodec<V> codec, Function<T, V> getter, Supplier<V> fallback, boolean omitDefault) {
+    private JsonField(String name, JsonCodec<V> codec, Function<T, V> getter, Supplier<V> fallback,
+                      boolean omitDefault, List<String> aliases, boolean lenient) {
         this.name = name;
         this.codec = codec;
         this.getter = getter;
-        this.omitDefault = omitDefault;
         this.fallback = fallback;
+        this.omitDefault = omitDefault;
+        this.aliases = aliases;
+        this.lenient = lenient;
     }
 
     public static <T, V> JsonField<T, V> field(String name, JsonCodec<V> codec, Function<T, V> getter) {
-        return new JsonField<>(name, codec, getter, null, false);
+        return new JsonField<>(name, codec, getter, null, false, List.of(), false);
+    }
+
+    public JsonField<T, V> aliases(String... names) {
+        return new JsonField<>(name, codec, getter, fallback, omitDefault, List.of(names), lenient);
     }
 
     public JsonField<T, V> defaulted(V value) {
-        return new JsonField<>(name, codec, getter, () -> value, true);
+        return new JsonField<>(name, codec, getter, () -> value, true, aliases, lenient);
     }
 
     /** Create fresh mutable values when absent, and always write the actual value. */
     public JsonField<T, V> defaultFrom(Supplier<V> supplier) {
-        return new JsonField<>(name, codec, getter, supplier, false);
+        return new JsonField<>(name, codec, getter, supplier, false, aliases, lenient);
     }
 
-    public JsonField<T, V> optional() {
-        return defaulted(null);
+    public JsonField<T, V> optional() { return defaulted(null); }
+
+    /** Invalid values use the field default and emit a warning. */
+    public JsonField<T, V> lenient() {
+        if (fallback == null) throw new IllegalStateException("Lenient fields require a default");
+        return new JsonField<>(name, codec, getter, fallback, omitDefault, aliases, true);
     }
 
     V read(JsonInput input) {
-        if (!input.object().has(name)) {
+        String key = name;
+        if (!input.has(key)) {
+            for (String alias : aliases) if (input.has(alias)) {
+                key = alias;
+                break;
+            }
+        }
+        if (!input.has(key)) {
             if (fallback != null) return fallback.get();
             throw input.field(name).expected("required field");
         }
-        return input.get(name, codec);
+        try {
+            return input.get(key, codec);
+        } catch (CodecException failure) {
+            if (!lenient) throw failure;
+            var problem = failure.diagnostic();
+            input.context().diagnostics().accept(new Diagnostic(Diagnostic.Severity.WARNING, problem.path(), problem.message()));
+            return fallback.get();
+        }
     }
 
     void write(JsonObject target, String path, T owner) {

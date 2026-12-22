@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
@@ -14,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 public class BedrockControllerParser {
     private static final JsonCodec<String> CHANNEL = JsonCodec.of(
@@ -22,10 +22,10 @@ public class BedrockControllerParser {
             in -> in.value() instanceof JsonPrimitive channel ? channel.getAsString() : null);
 
     public static final JsonCodec<BedrockRenderController.Color> COLOR = JsonCodec.object(
-            field("r", CHANNEL, BedrockRenderController.Color::red).optional(),
-            field("g", CHANNEL, BedrockRenderController.Color::green).optional(),
-            field("b", CHANNEL, BedrockRenderController.Color::blue).optional(),
-            field("a", CHANNEL, BedrockRenderController.Color::alpha).optional(),
+            CHANNEL.optionalFieldOf("r", BedrockRenderController.Color::red),
+            CHANNEL.optionalFieldOf("g", BedrockRenderController.Color::green),
+            CHANNEL.optionalFieldOf("b", BedrockRenderController.Color::blue),
+            CHANNEL.optionalFieldOf("a", BedrockRenderController.Color::alpha),
             BedrockRenderController.Color::new);
 
     public static final JsonDecoder<List<BedrockRenderController>> DECODER = JsonDecoder.of(input -> {
@@ -51,25 +51,15 @@ public class BedrockControllerParser {
     private static BedrockRenderController controller(String identifier, JsonInput input) {
         var object = input.object();
         var controller = BedrockRenderController.builder(identifier);
-        if (object.has("textures")) controller.textureExpressions(GsonUtil.arrayToList(object.getAsJsonArray("textures")));
-        if (object.has("geometry") && object.get("geometry").isJsonPrimitive())
-            controller.geometryExpression(object.get("geometry").getAsString());
-
-        if (object.has("materials")) {
-            for (final JsonElement element : object.getAsJsonArray("materials")) {
-                if (!element.isJsonObject()) continue;
-                for (final var entry : element.getAsJsonObject().entrySet())
-                    controller.material(entry.getKey(), entry.getValue().getAsString());
-            }
-        }
-
-        if (object.has("ignore_lighting")) controller.ignoreLighting(object.get("ignore_lighting").getAsBoolean());
-        if (object.has("light_color_multiplier"))
-            controller.lightColorMultiplierExpression(object.get("light_color_multiplier").getAsString());
-        final JsonObject arrays = object.getAsJsonObject("arrays");
-        return controller.materials(arrayBindings(arrays, "materials"))
-                .textures(arrayBindings(arrays, "textures"))
-                .geometries(arrayBindings(arrays, "geometries"))
+        if (input.has("textures")) controller.textureExpressions(input.get("textures", in -> GsonUtil.arrayToList(in.array())));
+        if (input.raw("geometry") instanceof JsonPrimitive geometry) controller.geometryExpression(geometry.getAsString());
+        if (input.has("ignore_lighting")) controller.ignoreLighting(input.flag("ignore_lighting"));
+        if (input.has("light_color_multiplier")) controller.lightColorMultiplierExpression(input.text("light_color_multiplier"));
+        controller.materialAssignments(input.get("materials", MATERIALS, List.of()));
+        var arrays = input.objectOrEmpty("arrays");
+        return controller.materials(arrays.get("materials", BedrockRenderController.Array.DECODER, List.of()))
+                .textures(arrays.get("textures", BedrockRenderController.Array.DECODER, List.of()))
+                .geometries(arrays.get("geometries", BedrockRenderController.Array.DECODER, List.of()))
                 .uvAnimation(uvAnimation(object.get("uv_anim")))
                 .partVisibility(partVisibility(object.get("part_visibility")))
                 .colors(colors(object))
@@ -78,9 +68,13 @@ public class BedrockControllerParser {
                 .build();
     }
 
-    private static List<BedrockRenderController.Array> arrayBindings(JsonObject arrays, String key) {
-        return arrays == null ? List.of() : BedrockRenderController.Array.parse(arrays.getAsJsonObject(key));
-    }
+    private static final JsonDecoder<List<BedrockRenderController.MaterialAssignment>> MATERIALS = JsonDecoder.flatten(
+            JsonCodecs.TEXT.entries(BedrockRenderController.MaterialAssignment::new)
+                    .when(JsonElement::isJsonObject, in -> List.of()));
+
+    private static final JsonDecoder<List<BedrockRenderController.BoneVisibility>> VISIBILITY = JsonDecoder.flatten(
+            JsonCodecs.TEXT.entries(JsonElement::isJsonPrimitive, BedrockRenderController.BoneVisibility::new)
+                    .when(JsonElement::isJsonObject, in -> List.of()));
 
     private static Boolean flag(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsBoolean() : null;
@@ -98,21 +92,7 @@ public class BedrockControllerParser {
 
     /** Parses ordered visibility declarations without selecting a renderer or variable scope. */
     public static List<BedrockRenderController.BoneVisibility> partVisibility(final JsonElement element) {
-        if (element == null || !element.isJsonArray()) {
-            return List.of();
-        }
-        final List<BedrockRenderController.BoneVisibility> rules = new ArrayList<>();
-        for (final JsonElement rule : element.getAsJsonArray()) {
-            if (!rule.isJsonObject()) {
-                continue;
-            }
-            for (final var entry : rule.getAsJsonObject().entrySet()) {
-                if (entry.getValue().isJsonPrimitive()) {
-                    rules.add(new BedrockRenderController.BoneVisibility(entry.getKey(), entry.getValue().getAsString()));
-                }
-            }
-        }
-        return List.copyOf(rules);
+        return element != null && element.isJsonArray() ? VISIBILITY.decode(element) : List.of();
     }
 
     private static BedrockRenderController.UvAnimation uvAnimation(final JsonElement element) {

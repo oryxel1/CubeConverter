@@ -32,9 +32,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
-import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 /** Views of authored components. Expressions stay in the source tree until bound to a MoLang host. */
 public record ParticleComponents(JsonObject components) {
@@ -57,42 +57,42 @@ public record ParticleComponents(JsonObject components) {
     public record ComponentType<T>(String name, JsonDecoder<T> decoder) {}
 
     private static final JsonCodec<Trigger> TRIGGER = JsonCodec.object(
-            field("event", STRING, Trigger::event),
-            field("min_speed", FLOAT.normalized(speed -> Math.max(2F, speed)), Trigger::minimumSpeed).defaulted(2F),
+            STRING.fieldOf("event", Trigger::event),
+            FLOAT.normalized(speed -> Math.max(2F, speed)).fieldOf("min_speed", Trigger::minimumSpeed).defaulted(2F),
             Trigger::new);
 
     public static final ComponentType<Collision> COLLISION = new ComponentType<>("minecraft:particle_motion_collision",
             JsonCodec.object(
-                    field("enabled", JSON, Collision::enabled).optional(),
-                    field("collision_drag", FLOAT, Collision::drag).defaulted(0F),
-                    field("coefficient_of_restitution", FLOAT, Collision::restitution).defaulted(0F),
-                    field("collision_radius", clamped(0, .5F), Collision::radius).defaulted(0F),
-                    field("expire_on_contact", BOOLEAN, Collision::expireOnContact).defaulted(false),
-                    field("events", TRIGGER.singleOrList(), Collision::events).defaulted(List.of()),
+                    JSON.optionalFieldOf("enabled", Collision::enabled),
+                    FLOAT.fieldOf("collision_drag", Collision::drag).defaulted(0F),
+                    FLOAT.fieldOf("coefficient_of_restitution", Collision::restitution).defaulted(0F),
+                    FLOAT.clamped(0F, .5F).fieldOf("collision_radius", Collision::radius).defaulted(0F),
+                    BOOLEAN.fieldOf("expire_on_contact", Collision::expireOnContact).defaulted(false),
+                    TRIGGER.singleOrList().fieldOf("events", Collision::events).defaulted(List.of()),
                     Collision::new));
 
     public static final ComponentType<Dynamic> DYNAMIC = new ComponentType<>("minecraft:particle_motion_dynamic",
             JsonCodec.object(
-                    field("linear_acceleration", JSON, Dynamic::acceleration).optional(),
-                    field("linear_drag_coefficient", JSON, Dynamic::drag).optional(),
-                    field("rotation_acceleration", JSON, Dynamic::rotationAcceleration).optional(),
-                    field("rotation_drag_coefficient", JSON, Dynamic::rotationDrag).optional(),
+                    JSON.optionalFieldOf("linear_acceleration", Dynamic::acceleration),
+                    JSON.optionalFieldOf("linear_drag_coefficient", Dynamic::drag),
+                    JSON.optionalFieldOf("rotation_acceleration", Dynamic::rotationAcceleration),
+                    JSON.optionalFieldOf("rotation_drag_coefficient", Dynamic::rotationDrag),
                     Dynamic::new));
 
     public static final ComponentType<Parametric> PARAMETRIC = new ComponentType<>("minecraft:particle_motion_parametric",
             JsonCodec.object(
-                    field("relative_position", JSON, Parametric::position).optional(),
-                    field("direction", JSON, Parametric::direction).optional(),
-                    field("rotation", JSON, Parametric::rotation).optional(),
+                    JSON.optionalFieldOf("relative_position", Parametric::position),
+                    JSON.optionalFieldOf("direction", Parametric::direction),
+                    JSON.optionalFieldOf("rotation", Parametric::rotation),
                     Parametric::new));
 
     public static final ComponentType<Plane> KILL_PLANE = new ComponentType<>("minecraft:particle_kill_plane",
             JsonCodec.tuple(FLOAT, Plane::a, FLOAT, Plane::b, FLOAT, Plane::c, FLOAT, Plane::d, Plane::new));
 
     private static final JsonCodec<Initialization> INITIALIZATION = JsonCodec.object(
-            field("creation_expression", JSON, Initialization::creation).optional(),
-            field("per_update_expression", JSON, Initialization::update).optional(),
-            field("per_render_expression", JSON, Initialization::render).optional(),
+            JSON.optionalFieldOf("creation_expression", Initialization::creation),
+            JSON.optionalFieldOf("per_update_expression", Initialization::update),
+            JSON.optionalFieldOf("per_render_expression", Initialization::render),
             Initialization::new);
 
     public static final ComponentType<Initialization> EMITTER_INITIALIZATION =
@@ -100,30 +100,19 @@ public record ParticleComponents(JsonObject components) {
     public static final ComponentType<Initialization> PARTICLE_INITIALIZATION =
             new ComponentType<>("minecraft:particle_initialization", INITIALIZATION);
     public static final ComponentType<Spin> SPIN = new ComponentType<>("minecraft:particle_initial_spin",
-            JsonCodec.object(field("rotation", JSON, Spin::rotation).optional(),
-                    field("rotation_rate", JSON, Spin::rotationRate).optional(), Spin::new));
+            JsonCodec.object(JSON.optionalFieldOf("rotation", Spin::rotation),
+                    JSON.optionalFieldOf("rotation_rate", Spin::rotationRate), Spin::new));
 
-    public <T> T get(ComponentType<T> type) {
-        return new JsonInput(components, "$.particle_effect.components").get(type.name(), type.decoder(), null);
-    }
+    private JsonInput input() { return new JsonInput(components, "$.particle_effect.components"); }
 
-    /** Preserve declaration order when an effect supplies multiple rate components. */
-    public List<Rate> rates() {
-        var result = new ArrayList<Rate>();
-        for (var entry : components.entrySet()) {
-            switch (entry.getKey()) {
-                case "minecraft:emitter_rate_instant" ->
-                        result.add(new Rate(RateKind.INSTANT, entry.getValue().getAsJsonObject().get("num_particles"), null, null));
-                case "minecraft:emitter_rate_steady" -> {
-                    var value = entry.getValue().getAsJsonObject();
-                    result.add(new Rate(RateKind.STEADY, null, value.get("spawn_rate"), value.get("max_particles")));
-                }
-                case "minecraft:emitter_rate_manual" ->
-                        result.add(new Rate(RateKind.MANUAL, null, null, entry.getValue().getAsJsonObject().get("max_particles")));
-            }
-        }
-        return List.copyOf(result);
-    }
+    public <T> T get(ComponentType<T> type) { return input().get(type.name(), type.decoder(), null); }
+
+    private static final JsonDecoder<List<Rate>> RATES = JsonDecoder.variants(Map.of(
+            "minecraft:emitter_rate_instant", in -> new Rate(RateKind.INSTANT, in.raw("num_particles"), null, null),
+            "minecraft:emitter_rate_steady", in -> new Rate(RateKind.STEADY, null, in.raw("spawn_rate"), in.raw("max_particles")),
+            "minecraft:emitter_rate_manual", in -> new Rate(RateKind.MANUAL, null, null, in.raw("max_particles"))));
+
+    public List<Rate> rates() { return RATES.decode(input()); }
 
     public Initialization emitterInitialization() { return initialization(EMITTER_INITIALIZATION); }
     public Initialization particleInitialization() { return initialization(PARTICLE_INITIALIZATION); }
@@ -149,7 +138,7 @@ public record ParticleComponents(JsonObject components) {
     public List<String> expireOutsideBlocks() { return blocks("minecraft:particle_expire_if_not_in_blocks"); }
 
     private List<String> blocks(String key) {
-        return new JsonInput(components, "$.particle_effect.components").get(key, STRING.list(), List.of());
+        return input().list(key, STRING);
     }
 
     public enum ShapeKind { POINT, CUSTOM, BOX, SPHERE, DISC, ENTITY_AABB }
@@ -220,7 +209,7 @@ public record ParticleComponents(JsonObject components) {
         if (kind == ShapeKind.BOX && !value.has("half_dimensions"))
             throw new IllegalArgumentException("Missing box half dimensions");
         return new Shape(kind, value.get("offset"), value.get("half_dimensions"), value.get("radius"),
-                value.get("plane_normal"), mode, mode == Direction.CUSTOM ? direction : null, flag(value, "surface_only"));
+                value.get("plane_normal"), mode, mode == Direction.CUSTOM ? direction : null, JsonInput.root(value).flag("surface_only"));
     }
 
     public EmitterLifetime emitterLifetime() {
@@ -236,25 +225,20 @@ public record ParticleComponents(JsonObject components) {
     }
 
     public ParticleLifetime particleLifetime() {
-        var value = components.getAsJsonObject("minecraft:particle_lifetime_expression");
-        return value == null ? new ParticleLifetime(null, null)
-                : new ParticleLifetime(value.get("max_lifetime"), value.get("expiration_expression"));
+        var in = input().objectOrEmpty("minecraft:particle_lifetime_expression");
+        return new ParticleLifetime(in.raw("max_lifetime"), in.raw("expiration_expression"));
     }
 
     public LocalSpace localSpace() {
-        var value = components.getAsJsonObject("minecraft:emitter_local_space");
-        return new LocalSpace(flag(value, "position"), flag(value, "rotation"), flag(value, "velocity"));
+        var in = input().objectOrEmpty("minecraft:emitter_local_space");
+        return new LocalSpace(in.flag("position"), in.flag("rotation"), in.flag("velocity"));
     }
 
-    public static Billboard billboard(JsonObject value) {
-        var uv = value.getAsJsonObject("uv");
-        if (uv == null) uv = new JsonObject();
-        return new Billboard(value.get("size"), value.has("facing_camera_mode") ? value.get("facing_camera_mode").getAsString() : null,
-                value.get("direction"), uv.get("uv"), uv.get("uv_size"), uv.get("texture_width"),
-                uv.get("texture_height"), uv.get("flipbook"));
-    }
+    public static final JsonDecoder<Billboard> BILLBOARD = JsonDecoder.object(in -> {
+        var uv = in.objectOrEmpty("uv");
+        return new Billboard(in.raw("size"), in.text("facing_camera_mode"), in.raw("direction"),
+                uv.raw("uv"), uv.raw("uv_size"), uv.raw("texture_width"), uv.raw("texture_height"), uv.raw("flipbook"));
+    });
 
-    private static boolean flag(JsonObject value, String key) {
-        return value != null && value.has(key) && value.get(key).getAsBoolean();
-    }
+    public static Billboard billboard(JsonObject value) { return BILLBOARD.decode(value); }
 }

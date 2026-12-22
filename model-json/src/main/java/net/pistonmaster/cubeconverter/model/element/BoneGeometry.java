@@ -3,6 +3,10 @@ package net.pistonmaster.cubeconverter.model.element;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
 
 import java.util.ArrayList;
@@ -34,48 +38,36 @@ public final class BoneGeometry {
         return fields.deepCopy();
     }
 
+    private static final JsonDecoder<Locator> LOCATOR = JsonDecoder.<Locator>of(in ->
+            new Locator(GeometryCodecs.VEC3.decode(in), Vec3.zero(), false)).when(JsonElement::isJsonArray,
+            in -> new Locator(vector(in, "offset"), vector(in, "rotation"), in.flag("ignore_inherited_scale")));
+
     public Map<String, Locator> locators() {
-        final Map<String, Locator> result = new LinkedHashMap<>();
-        if (fields.get("locators") instanceof JsonObject locators) {
-            for (var entry : locators.entrySet()) {
-                final JsonElement value = entry.getValue();
-                if (value instanceof JsonArray offset) {
-                    result.put(entry.getKey(), new Locator(new Vec3(offset), Vec3.zero(), false));
-                } else if (value instanceof JsonObject locator) {
-                    result.put(entry.getKey(), new Locator(vector(locator, "offset"), vector(locator, "rotation"),
-                            locator.has("ignore_inherited_scale") && locator.get("ignore_inherited_scale").getAsBoolean()));
-                }
-            }
-        }
-        return result;
+        if (!(fields.get("locators") instanceof JsonObject source)) return new LinkedHashMap<>();
+        return new LinkedHashMap<>(LOCATOR.members(key -> source.get(key) instanceof JsonArray
+                || source.get(key) instanceof JsonObject).decode(source, "$.locators"));
     }
 
-    public List<TextureMesh> textureMeshes() {
-        return textureMeshes(false);
-    }
+    public List<TextureMesh> textureMeshes() { return textureMeshes(false); }
 
     public List<TextureMesh> textureMeshes(boolean defaultPixelDepth) {
-        final List<TextureMesh> result = new ArrayList<>();
-        if (fields.get("texture_meshes") instanceof JsonArray meshes) {
-            for (JsonElement element : meshes) {
-                if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-                    result.add(new TextureMesh(element.getAsString(), Vec3.zero(), Vec3.zero(),
-                            new Vec3(1, 1, 1), Vec3.zero(), defaultPixelDepth));
-                    continue;
-                }
-                final JsonObject mesh = element.getAsJsonObject();
-                final JsonElement scale = mesh.get("scale");
-                final float uniform = scale != null && scale.isJsonPrimitive() ? scale.getAsFloat() : 1;
-                result.add(new TextureMesh(mesh.get("texture").getAsString(), vector(mesh, "position"), vector(mesh, "rotation"),
-                        scale instanceof JsonArray values ? new Vec3(values) : new Vec3(uniform, uniform, uniform),
-                        vector(mesh, "local_pivot"), mesh.has("use_pixel_depth") ? mesh.get("use_pixel_depth").getAsBoolean() : defaultPixelDepth));
-            }
-        }
-        return result;
+        if (!(fields.get("texture_meshes") instanceof JsonArray meshes)) return new ArrayList<>();
+        JsonDecoder<TextureMesh> mesh = in -> {
+            boolean shorthand = in.value().isJsonPrimitive() && in.value().getAsJsonPrimitive().isString();
+            var data = shorthand ? JsonInput.root(new JsonObject()) : in;
+            var scale = data.raw("scale");
+
+            return new TextureMesh(shorthand ? JsonCodecs.STRING.decode(in) : data.get("texture", JsonCodecs.TEXT),
+                    vector(data, "position"), vector(data, "rotation"),
+                    scale != null && (scale.isJsonArray() || scale.isJsonPrimitive())
+                            ? data.get("scale", GeometryCodecs.UNIFORM_VEC3) : new Vec3(1, 1, 1),
+                    vector(data, "local_pivot"), data.has("use_pixel_depth") ? data.flag("use_pixel_depth") : defaultPixelDepth);
+        };
+        return new ArrayList<>(mesh.list().decode(meshes, "$.texture_meshes"));
     }
 
-    private static Vec3 vector(JsonObject object, String key) {
-        return new Vec3(object.getAsJsonArray(key));
+    private static Vec3 vector(JsonInput in, String key) {
+        return in.getOrCreate(key, GeometryCodecs.VEC3, Vec3::zero);
     }
 
     /** Resolve independent position, normal and UV indices into triangles or quads with normalized UVs. */

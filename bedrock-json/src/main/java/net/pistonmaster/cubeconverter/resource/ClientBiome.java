@@ -18,40 +18,45 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
-import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.util.Map;
 
-import static net.pistonmaster.cubeconverter.resource.Fields.*;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
 /** Authored client biome. Version selection and legacy pack layering belong to the caller. */
 public record ClientBiome(String identifier, JsonObject components) {
     public static final JsonDecoder<ClientBiome> DECODER = JsonDecoder.of(input -> {
         var biome = input.field("minecraft:client_biome");
-        return new ClientBiome(biome.field("description").get("identifier", JsonCodecs.STRING),
-                biome.get("components", value -> value.object(), new JsonObject()));
+        return new ClientBiome(biome.field("description").get("identifier", STRING),
+                biome.get("components", JsonInput::object, new JsonObject()));
     });
 
     public static ClientBiome read(JsonObject document) { return DECODER.decode(document); }
 
-    public String fogIdentifier() { return text(object(components, "minecraft:fog_appearance"), "fog_identifier"); }
-    public String skyColor() { return text(object(components, "minecraft:sky_color"), "sky_color"); }
-    public String waterColor() { return text(object(components, "minecraft:water_appearance"), "surface_color"); }
-    public Float waterOpacity() { return number(object(components, "minecraft:water_appearance"), "surface_opacity"); }
+    private JsonInput component(String name) { return JsonInput.root(components).objectOrEmpty(name); }
+
+    public String fogIdentifier() { return component("minecraft:fog_appearance").text("fog_identifier"); }
+    public BedrockCodecs.Color skyRgb() { return component("minecraft:sky_color").get("sky_color", BedrockCodecs.COLOR, null); }
+    public BedrockCodecs.Color waterRgb() { return component("minecraft:water_appearance").get("surface_color", BedrockCodecs.COLOR, null); }
+    public String skyColor() { return component("minecraft:sky_color").text("sky_color"); }
+    public String waterColor() { return component("minecraft:water_appearance").text("surface_color"); }
+    public Float waterOpacity() { return component("minecraft:water_appearance").get("surface_opacity", NUMBER, null); }
 
     public record Legacy(JsonObject source) {
-        public String fogIdentifier() { return text(source, "fog_identifier"); }
-        public String fogColor() { return text(source, "fog_color"); }
-        public String waterFogColor() { return text(source, "water_fog_color"); }
-        public Float waterFogDistance() { return number(source, "water_fog_distance"); }
-        public String waterColor() { return text(source, "water_surface_color"); }
-        public Float waterTransparency() { return number(source, "water_surface_transparency"); }
-        public boolean inheritFog() { return source.has("inherit_from_prior_fog") && source.get("inherit_from_prior_fog").getAsBoolean(); }
-        public boolean removePriorFog() { return source.has("remove_all_prior_fog") && source.get("remove_all_prior_fog").getAsBoolean(); }
+        public String fogIdentifier() { return JsonInput.root(source).text("fog_identifier"); }
+        public String fogColor() { return JsonInput.root(source).text("fog_color"); }
+        public String waterFogColor() { return JsonInput.root(source).text("water_fog_color"); }
+        public Float waterFogDistance() { return JsonInput.root(source).get("water_fog_distance", NUMBER, null); }
+        public String waterColor() { return JsonInput.root(source).text("water_surface_color"); }
+        public Float waterTransparency() { return JsonInput.root(source).get("water_surface_transparency", NUMBER, null); }
+        public boolean inheritFog() { return JsonInput.root(source).flag("inherit_from_prior_fog"); }
+        public boolean removePriorFog() { return JsonInput.root(source).flag("remove_all_prior_fog"); }
     }
 
     public static Map<String, Legacy> legacy(JsonObject document) {
-        return map(document.getAsJsonObject("biomes"), v -> new Legacy(v.getAsJsonObject()));
+        JsonDecoder<Legacy> biome = in -> new Legacy(in.object());
+        return JsonInput.root(document).get("biomes", biome.members());
     }
 }

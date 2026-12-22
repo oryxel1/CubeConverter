@@ -9,7 +9,6 @@ import org.joml.Vector3f;
 
 import static net.pistonmaster.cubeconverter.codec.GeometryCodecs.VEC3;
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.BOOLEAN;
-import static net.pistonmaster.cubeconverter.codec.JsonField.field;
 
 public record ItemDisplayTransform(Vec3 rotation, Vec3 translation, Vec3 scale,
                                    Vec3 rotationPivot, Vec3 scalePivot, Boolean fitToFrame) {
@@ -19,12 +18,12 @@ public record ItemDisplayTransform(Vec3 rotation, Vec3 translation, Vec3 scale,
     }
 
     public static final JsonCodec<ItemDisplayTransform> CODEC = JsonCodec.object(
-            field("rotation", VEC3, ItemDisplayTransform::rotation).defaultFrom(Vec3::zero),
-            field("translation", VEC3, ItemDisplayTransform::translation).defaultFrom(Vec3::zero),
-            field("scale", VEC3, ItemDisplayTransform::scale).defaultFrom(() -> new Vec3(1, 1, 1)),
-            field("rotation_pivot", VEC3, ItemDisplayTransform::rotationPivot).defaultFrom(Vec3::zero),
-            field("scale_pivot", VEC3, ItemDisplayTransform::scalePivot).defaultFrom(Vec3::zero),
-            field("fit_to_frame", BOOLEAN, ItemDisplayTransform::fitToFrame).optional(),
+            VEC3.fieldOf("rotation", ItemDisplayTransform::rotation).defaultFrom(Vec3::zero),
+            VEC3.fieldOf("translation", ItemDisplayTransform::translation).defaultFrom(Vec3::zero),
+            VEC3.fieldOf("scale", ItemDisplayTransform::scale).defaultFrom(() -> new Vec3(1, 1, 1)),
+            VEC3.fieldOf("rotation_pivot", ItemDisplayTransform::rotationPivot).defaultFrom(Vec3::zero),
+            VEC3.fieldOf("scale_pivot", ItemDisplayTransform::scalePivot).defaultFrom(Vec3::zero),
+            BOOLEAN.optionalFieldOf("fit_to_frame", ItemDisplayTransform::fitToFrame),
             ItemDisplayTransform::new);
 
     public static ItemDisplayTransform parse(JsonObject fields) { return CODEC.decode(fields); }

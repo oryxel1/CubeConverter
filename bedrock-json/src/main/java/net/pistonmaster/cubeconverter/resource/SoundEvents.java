@@ -19,19 +19,21 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static net.pistonmaster.cubeconverter.resource.Fields.*;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.TEXT;
 
 /** sounds.json. Interactive events retain per-surface alternatives and explicit silence. */
 public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> named, Groups regular, Groups interactive) {
     public record Range(float min, float max) {}
     public record Sound(String name, Range volume, Range pitch) {
         public static Sound read(JsonElement value) {
-            return sound(value, new JsonObject());
+            return SOUND.decode(value);
         }
     }
     public record Event(Sound fallback, Map<String, Sound> surfaces) {
@@ -42,20 +44,22 @@ public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> name
     public record Groups(Map<String, Event> defaults, Map<String, Map<String, Event>> entities,
                          Map<String, Map<String, Event>> blocks) {}
 
-    public static SoundEvents read(JsonObject root) {
-        return new SoundEvents(map(object(object(root, "individual_event_sounds"), "events"), Sound::read),
-                map(object(object(root, "individual_named_sounds"), "sounds"), Sound::read),
-                groups(root, false), groups(object(root, "interactive_sounds"), true));
-    }
+    private static final JsonDecoder<Sound> SOUND = in -> sound(in, null);
+    public static final JsonDecoder<SoundEvents> DECODER = in -> new SoundEvents(
+            in.objectOrEmpty("individual_event_sounds").members("events", SOUND),
+            in.objectOrEmpty("individual_named_sounds").members("sounds", SOUND),
+            groups(in, false), groups(in.objectOrEmpty("interactive_sounds"), true));
 
-    private static Groups groups(JsonObject root, boolean interactive) {
-        var entities = object(root, "entity_sounds");
-        var defaults = object(entities, "defaults");
-        return new Groups(events(defaults, interactive), map(object(entities, "entities"), v -> {
-            var entity = v.getAsJsonObject().deepCopy();
-            inherit(entity, defaults);
-            return events(entity, interactive);
-        }), map(object(root, "block_sounds"), v -> events(v.getAsJsonObject(), false)));
+    public static SoundEvents read(JsonObject root) { return DECODER.decode(root); }
+
+    private static Groups groups(JsonInput root, boolean interactive) {
+        var entities = root.objectOrEmpty("entity_sounds");
+        var defaults = entities.objectOrEmpty("defaults");
+        return new Groups(events(defaults, interactive), entities.members("entities", in -> {
+            var entity = in.object().deepCopy();
+            inherit(entity, defaults.object());
+            return events(in.withValue(entity), interactive);
+        }), root.members("block_sounds", in -> events(in, false)));
     }
 
     private static void inherit(JsonObject target, JsonObject defaults) {
@@ -67,28 +71,32 @@ public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> name
         }
     }
 
-    private static Map<String, Event> events(JsonObject group, boolean interactive) {
-        return map(object(group, "events"), value -> {
-            if (interactive && value instanceof JsonObject choices && !choices.has("sound")) {
-                var surfaces = new LinkedHashMap<>(map(choices, v -> sound(v, group)));
+    private static Map<String, Event> events(JsonInput group, boolean interactive) {
+        return group.members("events", value -> {
+            if (interactive && value.value() instanceof JsonObject choices && !choices.has("sound")) {
+                JsonDecoder<Sound> surface = in -> sound(in, group);
+                var surfaces = new LinkedHashMap<>(surface.members().decode(value));
                 return new Event(surfaces.remove("default"), Collections.unmodifiableMap(surfaces));
             }
             return new Event(sound(value, group), Map.of());
         });
     }
 
-    private static Sound sound(JsonElement value, JsonObject group) {
-        var entry = value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
-        String name = value.isJsonPrimitive() ? value.getAsString() : text(entry, "sound");
-        return new Sound(name, range(entry.has("volume") ? entry.get("volume") : group.get("volume")),
-                range(entry.has("pitch") ? entry.get("pitch") : group.get("pitch")));
+    private static final JsonDecoder<Range> RANGE = JsonDecoder.<Range>of(in -> {
+        if (in.array().size() != 2) throw in.expected("sound range");
+        return new Range(in.index(0).value().getAsFloat(), in.index(1).value().getAsFloat());
+    }).when(JsonElement::isJsonArray, in -> {
+        float value = in.value().getAsFloat();
+        return new Range(value, value);
+    });
+
+    private static Sound sound(JsonInput in, JsonInput group) {
+        var entry = in.value().isJsonObject() ? in : JsonInput.root(new JsonObject());
+        String name = in.value().isJsonPrimitive() ? TEXT.decode(in) : entry.text("sound");
+        return new Sound(name, range(entry, group, "volume"), range(entry, group, "pitch"));
     }
 
-    private static Range range(JsonElement value) {
-        if (value == null) return new Range(1, 1);
-        if (!value.isJsonArray()) return new Range(value.getAsFloat(), value.getAsFloat());
-        var values = value.getAsJsonArray();
-        if (values.size() != 2) throw new IllegalArgumentException("Expected a sound range");
-        return new Range(values.get(0).getAsFloat(), values.get(1).getAsFloat());
+    private static Range range(JsonInput entry, JsonInput group, String key) {
+        return (group == null || entry.has(key) ? entry : group).get(key, RANGE, new Range(1, 1));
     }
 }

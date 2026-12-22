@@ -15,11 +15,18 @@ import java.util.function.UnaryOperator;
 
 public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecoder<T> {
     static <T> JsonCodec<T> of(Encoder<JsonOutput, T> writer, JsonDecoder<T> reader) {
+        JsonDecoder<T> checked = JsonDecoder.of(reader::decode);
         return new JsonCodec<>() {
-            public T decode(JsonInput input) { return reader.decode(input); }
+            public T decode(JsonInput input) { return checked.decode(input); }
             public void encode(JsonOutput output, T value) {
                 if (value == null) throw new CodecException(output.path(), "Cannot encode null");
-                writer.encode(output, value);
+                try {
+                    writer.encode(output, value);
+                } catch (CodecException failure) {
+                    throw failure;
+                } catch (IllegalArgumentException | ArithmeticException failure) {
+                    throw new CodecException(output.path(), failure);
+                }
             }
         };
     }
@@ -36,15 +43,60 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
                 JsonDecoder.of(in -> read.apply(decode(in))));
     }
 
+    @Override
+    default <U> JsonCodec<U> flatXmap(Function<T, DecodeResult<U>> read, Function<U, DecodeResult<T>> write) {
+        return of((out, value) -> encode(out, converted(write.apply(value), out.path())),
+                in -> {
+                    var result = read.apply(decode(in));
+                    for (var issue : result.diagnostics()) {
+                        if (issue.severity() == Diagnostic.Severity.WARNING)
+                            in.warn(issue.message());
+                    }
+                    return converted(result, in.path());
+                });
+    }
+
+    private static <U> U converted(DecodeResult<U> result, String path) {
+        if (!result.successful()) throw new CodecException(path, result.errors().get(0).message());
+        return result.value();
+    }
+
+    @Override
+    default <U> JsonCodec<U> comapFlatMap(Function<T, DecodeResult<U>> read, Function<U, T> write) {
+        return flatXmap(read, value -> DecodeResult.success(write.apply(value)));
+    }
+
+    @Override
+    default <U> JsonCodec<U> flatComapMap(Function<T, U> read, Function<U, DecodeResult<T>> write) {
+        return flatXmap(value -> DecodeResult.success(read.apply(value)), write);
+    }
+
+    default <O> JsonField<O, T> fieldOf(String name, Function<O, T> getter) {
+        return JsonField.field(name, this, getter);
+    }
+
+    default <O> JsonField<O, T> optionalFieldOf(String name, Function<O, T> getter) {
+        return fieldOf(name, getter).optional();
+    }
+
+    @Override
+    default JsonCodec<T> nullable() {
+        var reader = JsonDecoder.super.nullable();
+        return new JsonCodec<>() {
+            public T decode(JsonInput input) { return reader.decode(input); }
+            public void encode(JsonOutput output, T value) {
+                if (value == null) output.write(JsonNull.INSTANCE);
+                else JsonCodec.this.encode(output, value);
+            }
+        };
+    }
+
+    @Override
     default JsonCodec<T> validate(Predicate<T> valid, String requirement) {
         return of((out, value) -> {
-            if (!valid.test(value)) throw new CodecException(out.path(), requirement);
+            if (!valid.test(value)) throw new CodecException(out.path(), requirement + ", found " + value);
             encode(out, value);
-        }, in -> {
-            var value = decode(in);
-            if (!valid.test(value)) throw new CodecException(in.path(), requirement);
-            return value;
-        });
+        }, JsonDecoder.super.validate(valid, requirement));
     }
 
     default JsonCodec<T> normalized(UnaryOperator<T> normalize) {
@@ -59,28 +111,57 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
     }
 
     @Override
-    default JsonCodec<List<T>> list() { return sequence(false); }
-    default JsonCodec<List<T>> singleOrList() { return sequence(true); }
+    default JsonCodec<List<T>> list() { return list(0, Integer.MAX_VALUE); }
 
-    private JsonCodec<List<T>> sequence(boolean acceptSingle) {
-        var elements = JsonDecoder.super.list();
+    @Override
+    default JsonCodec<List<T>> listOfSize(int size) { return list(size, size); }
+
+    @Override
+    default JsonCodec<List<T>> list(int min, int max) {
+        var bounds = new SizeRange(min, max);
+        return sequence(JsonDecoder.super.list(min, max), bounds);
+    }
+
+    @Override
+    default JsonCodec<List<T>> singleOrList() {
+        return sequence(JsonDecoder.super.singleOrList(), new SizeRange(0, Integer.MAX_VALUE));
+    }
+
+    private JsonCodec<List<T>> sequence(JsonDecoder<List<T>> elements, SizeRange bounds) {
         return of((out, values) -> {
+            bounds.check(values.size(), out.path());
             var array = new JsonArray();
             for (var value : values) encode(new JsonOutput(array::add, out.path() + "[" + array.size() + "]"), value);
             out.write(array);
-        }, in -> {
-            if (acceptSingle && !(in.value() instanceof JsonArray)) return List.of(decode(in));
-            return elements.decode(in);
-        });
+        }, elements);
     }
 
-    default JsonCodec<Map<String, T>> map() {
+    default JsonCodec<Map<String, T>> map() { return map(0, Integer.MAX_VALUE); }
+
+    default JsonCodec<Map<String, T>> map(int min, int max) {
+        var bounds = new SizeRange(min, max);
         return of((out, values) -> {
+            bounds.check(values.size(), out.path());
             var object = new JsonObject();
             values.forEach((key, value) ->
                     encode(new JsonOutput(element -> object.add(key, element), out.path() + "." + key), value));
             out.write(object);
-        }, members());
+        }, members(min, max));
+    }
+
+    default <K> JsonCodec<Map<K, T>> mapKeys(JsonCodec<K> keys) {
+        return of((out, values) -> {
+            var object = new JsonObject();
+            values.forEach((key, value) -> {
+                var encoded = keys.encode(key);
+                if (!encoded.isJsonPrimitive() || !encoded.getAsJsonPrimitive().isString())
+                    throw new CodecException(out.path(), "Expected string map key");
+                String name = encoded.getAsString();
+                if (object.has(name)) throw new CodecException(out.path(), "Duplicate key " + name);
+                encode(new JsonOutput(element -> object.add(name, element), out.path() + "." + name), value);
+            });
+            out.write(object);
+        }, mapKeys(keys, Duplicate.REJECT));
     }
 
     /** Select by the JSON shape on input and the model subtype on output. */
@@ -106,12 +187,20 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
         }, reader);
     }
 
-    private static void tupleInput(JsonInput in, int size) {
-        if (in.array().size() != size) throw in.expected("array of length " + size);
+    @SafeVarargs
+    private static <T> JsonCodec<T> tupleOf(JsonDecoder<T> reader, Encoder<JsonOutput, T>... parts) {
+        return of((out, value) -> {
+            var array = new JsonArray();
+            for (var part : parts) part.encode(new JsonOutput(array::add, out.path() + "[" + array.size() + "]"), value);
+            out.write(array);
+        }, in -> {
+            if (in.array().size() != parts.length) throw in.expected("array of length " + parts.length);
+            return reader.decode(in);
+        });
     }
 
-    private static <V> void append(JsonOutput out, JsonArray array, JsonCodec<V> codec, V value) {
-        codec.encode(new JsonOutput(array::add, out.path() + "[" + array.size() + "]"), value);
+    private static <T, V> Encoder<JsonOutput, T> part(JsonCodec<V> codec, Function<T, V> get) {
+        return (out, value) -> codec.encode(out, get.apply(value));
     }
 
     @FunctionalInterface
@@ -141,15 +230,9 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
             JsonCodec<A> a, Function<T, A> getA,
             JsonCodec<B> b, Function<T, B> getB,
             Constructor2<A, B, T> constructor) {
-        return of((out, value) -> {
-            var array = new JsonArray();
-            append(out, array, a, getA.apply(value));
-            append(out, array, b, getB.apply(value));
-            out.write(array);
-        }, in -> {
-            tupleInput(in, 2);
-            return constructor.create(a.decode(in.index(0)), b.decode(in.index(1)));
-        });
+        return tupleOf(in -> constructor.create(
+                a.decode(in.index(0)), b.decode(in.index(1))),
+                part(a, getA), part(b, getB));
     }
 
     @FunctionalInterface
@@ -170,16 +253,9 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
             JsonCodec<B> b, Function<T, B> getB,
             JsonCodec<C> c, Function<T, C> getC,
             Constructor3<A, B, C, T> constructor) {
-        return of((out, value) -> {
-            var array = new JsonArray();
-            append(out, array, a, getA.apply(value));
-            append(out, array, b, getB.apply(value));
-            append(out, array, c, getC.apply(value));
-            out.write(array);
-        }, in -> {
-            tupleInput(in, 3);
-            return constructor.create(a.decode(in.index(0)), b.decode(in.index(1)), c.decode(in.index(2)));
-        });
+        return tupleOf(in -> constructor.create(
+                a.decode(in.index(0)), b.decode(in.index(1)), c.decode(in.index(2))),
+                part(a, getA), part(b, getB), part(c, getC));
     }
 
     @FunctionalInterface
@@ -202,17 +278,9 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
             JsonCodec<C> c, Function<T, C> getC,
             JsonCodec<D> d, Function<T, D> getD,
             Constructor4<A, B, C, D, T> constructor) {
-        return of((out, value) -> {
-            var array = new JsonArray();
-            append(out, array, a, getA.apply(value));
-            append(out, array, b, getB.apply(value));
-            append(out, array, c, getC.apply(value));
-            append(out, array, d, getD.apply(value));
-            out.write(array);
-        }, in -> {
-            tupleInput(in, 4);
-            return constructor.create(a.decode(in.index(0)), b.decode(in.index(1)), c.decode(in.index(2)), d.decode(in.index(3)));
-        });
+        return tupleOf(in -> constructor.create(
+                a.decode(in.index(0)), b.decode(in.index(1)), c.decode(in.index(2)), d.decode(in.index(3))),
+                part(a, getA), part(b, getB), part(c, getC), part(d, getD));
     }
 
     @FunctionalInterface

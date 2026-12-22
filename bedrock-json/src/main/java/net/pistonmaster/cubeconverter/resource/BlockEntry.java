@@ -19,36 +19,33 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.Function;
 
-import static net.pistonmaster.cubeconverter.resource.Fields.*;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
 /** blocks.json keeps names as authored. A single value applies to all faces. */
 public record BlockEntry(String sound, Map<String, String> textures, Map<String, String> carriedTextures,
                               Map<String, Boolean> isotropic, Float ambientOcclusionExponent, JsonObject source) {
-    public static Map<String, BlockEntry> read(JsonObject document) {
-        var blocks = new LinkedHashMap<String, BlockEntry>();
-        document.entrySet().forEach(entry -> {
-            if (entry.getKey().equals("format_version")) return;
-            blocks.put(entry.getKey(), readEntry(entry.getValue().getAsJsonObject()));
-        });
-        return Collections.unmodifiableMap(blocks);
+    private static <T> JsonDecoder<Map<String, T>> faces(JsonDecoder<T> value) {
+        return value.members().when(JsonElement::isJsonObject, in -> Map.of("*", value.decode(in)));
     }
 
-    public static BlockEntry readEntry(JsonObject block) {
-        return new BlockEntry(text(block, "sound"),
-                faces(block.get("textures"), JsonElement::getAsString),
-                faces(block.get("carried_textures"), JsonElement::getAsString),
-                faces(block.get("isotropic"), JsonElement::getAsBoolean),
-                number(block, "ambient_occlusion_exponent"), block);
-    }
+    private static final JsonDecoder<Map<String, String>> TEXTURES = faces(TEXT);
+    private static final JsonDecoder<Map<String, Boolean>> ISOTROPIC = faces(v -> v.value().getAsBoolean());
 
-    private static <T> Map<String, T> faces(JsonElement value, Function<JsonElement, T> decode) {
-        if (value == null) return Map.of();
-        return value.isJsonObject() ? map(value.getAsJsonObject(), decode) : Map.of("*", decode.apply(value));
-    }
+    public static final JsonDecoder<BlockEntry> DECODER = JsonDecoder.object(in -> new BlockEntry(
+            in.text("sound"),
+            in.get("textures", TEXTURES, Map.of()), in.get("carried_textures", TEXTURES, Map.of()),
+            in.get("isotropic", ISOTROPIC, Map.of()),
+            in.get("ambient_occlusion_exponent", NUMBER, null), in.object()));
+
+    public static final JsonDecoder<Map<String, BlockEntry>> RECOVERING_DOCUMENT =
+            DECODER.recoveringMembers(key -> !key.equals("format_version"));
+    public static final JsonDecoder<Map<String, BlockEntry>> DOCUMENT = DECODER.members(key -> !key.equals("format_version"));
+
+    public static Map<String, BlockEntry> read(JsonObject document) { return DOCUMENT.decode(document); }
+
+    public static BlockEntry readEntry(JsonObject block) { return DECODER.decode(block); }
 }
