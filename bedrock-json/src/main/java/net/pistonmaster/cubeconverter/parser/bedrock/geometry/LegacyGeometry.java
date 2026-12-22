@@ -1,9 +1,32 @@
+/*
+ * This file is part of ViaFabricPlus Bedrock - https://github.com/ViaVersionAddons/viafabricplus-bedrock
+ * Copyright (C) 2021-2026 the original authors
+ *                         - Florian Reuth <git@florianreuth.de>
+ *                         - RK_01/RaphiMC
+ * Copyright (C) 2023-2026 ViaVersion and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
 package net.pistonmaster.cubeconverter.parser.bedrock.geometry;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.model.element.PolygonMesh;
 
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,7 +64,7 @@ public final class LegacyGeometry {
     private final Limits limits;
 
     LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup) {
-        this(document, lookup, new Limits(64, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        this(document, lookup, new Limits(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE));
     }
 
     private LegacyGeometry(JsonObject document, Function<String, JsonObject> lookup, Limits limits) {
@@ -102,19 +125,29 @@ public final class LegacyGeometry {
     }
 
     private JsonObject resolve(String name, Map<String, Definition> scope, Set<String> chain) {
-        if (chain.size() >= limits.depth() || !chain.add(name)) throw new IllegalArgumentException("Invalid geometry chain at " + name);
-        Definition definition = scope.get(name);
-        if (definition == null) definition = modernDefinition(document, name, null);
-        if (definition == null) {
-            JsonObject external = lookup.apply(name);
-            if (external == null) throw new MissingParent(name);
-            // Library siblings belong to this chain only. They must not shadow another lookup.
-            scope = new LinkedHashMap<>(scope);
-            index(external).forEach(scope::putIfAbsent);
-            definition = modernDefinition(external, name, scope.get(name));
-            if (definition == null) throw new MissingParent(name);
+        var path = new ArrayDeque<Definition>();
+        while (name != null) {
+            if (path.size() >= limits.depth() || !chain.add(name))
+                throw new IllegalArgumentException("Invalid geometry chain at " + name);
+            Definition definition = scope.get(name);
+            if (definition == null) definition = modernDefinition(document, name, null);
+            if (definition == null) {
+                JsonObject external = lookup.apply(name);
+                if (external == null) throw new MissingParent(name);
+                if (scope == definitions) scope = new LinkedHashMap<>(scope);
+                index(external).forEach(scope::putIfAbsent);
+                definition = modernDefinition(external, name, scope.get(name));
+                if (definition == null) throw new MissingParent(name);
+            }
+            path.push(definition);
+            name = definition.parent();
         }
-        JsonObject parent = definition.parent() == null ? new JsonObject() : resolve(definition.parent(), scope, chain);
+        JsonObject parent = new JsonObject();
+        while (!path.isEmpty()) parent = merge(parent, path.pop());
+        return parent;
+    }
+
+    private JsonObject merge(JsonObject parent, Definition definition) {
         JsonObject merged = new JsonObject();
         parent.entrySet().forEach(entry -> {
             if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());
@@ -194,4 +227,52 @@ public final class LegacyGeometry {
     private static float dimension(JsonObject model, String key) {
         return model.has(key) && model.get(key).getAsFloat() > 0 ? model.get(key).getAsFloat() : 64;
     }
+
+    /** Resolve a classic skin to a single model with modern description and explicit cube defaults. */
+    public static JsonObject resolveSkin(JsonObject document, String identifier, Function<String, JsonObject> lookup) {
+        var resolver = new LegacyGeometry(document, lookup);
+        var selected = resolver.resolve(identifier, resolver.definitions, new HashSet<>());
+        for (final String dimension : new String[] {"texturewidth", "textureheight"}) {
+            if (!selected.has(dimension)) selected.addProperty(dimension, 64);
+        }
+        final JsonObject description = new JsonObject();
+        description.addProperty("identifier", identifier);
+        description.add("texture_width", selected.remove("texturewidth"));
+        description.add("texture_height", selected.remove("textureheight"));
+        for (final String field :
+                new String[] {
+                    "visible_bounds_width", "visible_bounds_height", "visible_bounds_offset"
+                }) {
+            if (selected.has(field)) description.add(field, selected.remove(field));
+        }
+        selected.add("description", description);
+        normalizeLegacyBones(selected.getAsJsonArray("bones"));
+        return selected;
+    }
+
+    private static void normalizeLegacyBones(final JsonArray bones) {
+        for (final var element : bones) {
+            final JsonObject bone = element.getAsJsonObject();
+            bone.addProperty("name", boneKey(bone.get("name").getAsString()));
+            if (bone.has("parent") && !bone.get("parent").isJsonNull())
+                bone.addProperty("parent", boneKey(bone.get("parent").getAsString()));
+            applyCubeDefaults(bone);
+            if (bone.get("neverRender") instanceof JsonPrimitive flag && flag.getAsBoolean()) {
+                bone.add("cubes", new JsonArray());
+                bone.remove("poly_mesh");
+            }
+        }
+    }
+
+    private static void applyCubeDefaults(final JsonObject bone) {
+        if (!bone.has("cubes")) return;
+        for (final var cubeElement : bone.getAsJsonArray("cubes")) {
+            final JsonObject cube = cubeElement.getAsJsonObject();
+            for (final String field : new String[] {"mirror", "inflate"}) {
+                if (!cube.has(field) && bone.has(field))
+                    cube.add(field, bone.get(field).deepCopy());
+            }
+        }
+    }
+
 }

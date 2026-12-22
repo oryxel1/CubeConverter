@@ -57,15 +57,20 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         var data = document.getAsJsonObject("texture_data");
         if (data != null) data.entrySet().forEach(entry -> {
             if (!entry.getValue().isJsonObject()) return;
-            var textures = entry.getValue().getAsJsonObject().get("textures");
-            if (textures == null) return;
-            var variants = new ArrayList<List<Variation>>();
-            if (textures.isJsonArray()) {
-                for (var texture : textures.getAsJsonArray()) variants.add(choices(texture));
-            } else variants.add(choices(textures));
-            tiles.put(entry.getKey(), new Tile(textures.isJsonArray(), variants));
+            var tile = readTile(entry.getValue().getAsJsonObject());
+            if (tile != null) tiles.put(entry.getKey(), tile);
         });
         return new TextureAtlas(document.has("texture_name") ? document.get("texture_name").getAsString() : null, tiles);
+    }
+
+    public static Tile readTile(JsonObject entry) {
+        var textures = entry.get("textures");
+        if (textures == null) return null;
+        var variants = new ArrayList<List<Variation>>();
+        if (textures.isJsonArray()) {
+            for (var texture : textures.getAsJsonArray()) variants.add(choices(texture));
+        } else variants.add(choices(textures));
+        return new Tile(textures.isJsonArray(), variants);
     }
 
     private static List<Variation> choices(JsonElement texture) {
