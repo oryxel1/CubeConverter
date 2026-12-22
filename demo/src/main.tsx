@@ -140,7 +140,14 @@ function App() {
     const texture =
       paired >= 0
         ? paired
-        : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
+        : pack.textures.findIndex(
+            (t) =>
+              t.label
+                .toLowerCase()
+                .split("/")
+                .pop()!
+                .replace(/\.(png|tga)$/, "") === id,
+          );
     setContext("");
     inspect("");
     setFaces({});
@@ -410,7 +417,7 @@ function App() {
               className="sr-only"
               type="file"
               multiple
-              accept=".json,.png,.zip,.mcpack,.material,.ogg,.wav,.mp3"
+              accept=".json,.png,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
               onChange={async (e) => {
                 const input = e.currentTarget;
                 if (input.files?.length) await load(input.files);

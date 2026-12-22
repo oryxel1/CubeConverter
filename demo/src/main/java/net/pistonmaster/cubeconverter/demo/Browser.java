@@ -1,7 +1,9 @@
 package net.pistonmaster.cubeconverter.demo;
 
 import net.pistonmaster.cubeconverter.data.bedrock.controller.RenderEvaluation;
+import net.pistonmaster.cubeconverter.resource.TgaImage;
 import org.teavm.jso.JSExportClasses;
+import org.teavm.jso.typedarrays.Int32Array;
 import org.teavm.jso.JSObject;
 import org.teavm.jso.core.JSArray;
 import org.teavm.jso.core.JSBoolean;
@@ -29,6 +31,14 @@ public final class Browser {
     private static <T> JSObject array(List<T> values, Function<T, JSObject> convert) {
         var result = new JSArray<JSObject>();
         for (var value : values) result.push(convert.apply(value));
+        return result;
+    }
+
+    static JSObject image(TgaImage image) {
+        JSMapLike<JSObject> result = JSObjects.createWithoutProto();
+        result.set("width", JSNumber.valueOf(image.width()));
+        result.set("height", JSNumber.valueOf(image.height()));
+        result.set("argb", Int32Array.fromJavaArray(image.argb()));
         return result;
     }
 

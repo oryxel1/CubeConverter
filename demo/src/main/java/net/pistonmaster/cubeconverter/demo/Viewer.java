@@ -40,6 +40,7 @@ import net.pistonmaster.cubeconverter.resource.ModelComposition;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
 import net.pistonmaster.cubeconverter.resource.ResourceStack;
+import net.pistonmaster.cubeconverter.resource.TgaImage;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
@@ -262,6 +263,11 @@ public final class Viewer {
 
     private record Source(int pack, String path) {}
     private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
+
+    @JSExport
+    public static JSObject tga(byte[] bytes, int maxPixels) {
+        return Browser.image(TgaImage.read(bytes, maxPixels));
+    }
 
     @JSExport
     public static String manifest(String paths) {

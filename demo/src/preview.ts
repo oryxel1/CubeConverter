@@ -10,11 +10,17 @@ export function textureURL(pack: Pack, path: string) {
     if (url) return url;
     path = resource[2];
   }
-  const key = path.replace(/\.png$/i, "");
+  const key = path.replace(/\.(png|tga)$/i, "");
   const exact = pack.paths?.[key];
   if (exact) return exact;
-  const file = key.split("/").pop() + ".png";
-  const matches = pack.textures.filter((t) => t.label.split("/").pop() === file);
+  const file = key.split("/").pop();
+  const matches = pack.textures.filter(
+    (t) =>
+      t.label
+        .replace(/\.(png|tga)$/i, "")
+        .split("/")
+        .pop() === file,
+  );
   return matches.length === 1 ? matches[0].url : undefined;
 }
 

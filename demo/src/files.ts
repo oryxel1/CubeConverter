@@ -20,22 +20,41 @@ export async function read(files: File[], selected: string[] = []) {
   const decoder = new TextDecoder();
   let budget = 64 * 1024 * 1024;
   function include(path: string, size: number) {
-    if (!/\.(png|json|material|ogg|wav|mp3)$/i.test(path)) return false;
+    if (!/\.(png|tga|json|material|ogg|wav|mp3)$/i.test(path)) return false;
     budget -= size;
     if (budget < 0) throw Error("Choose a smaller pack (64 MiB expanded limit).");
     return true;
   }
   const layers = new Map<number, unknown[]>();
   const geometry: unknown[] = [];
-  function add(label: string, bytes: Uint8Array, group = -1) {
+  async function add(label: string, bytes: Uint8Array, group = -1) {
     if (/\.(ogg|wav|mp3)$/i.test(label)) {
       (pack.sounds ??= {})[label.replace(/\.\w+$/, "")] = URL.createObjectURL(
         new Blob([bytes.slice()]),
       );
       return;
     }
-    if (/\.png$/i.test(label)) {
-      const url = URL.createObjectURL(new Blob([bytes.slice()], { type: "image/png" }));
+    if (/\.(png|tga)$/i.test(label)) {
+      let image: Blob;
+      if (/\.tga$/i.test(label)) {
+        const { width, height, argb } = Viewer.tga(
+          new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length),
+          Math.floor(budget / 4),
+        );
+        budget -= argb.byteLength;
+        const canvas = new OffscreenCanvas(width, height);
+        const context = canvas.getContext("2d")!;
+        const pixels = context.createImageData(width, height);
+        argb.forEach((value, i) => {
+          pixels.data[i * 4] = (value >>> 16) & 255;
+          pixels.data[i * 4 + 1] = (value >>> 8) & 255;
+          pixels.data[i * 4 + 2] = value & 255;
+          pixels.data[i * 4 + 3] = value >>> 24;
+        });
+        context.putImageData(pixels, 0, 0);
+        image = await canvas.convertToBlob();
+      } else image = new Blob([bytes.slice()], { type: "image/png" });
+      const url = URL.createObjectURL(image);
       (pack.paths ??= {})[label.slice(0, -4)] = url;
       pack.textures.push({
         label,
@@ -99,8 +118,8 @@ export async function read(files: File[], selected: string[] = []) {
             entries: root,
             manifest: decoder.decode(root[manifest.slice(prefix.length)]),
           });
-        else for (const [name, data] of Object.entries(root)) add(name, data);
-      } else if (include(file.name, file.size)) add(file.name, bytes);
+        else for (const [name, data] of Object.entries(root)) await add(name, data);
+      } else if (include(file.name, file.size)) await add(file.name, bytes);
     }
     if (archives.length) {
       const folders: string[][] = archives.map(({ manifest }) =>
@@ -114,7 +133,7 @@ export async function read(files: File[], selected: string[] = []) {
       }));
       const visible: [number, string, string][] = JSON.parse(Viewer.visible(JSON.stringify(input)));
       for (const [index, name, source] of visible)
-        add(name, archives[index].entries[source], index);
+        await add(name, archives[index].entries[source], index);
     }
     if (geometry.length) {
       const input = JSON.stringify({
