@@ -54,6 +54,14 @@ function Picker({
   );
 }
 
+function describeError(error: unknown) {
+  try {
+    return String(error);
+  } catch {
+    return "The Java runtime failed. Reload the page and try again.";
+  }
+}
+
 function App() {
   const [pack, setPack] = useState(example);
   const [model, setModel] = useState(0);
@@ -103,7 +111,7 @@ function App() {
     try {
       open(await read(files));
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }
   useEffect(() => () => release(pack), [pack]);
@@ -136,7 +144,7 @@ function App() {
     start().catch((e) => {
       if (!disposed) {
         setStatus("");
-        setError(String(e));
+        setError(describeError(e));
       }
     });
     return () => {
@@ -153,7 +161,7 @@ function App() {
         .then((names) => {
           if (active) setMatches(JSON.parse(names));
         })
-        .catch((e) => setError(String(e)));
+        .catch((e) => setError(describeError(e)));
     return () => {
       active = false;
     };
@@ -179,7 +187,7 @@ function App() {
       frame = requestAnimationFrame(() => tick().catch(fail));
     }
     function fail(e: unknown) {
-      if (active) setError(String(e));
+      if (active) setError(describeError(e));
     }
     tick().catch(fail);
     return () => {
@@ -198,7 +206,7 @@ function App() {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) {
-      setError(String(e));
+      setError(describeError(e));
     }
   }
   return (
@@ -373,7 +381,7 @@ function App() {
                         String(await run(() => session!.java.evaluate(expression, time.current))),
                       );
                     } catch (e) {
-                      setResult(String(e));
+                      setResult(describeError(e));
                     }
                   }}
                 >

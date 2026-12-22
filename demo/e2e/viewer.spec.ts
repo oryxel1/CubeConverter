@@ -4,6 +4,12 @@ import { readFile } from "node:fs/promises";
 
 test("scrub and inspect a pose while exporting the original model", async ({ page }) => {
   const errors: string[] = [];
+  // Some static hosts always return 200. CheerpJ must seek in local JARs.
+  const ranges: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/java/") && request.headers().range)
+      ranges.push(request.url());
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
   await expect(page.locator("small")).toContainText("geometry.pip", { timeout: 90000 });
@@ -29,6 +35,7 @@ test("scrub and inspect a pose while exporting the original model", async ({ pag
   const item = JSON.parse(await readFile(await (await download).path(), "utf8"));
   expect(item.elements).toHaveLength(17);
   await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(ranges).toEqual([]);
   expect(errors).toEqual([]);
 });
 
