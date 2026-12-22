@@ -1,6 +1,10 @@
 # CubeConverter
 A library for reading and converting minecraft model for Java/Bedrock edition.
 
+> [!NOTE]
+> This is the official successor to [Oryxel/CubeConverter](https://github.com/Oryxel/CubeConverter).
+> Oryxel transferred ownership and maintenance of CubeConverter to [AlexProgrammerDE](https://github.com/AlexProgrammerDE).
+
 ## Dependencies
 
 Both artifacts use the same source and tests. Select one artifact for your application.
