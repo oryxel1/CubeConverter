@@ -12,9 +12,11 @@ allprojects {
     }
 
     dependencies {
-        api 'org.joml:joml:1.10.9'
-        compileOnly 'org.projectlombok:lombok:1.18.36'
-        annotationProcessor 'org.projectlombok:lombok:1.18.36'
+        if (!(project.path in [':molang', ':molang-modern'])) {
+            api 'org.joml:joml:1.10.9'
+            compileOnly 'org.projectlombok:lombok:1.18.36'
+            annotationProcessor 'org.projectlombok:lombok:1.18.36'
+        }
         testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
     }
