@@ -1,0 +1,22 @@
+description = 'Browser model viewer'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+java.sourceCompatibility = JavaVersion.VERSION_25
+java.targetCompatibility = JavaVersion.VERSION_25
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+
+dependencies {
+    implementation project(':bedrock-json')
+    implementation project(':molang-modern')
+}
+
+tasks.register('browserJars', Sync) {
+    from configurations.runtimeClasspath
+    from tasks.jar
+    into layout.projectDirectory.dir('public/java')
+    doLast {
+        def directory = destinationDir
+        def jars = directory.listFiles().findAll { it.name.endsWith('.jar') }*.name.sort()
+        new File(directory, 'classpath.json').text = groovy.json.JsonOutput.toJson(jars)
+    }
+}

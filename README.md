@@ -5,6 +5,27 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 > This is the official successor to [Oryxel/CubeConverter](https://github.com/Oryxel/CubeConverter).
 > Oryxel transferred ownership and maintenance of CubeConverter to [AlexProgrammerDE](https://github.com/AlexProgrammerDE).
 
+## Browser demo
+
+Use the model studio to preview a Bedrock model, sample an animation and export a Java item.
+It starts with Pip, a small robot included in the demo. You can also drop your own geometry, PNG and animation files onto the viewport.
+
+Use JDK 21 to run Gradle and Bun to build the site. Gradle uses the Java 25 toolchain for the viewer and the optional MoLang compiler.
+
+```sh
+./gradlew :demo:browserJars
+cd demo
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open the local URL in a WebGL 2 browser. The browser downloads [CheerpJ](https://cheerpj.com/) from its CDN.
+Pack files stay in the tab. Only open trusted packs. The guide below the viewer describes the preview limits.
+
+Run `bun run build` in `demo` to produce a static site in `dist`. Serve that directory over HTTP.
+For the browser test, run `bunx playwright install chromium` and `bun run test` after the build.
+Run `./gradlew :demo:browserJars` again from the repository root after changing Java code.
+
 ## Dependencies
 
 Both artifacts use the same source and tests. Select one artifact for your application.
