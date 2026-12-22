@@ -11,17 +11,21 @@ import org.cube.converter.animation.ChannelSampler;
 import org.cube.converter.animation.Expression.Constant;
 import org.cube.converter.animation.Expression.Script;
 import org.cube.converter.converter.BlockExporter;
+import org.cube.converter.converter.ItemExporter;
+import org.cube.converter.converter.TextureMeshExporter;
 import org.cube.converter.converter.enums.RotationType;
 import org.cube.converter.data.bedrock.BedrockEntityData;
 import org.cube.converter.data.bedrock.BedrockEntityOptions;
+import org.cube.converter.geometry.ModelFit;
 import org.cube.converter.geometry.PoseTransforms;
 import org.cube.converter.model.GeometryQueries;
 import org.cube.converter.model.element.BoneGeometry;
 import org.cube.converter.model.element.BoneTransforms;
 import org.cube.converter.model.element.Cube;
 import org.cube.converter.model.element.Parent;
-import org.cube.converter.model.element.TextureMeshExtruder;
+import org.cube.converter.model.element.GeometryBounds;
 import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
+import org.cube.converter.model.impl.java.JavaItemModel;
 import org.cube.converter.molang.MoLangEngine;
 import org.cube.converter.molang.parser.ast.Expression;
 import org.cube.converter.molang.runtime.MolangInterpreter;
@@ -49,6 +53,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,8 +92,15 @@ public final class Viewer {
 
     public static String resolve(String input) { return Library.resolve(input).toString(); }
 
+    private int parts;
+    private JavaItemModel imported;
+
     private BedrockGeometryModel read(String document, int index) {
         var source = JsonParser.parseString(document).getAsJsonObject();
+        if (source.has("studio:java")) {
+            imported = JavaItemModel.fromJson(source.getAsJsonObject("studio:java"));
+            return JavaPreview.geometry(source.get("name").getAsString(), imported, source.getAsJsonObject("studio:java"));
+        }
         var geometry = BedrockGeometryModel.fromJson(source).get(index);
         if (!source.has("minecraft:geometry") || source.has("studio:legacy"))
             legacy.add(geometry.getIdentifier());
@@ -161,8 +173,8 @@ public final class Viewer {
         return options.itemBindings().isEmpty() ? null : "";
     }
 
-    public String itemBone(String slot) {
-        context.set("is_first_person", Value.of(false));
+    public String itemBone(String slot, boolean firstPerson) {
+        context.set("is_first_person", Value.of(firstPerson));
         context.set("item_slot", Value.of(slot));
         for (var bone : model.getParents()) {
             var fields = bone.getGeometry().toJson();
@@ -173,7 +185,9 @@ public final class Viewer {
 
     public void compose(String doc, int index, String parent) {
         var part = BedrockGeometryModel.fromJson(doc).get(index);
-        selected = ModelComposition.attach(selected, part, "part.", parent);
+        String prefix = parts == 0 ? "part." : "part" + (parts + 1) + ".";
+        selected = ModelComposition.attach(selected, part, prefix, parent);
+        parts++;
         models.put(selected.getIdentifier(), selected);
         pivots = GeometryQueries.pivots(selected);
         resolvePivots();
@@ -223,7 +237,7 @@ public final class Viewer {
                 default -> "";
             });
         });
-        context.set("is_first_person", Value.of(true));
+        context.set("is_first_person", Value.of(false));
         scope.set("c", context);
         scope.set("context", context);
         evaluator = MoLangEngine.createReusableEvaluation(scope);
@@ -246,16 +260,25 @@ public final class Viewer {
     }
 
     private record Box(Position3V position, Position3V size, Position3V pivot, Position3V rotation, float inflate,
-                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv, String texture,
+                       Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv,
                        Map<Direction, String> instances) {}
-    private record Bone(String name, String parent, Position3V pivot, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
+    private record Bone(String name, String parent, Position3V pivot, GeometryBounds bounds, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
     private record Scene(String name, Position2V size, JsonObject bounds, JsonObject display, List<Bone> bones) {}
 
     private static Box box(Cube cube) {
         var uv = cube.getUvMap().clone();
         if (cube.isMirror()) uv.mirrorForJava();
         return new Box(cube.getPosition(), cube.getSize(), cube.getPivot(), cube.getRotation(),
-                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, null, uv.getMaterialInstances());
+                cube.getInflate(), uv.getUvMap(), uv.getUvRotation(), uv.getUvType() == UVMap.UVType.BOX, uv.getMaterialInstances());
+    }
+
+    public String meshAliases() {
+        var aliases = new LinkedHashSet<String>();
+        for (var bone : selected.getParents()) {
+            if (bone.getGeometry().neverRender()) continue;
+            for (var mesh : bone.getGeometry().textureMeshes()) aliases.add(mesh.texture());
+        }
+        return JSON.toJson(aliases);
     }
 
     /** The browser decodes the selected PNG. Only its opacity is needed for extrusion. */
@@ -275,19 +298,7 @@ public final class Viewer {
         var boxes = new ArrayList<Box>();
         bone.getCubes().values().forEach(cube -> boxes.add(box(cube)));
 
-        var size = selected.getTextureSize();
-        for (var mesh : bone.getGeometry().textureMeshes()) {
-            var sprite = selected.getTextureMeshSprites().get(mesh.texture());
-            if (sprite == null) continue;
-            for (var pixel : TextureMeshExtruder.extrude(mesh, size.getX(), size.getY(),
-                    sprite.width(), sprite.height(), sprite.alpha(), 4096)) {
-                var faces = new EnumMap<Direction, Float[]>(Direction.class);
-                for (var face : Direction.values())
-                    faces.put(face, new Float[]{pixel.u(), pixel.v(), pixel.u(), pixel.v()});
-                boxes.add(new Box(pixel.origin(), pixel.size(), mesh.position(), mesh.rotation(),
-                        0, faces, Map.of(), false, mesh.texture(), Map.of()));
-            }
-        }
+        for (var cube : TextureMeshExporter.cubes(bone, selected, 4096)) boxes.add(box(cube));
         return boxes;
     }
 
@@ -296,7 +307,7 @@ public final class Viewer {
         selected.getItemDisplayTransforms().forEach((key, transform) -> display.add(key, transform.toJava()));
         return JSON.toJson(new Scene(selected.getIdentifier(), selected.getTextureSize(),
                 selected.getVisibleBounds(), display, selected.getParents().stream()
-                .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), boxes(bone),
+                .map(bone -> new Bone(bone.getName(), bone.getParent(), bone.getPivot(), GeometryBounds.cubes(List.of(bone)), boxes(bone),
                         bone.getGeometry().neverRender() ? List.of() : bone.getGeometry().polygons(
                                 selected.getTextureSize().getX(), selected.getTextureSize().getY(), 65536, 65536))).toList()));
     }
@@ -394,7 +405,8 @@ public final class Viewer {
         query("modified_move_speed", Math.min(1, speed / 4));
         for (var input : JsonParser.parseString(inputs).getAsJsonObject().entrySet()) {
             float value = input.getValue().getAsFloat();
-            if (input.getKey().startsWith("v.")) variable(input.getKey().substring(2), value);
+            if (input.getKey().equals("c.is_first_person")) context.set("is_first_person", Value.of(value != 0));
+            else if (input.getKey().startsWith("v.")) variable(input.getKey().substring(2), value);
             else query(input.getKey(), value);
         }
         var pose = new Pose();
@@ -546,29 +558,71 @@ public final class Viewer {
     }
 
     private Map<String, String> faceTextures(BedrockGeometryModel geometry, String prefix) {
-        var result = new LinkedHashMap<String, String>();
+        var ids = new LinkedHashSet<String>();
         for (var bone : geometry.getParents()) {
-            for (var cube : bone.getCubes().values()) {
-                for (String id : cube.getUvMap().getMaterialInstances().values()) {
-                    if (id.isBlank() || id.equals("*")) continue;
-                    result.computeIfAbsent(id, key -> prefix + (key.matches("[a-z0-9_-]+") ? key : "face_" + result.size()));
-                }
+            for (var cube : bone.getCubes().values()) ids.addAll(cube.getUvMap().getMaterialInstances().values());
+            for (var mesh : bone.getGeometry().textureMeshes()) ids.add(mesh.texture());
+        }
+        var result = new LinkedHashMap<String, String>();
+        int serial = 0;
+        for (String id : ids) {
+            if (id.isBlank() || id.equals("*")) continue;
+            String path = id;
+            if (!id.matches("[a-z0-9_-]+")) {
+                do { path = "face_" + serial++; } while (ids.contains(path));
             }
+            result.put(id, prefix + path);
         }
         return result;
     }
 
-    public String exportBlock(String geometry) {
-        var source = models.get(geometry);
+    private static Map<Direction, String> textures(String path) {
         var textures = new EnumMap<Direction, String>(Direction.class);
-        for (var side : Direction.values()) textures.put(side, "block/preview");
-        return BlockExporter.export(source, textures, faceTextures(source, "block/")).model().toString();
+        for (var side : Direction.values()) textures.put(side, path);
+        return textures;
+    }
+
+    private BlockExporter.Block block(String geometry) {
+        var source = models.get(geometry);
+        return BlockExporter.export(source, textures("block/preview"), faceTextures(source, "block/"));
+    }
+
+    public String blockSources(String geometry) {
+        return JSON.toJson(block(geometry).sources());
+    }
+
+    public String exportBlock(String geometry) {
+        return block(geometry).model().toString();
     }
 
     public String exportGeometry(String geometry) {
+        return exportItem(geometry, "POST_1_21_11", "default");
+    }
+
+    public String exportItem(String geometry, String rotation, String fitting) {
+        if (imported != null) return imported.compile().toString();
         var source = models.get(geometry);
-        var item = source.toJavaItemModel("item/preview", RotationType.POST_1_21_11);
+        var limits = switch (fitting) {
+            case "default" -> ModelFit.JAVA_ITEM;
+            case "unbounded" -> ModelFit.UNBOUNDED;
+            default -> JSON.fromJson(fitting, ModelFit.class);
+        };
+        var item = ItemExporter.geometryToItemModel(textures("item/preview"), source, RotationType.valueOf(rotation), limits);
         item.getMaterialTextures().putAll(faceTextures(source, "item/"));
         return item.compile().toString();
+    }
+
+    public String exportParts(String geometry) {
+        var source = models.get(geometry);
+        var materials = faceTextures(source, "item/");
+        var result = new ArrayList<JsonObject>();
+        for (var item : source.toJavaMultiItemModel("item/preview")) {
+            item.getMaterialTextures().putAll(materials);
+            var part = new JsonObject();
+            part.add("model", item.compile());
+            part.add("transform", JSON.toJsonTree(item.getDefaultTransformation()));
+            result.add(part);
+        }
+        return JSON.toJson(result);
     }
 }

@@ -259,8 +259,8 @@ class ViewerTest {
     @Test
     void authoredSlotBindingAndSharedAtlasCompositionKeepTheParentPose() {
         var item = new Viewer(PART, 0);
-        assertEquals("rightitem", item.itemBone("slot.weapon.mainhand"));
-        assertEquals("leftitem", item.itemBone("slot.weapon.offhand"));
+        assertEquals("rightitem", item.itemBone("slot.weapon.mainhand", false));
+        assertEquals("leftitem", item.itemBone("slot.weapon.offhand", false));
         var viewer = actorViewer();
         viewer.compose(PART, 0, "arm");
         viewer.animate("""
@@ -408,5 +408,81 @@ class ViewerTest {
         var element = block.getAsJsonArray("elements").get(0).getAsJsonObject();
         assertEquals(96, element.getAsJsonArray("to").get(1).getAsFloat() - element.getAsJsonArray("from").get(1).getAsFloat());
         assertEquals("#material_trim", element.getAsJsonObject("faces").getAsJsonObject("north").get("texture").getAsString());
+    }
+
+    @Test
+    void missingAndDecodedTextureMeshesShareTheExportersBindings() {
+        var viewer = new Viewer("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.mesh","texture_width":4,"texture_height":2},
+                  "bones":[{"name":"root","texture_meshes":["icon","foil"]}]}]}
+                """, 0);
+        viewer.texture("foil", 1, 1, "ÿ");
+        var boxes = JsonParser.parseString(viewer.scene()).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject().getAsJsonArray("boxes");
+        assertEquals(2, boxes.get(0).getAsJsonObject().getAsJsonObject("faces").size());
+        assertEquals(6, boxes.get(1).getAsJsonObject().getAsJsonObject("faces").size());
+        var item = JsonParser.parseString(viewer.exportGeometry("geometry.mesh")).getAsJsonObject();
+        assertEquals("item/icon", item.getAsJsonObject("textures").get("material_icon").getAsString());
+        assertEquals("#material_foil", item.getAsJsonArray("elements").get(1).getAsJsonObject()
+                .getAsJsonObject("faces").getAsJsonObject("north").get("texture").getAsString());
+        var sources = JsonParser.parseString(viewer.blockSources("geometry.mesh")).getAsJsonArray();
+        assertEquals("icon", sources.get(0).getAsJsonObject().getAsJsonObject("materials").get("UP").getAsString());
+        assertEquals("foil", sources.get(1).getAsJsonObject().getAsJsonObject("materials").get("WEST").getAsString());
+    }
+
+    @Test
+    void customFitAndLegacyRotationAreIndependentOfTheDefaultExport() {
+        var viewer = new Viewer("""
+                {"minecraft:geometry":[{"description":{"identifier":"geometry.big","texture_width":16,"texture_height":16},
+                  "bones":[{"name":"root","cubes":[{"origin":[0,0,0],"size":[2,64,3],"pivot":[0,0,0],
+                  "rotation":[20,30,0],"uv":[0,0]}]}]}]}
+                """, 0);
+        var original = viewer.exportGeometry("geometry.big");
+        var sizes = new String[]{"default", "unbounded", "{\"horizontal\":24,\"below\":16,\"above\":10}"};
+        for (int i = 0; i < sizes.length; i++) {
+            var item = JsonParser.parseString(viewer.exportItem("geometry.big", "POST_1_21_11", sizes[i])).getAsJsonObject();
+            var element = item.getAsJsonArray("elements").get(0).getAsJsonObject();
+            assertEquals(new float[]{32, 64, 10}[i], element.getAsJsonArray("to").get(1).getAsFloat(), .001);
+            assertEquals(-30, element.getAsJsonObject("rotation").get("y").getAsFloat());
+        }
+        var legacy = JsonParser.parseString(viewer.exportItem("geometry.big", "PRE_1_21_6", "default")).getAsJsonObject();
+        assertTrue(legacy.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rotation").has("axis"));
+        assertEquals(original, viewer.exportGeometry("geometry.big"));
+    }
+
+    @Test
+    void repeatedPartsKeepDistinctNamesAndPerElementTransforms() {
+        var viewer = actorViewer();
+        viewer.compose(PART, 0, "arm");
+        viewer.compose(PART, 0, "part.arm");
+        var bones = JsonParser.parseString(viewer.scene()).getAsJsonObject().getAsJsonArray("bones");
+        assertEquals("part.arm", bones.get(2).getAsJsonObject().get("parent").getAsString());
+        assertEquals("part2.arm", bones.get(2).getAsJsonObject().get("name").getAsString());
+        var parts = JsonParser.parseString(viewer.exportParts("geometry.test")).getAsJsonArray();
+        assertEquals(3, parts.size());
+        for (var entry : parts) {
+            assertEquals(1, entry.getAsJsonObject().getAsJsonObject("model").getAsJsonArray("elements").size());
+            assertTrue(entry.getAsJsonObject().getAsJsonObject("transform").has("translation"));
+        }
+    }
+
+    @Test
+    void javaPreviewReflectsPivotsAndRetainsOriginalFacePropertiesOnExport() {
+        var viewer = new Viewer("""
+                {"name":"demo","studio:java":{"textures":{"top":"#all","all":"example:block/wood"},
+                 "elements":[{"from":[2,3,4],"to":[6,7,8],"rotation":{"origin":[12,5,8],"axis":"y","angle":45},
+                 "faces":{"up":{"texture":"#top","tintindex":2}}}]}}
+                """, 0);
+        var bone = JsonParser.parseString(viewer.scene()).getAsJsonObject().getAsJsonArray("bones").get(0).getAsJsonObject();
+        var box = bone.getAsJsonArray("boxes").get(0).getAsJsonObject();
+        assertEquals(-4, box.getAsJsonObject("pivot").get("x").getAsFloat());
+        assertEquals(-45, box.getAsJsonObject("rotation").get("y").getAsFloat());
+        assertEquals("example:block/wood", box.getAsJsonObject("instances").get("UP").getAsString());
+        var exported = JsonParser.parseString(viewer.exportGeometry("demo")).getAsJsonObject()
+                .getAsJsonArray("elements").get(0).getAsJsonObject();
+        assertEquals(12, exported.getAsJsonObject("rotation").getAsJsonArray("origin").get(0).getAsFloat());
+        var face = exported.getAsJsonObject("faces").getAsJsonObject("up");
+        assertEquals("#top", face.get("texture").getAsString());
+        assertEquals(2, face.get("tintindex").getAsInt());
     }
 }

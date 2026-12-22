@@ -11,6 +11,7 @@ import { read, release, type Pack } from "./files";
 import { actorFor, flags, inputs as actorInputs } from "./actors";
 import { type Preview, prepare, pairedTexture, sample, textureURL } from "./preview";
 import { gallery } from "./example";
+import { defaults, downloadModel, ExportControls } from "./exports";
 import "./style.css";
 
 type Display = ReturnType<typeof mount>;
@@ -68,6 +69,9 @@ function App() {
   const automatic = !!actor && clip === pack.clips.length;
   const [values, setValues] = useState<Record<string, number>>({});
   const [follow, setFollow] = useState(true);
+  const [settings, setSettings] = useState(defaults);
+  const [inspected, inspect] = useState("");
+  const imported = pack.javaModels?.has(pack.models[model].label);
   const [context, setContext] = useState("");
   const [bounds, setBounds] = useState(false);
   const [faces, setFaces] = useState<Record<string, number>>({});
@@ -78,14 +82,19 @@ function App() {
   const [slot, setSlot] = useState("slot.weapon.mainhand");
   const [binding, setBinding] = useState("");
   const [bound, setBound] = useState("");
-  const [composition, setComposition] = useState<{ index: number; parent: string }>();
+  const [composition, setComposition] = useState<{ index: number; parent: string }[]>();
   const [equipment, equip] = useState(-1);
   const [layer, setLayer] = useState("");
   const [angle, setAngle] = useState(0);
   const [event, setEvent] = useState("");
   const [state, setState] = useState("");
+  const firstPerson = /^first_?person/i.test(context);
   const input = (t: number) =>
-    actorInputs(t, { ...values, ground_speed: speed }, automatic ? actor : undefined);
+    actorInputs(
+      t,
+      { ...values, ground_speed: speed, "c.is_first_person": Number(firstPerson) },
+      automatic ? actor : undefined,
+    );
   const [session, setSession] = useState<{
     java: Model;
     preview: Preview;
@@ -119,6 +128,7 @@ function App() {
     : -1;
   const current = session?.scenes.find((s) => s.name === visible?.geometry) ?? session?.scenes[0];
 
+  const measured = current?.bones.find((b) => b.name === inspected)?.bounds;
   function changeModel(pack: Pack, index: number) {
     const id = pack.models[index].label.split(".").pop()!.toLowerCase();
     const paired = pairedTexture(pack, index);
@@ -127,6 +137,7 @@ function App() {
         ? paired
         : pack.textures.findIndex((t) => t.label.toLowerCase().split("/").pop() === id + ".png");
     setContext("");
+    inspect("");
     setFaces({});
     setManual(false);
     setComposition(undefined);
@@ -217,6 +228,7 @@ function App() {
     for (const [id, index] of Object.entries(faces))
       session?.display.face(id, pack.textures[index]?.url);
   }, [session, faces, pack]);
+  useEffect(() => session?.display.inspect(inspected), [session, inspected]);
   useEffect(() => session?.display.markers(markers), [session, markers]);
   useEffect(() => session?.display.angle(angle), [session, angle]);
   useEffect(() => session?.display.sound(sound), [session, sound]);
@@ -256,7 +268,7 @@ function App() {
         !!itemActor,
         true,
       );
-      const bone = await run(() => part.java.itemBone(slot));
+      const bone = await run(() => part.java.itemBone(slot, firstPerson));
       const anchors = owner.display.anchors();
       const resolved =
         bone && anchors.find((a) => a.toLowerCase() === ("Bone · " + bone).toLowerCase());
@@ -269,7 +281,11 @@ function App() {
         part.java,
         time,
         speed,
-        actorInputs(time, { ...values, ground_speed: speed }, itemActor),
+        actorInputs(
+          time,
+          { ...values, ground_speed: speed, "c.is_first_person": Number(firstPerson) },
+          itemActor,
+        ),
       );
       if (!active) return;
 
@@ -286,7 +302,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [session, anchor, equipment, pack, slot, composition]);
+  }, [session, anchor, equipment, pack, slot, composition, firstPerson]);
   useEffect(() => session?.display.visibility(hidden), [session, hidden]);
   useEffect(() => session?.display.wireframe(wire), [session, wire]);
   useEffect(() => {
@@ -330,7 +346,11 @@ function App() {
               item.part.java,
               previous,
               speed,
-              actorInputs(previous, { ...values, ground_speed: speed }, item.actor),
+              actorInputs(
+                previous,
+                { ...values, ground_speed: speed, "c.is_first_person": Number(firstPerson) },
+                item.actor,
+              ),
             );
             if (!active) return;
             if (item === session!.item) {
@@ -362,33 +382,16 @@ function App() {
       active = false;
       cancelAnimationFrame(frame);
     };
-  }, [session, playing, duration, speed, values, automatic]);
+  }, [session, playing, duration, speed, values, automatic, firstPerson]);
   const instances = [
     ...new Set(
       current?.bones.flatMap((b) => b.boxes.flatMap((box) => Object.values(box.instances))) ?? [],
     ),
   ];
-  async function download(block = false) {
-    if (!session) return;
+  async function download(kind: "item" | "block" | "parts" = "item") {
+    if (!session || !current) return;
     try {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(
-        new Blob(
-          [
-            await run(() =>
-              block
-                ? session.java.exportBlock(current!.name)
-                : session.java.exportGeometry(current!.name),
-            ),
-          ],
-          {
-            type: "application/json",
-          },
-        ),
-      );
-      a.download = block ? "block.json" : "item.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      await downloadModel(session.java, current.name, kind, settings);
     } catch (e) {
       setError(describeError(e));
     }
@@ -423,11 +426,19 @@ function App() {
               }}
             />
           </label>
-          <button disabled={!session} onClick={() => download()}>
+          <button
+            disabled={
+              !session ||
+              (!imported &&
+                settings.fitting === "custom" &&
+                Math.min(settings.horizontal, settings.below, settings.above) <= 0)
+            }
+            onClick={() => download()}
+          >
             <Download />
             Export Java
           </button>
-          <button disabled={!session} onClick={() => download(true)}>
+          <button disabled={!session} onClick={() => download("block")}>
             <Boxes />
             Export block
           </button>
@@ -561,7 +572,7 @@ function App() {
                 {event}
               </div>
             )}
-            {current && Object.keys(current.display).length > 0 && (
+            {current && (actor || equipment >= 0 || Object.keys(current.display).length > 0) && (
               <label>
                 Display context
                 <select
@@ -570,6 +581,9 @@ function App() {
                   onChange={(e) => setContext(e.target.value)}
                 >
                   <option value="">Model</option>
+                  {!Object.keys(current.display).some((k) => /^first_?person/i.test(k)) && (
+                    <option value="firstperson">First person</option>
+                  )}
                   {Object.keys(current.display).map((key) => (
                     <option key={key} value={key}>
                       {key.replaceAll("_", " ")}
@@ -589,6 +603,19 @@ function App() {
               </label>
             ) : null}
             <Accordions defaultValue={["bones"]}>
+              {current && session && !imported && (
+                <Accordion value="export" title="Export options">
+                  <ExportControls
+                    key={current.name}
+                    name={current.name}
+                    java={session.java}
+                    settings={settings}
+                    onChange={setSettings}
+                    onDownload={() => download("parts")}
+                    onError={(e) => setError(describeError(e))}
+                  />
+                </Accordion>
+              )}
               {instances.length > 0 && (
                 <Accordion value="faces" title="Face materials">
                   {instances.map((id) => (
@@ -618,7 +645,7 @@ function App() {
                     aria-label="Attach to"
                     value={
                       composition
-                        ? "Bone · " + composition.parent
+                        ? "Bone · " + composition[0].parent
                         : anchor || bound || session?.display.anchors()[0] || ""
                     }
                     onChange={(e) => {
@@ -663,6 +690,8 @@ function App() {
                     {(composition ||
                       ((anchor || bound).startsWith("Bone · ") &&
                         equipment - 1 !== model &&
+                        !imported &&
+                        !pack.javaModels?.has(pack.models[equipment - 1].label) &&
                         !session?.display.active())) && (
                       <label className="toggle">
                         <input
@@ -671,7 +700,7 @@ function App() {
                           onChange={(e) =>
                             setComposition(
                               e.target.checked
-                                ? { index: equipment - 1, parent: (anchor || bound).slice(7) }
+                                ? [{ index: equipment - 1, parent: (anchor || bound).slice(7) }]
                                 : undefined,
                             )
                           }
@@ -679,6 +708,72 @@ function App() {
                         Compose with shared atlas
                       </label>
                     )}
+                  </>
+                )}
+                {composition && (
+                  <>
+                    {composition.slice(1).map(({ index, parent }, i) => (
+                      <div key={i}>
+                        <label>
+                          Part {i + 2}
+                          <select
+                            value={index}
+                            onChange={(e) =>
+                              setComposition(
+                                composition.map((p, j) =>
+                                  j === i + 1 ? { ...p, index: +e.target.value } : p,
+                                ),
+                              )
+                            }
+                          >
+                            {pack.models.map(
+                              (m, k) =>
+                                k !== model &&
+                                !pack.javaModels?.has(m.label) && (
+                                  <option key={k} value={k}>
+                                    {m.label}
+                                  </option>
+                                ),
+                            )}
+                          </select>
+                        </label>
+                        <label>
+                          Parent {i + 2}
+                          <select
+                            value={parent}
+                            onChange={(e) =>
+                              setComposition(
+                                composition.map((p, j) =>
+                                  j === i + 1 ? { ...p, parent: e.target.value } : p,
+                                ),
+                              )
+                            }
+                          >
+                            {[
+                              ...new Set([
+                                parent,
+                                ...(current?.bones
+                                  .filter((b) => !/^part[0-9]*\./.test(b.name))
+                                  .map((b) => b.name) ?? []),
+                              ]),
+                            ].map((name) => (
+                              <option key={name}>{name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          onClick={() => setComposition(composition.filter((_, j) => j !== i + 1))}
+                        >
+                          Remove part {i + 2}
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      disabled={!session}
+                      onClick={() => setComposition([...composition, composition[0]])}
+                    >
+                      Add shared part
+                    </button>
                   </>
                 )}
                 {equipment >= 0 && !composition && (
@@ -760,6 +855,23 @@ function App() {
                 </Accordion>
               )}
               <Accordion title="Bones" value="bones">
+                <label>
+                  Bone bounds
+                  <select value={inspected} onChange={(e) => inspect(e.target.value)}>
+                    <option value="">Off</option>
+                    {current?.bones
+                      .filter((b) => b.bounds)
+                      .map((b) => (
+                        <option key={b.name}>{b.name}</option>
+                      ))}
+                  </select>
+                </label>
+                {measured && (
+                  <output aria-label="Authored cube bounds">
+                    {[measured.minX, measured.minY, measured.minZ].join(", ")} to{" "}
+                    {[measured.maxX, measured.maxY, measured.maxZ].join(", ")} px
+                  </output>
+                )}
                 <input
                   aria-label="Bone pattern"
                   value={pattern}
@@ -844,12 +956,16 @@ function App() {
           </Callout>
           <p>
             Export Java converts the first visible geometry’s bind pose to a Java item model for
-            1.21.11+. Supply your own texture at <code>textures/item/preview.png</code>. Playback
-            and hidden bones only affect the preview. Export block uses the original model scale and
-            references textures under <code>block/</code>. Face materials use their instance names.
-            Use Face materials to preview a different PNG for each instance. Choose a display
-            context to inspect the transforms in the pack. Show visible bounds outlines the area the
-            pack declares for visibility checks.
+            1.21.11+ by default. Change the rotation format and fitting limits in Export options.
+            Export separate items saves a ZIP with each element and its placement in{" "}
+            <code>transforms.json</code>. Open standalone Java models with elements to inspect them
+            and re-export their original bindings. Supply your own texture at{" "}
+            <code>textures/item/preview.png</code>. Playback and hidden bones only affect the
+            preview. Export block uses the original model scale and references textures under{" "}
+            <code>block/</code>. Face materials use their instance names. Use Face materials to
+            preview a different PNG for each instance. Choose a display context to inspect the
+            transforms in the pack. Bone bounds measures inflated cubes before rotation. Show
+            visible bounds outlines the area the pack declares for visibility checks.
           </p>
         </article>
       </main>

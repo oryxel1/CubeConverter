@@ -4,6 +4,12 @@ import { run, runtime, type Model } from "./runtime";
 import type { Scene, Frame } from "./scene";
 
 export function textureURL(pack: Pack, path: string) {
+  const resource = path.match(/^([^:]+):(.+)$/);
+  if (resource) {
+    const url = pack.paths?.[`assets/${resource[1]}/textures/${resource[2]}`];
+    if (url) return url;
+    path = resource[2];
+  }
   const key = path.replace(/\.png$/i, "");
   const exact = pack.paths?.[key];
   if (exact) return exact;
@@ -44,7 +50,7 @@ export async function prepare(
   automatic: boolean,
   follow: boolean,
   manual = false,
-  composition?: { index: number; parent: string },
+  composition?: { index: number; parent: string }[],
 ) {
   const Viewer = await runtime;
   const entry = pack.models[index];
@@ -76,32 +82,32 @@ export async function prepare(
   if (variants.length > 64) throw Error("Too many geometry variants for this actor.");
   for (const item of [entry, ...variants]) {
     if (item !== entry) await run(() => java.variant(item.doc, item.index));
-    if (composition && item === entry) {
-      const part = pack.models[composition.index];
-      await run(() => java.compose(part.doc, part.index, composition.parent));
-    }
-    const parts = composition && item === entry ? [item, pack.models[composition.index]] : [item];
-    for (const source of parts) {
-      if (!source.doc.includes("texture_meshes")) continue;
-      const doc = JSON.parse(source.doc);
-      const geometry = doc["minecraft:geometry"]?.[source.index] ?? doc[source.label];
-      const aliases = new Set<string>();
-      for (const bone of geometry?.bones ?? [])
-        for (const mesh of bone.texture_meshes ?? []) {
-          aliases.add(typeof mesh === "string" ? mesh : mesh.texture);
-        }
-      for (const alias of aliases) {
-        const path = follow && data?.textures?.[alias];
-        const url = (path && textureURL(pack, path)) || fallback;
-        if (url) await mask(java, alias, url);
+    if (item === entry) {
+      for (const { index, parent } of composition ?? []) {
+        const part = pack.models[index];
+        await run(() => java.compose(part.doc, part.index, parent));
       }
+    }
+    const aliases: string[] = JSON.parse(await run(() => java.meshAliases()));
+    for (const alias of aliases) {
+      const path = follow && data?.textures?.[alias];
+      const url = manual
+        ? fallback
+        : (textureURL(pack, path || alias) ?? (path ? undefined : fallback));
+      if (url) await mask(java, alias, url);
     }
     scenes.push(JSON.parse(await run(() => java.scene())));
   }
   if (!scenes.some((s) => s.bones.some((b) => b.boxes.length || b.polygons.length)))
     throw Error("No visible geometry in this model.");
-  const options: { heldItemScale: number; heldItemIgnoresLighting?: boolean; hideArmor?: boolean } =
-    JSON.parse(await run(() => java.options()));
+  const options: {
+    heldItemScale: number;
+    heldItemIgnoresLighting?: boolean;
+    hideArmor?: boolean;
+    soundEffects: Record<string, string>;
+    particleEffects: Record<string, string>;
+    particleEmitters: Record<string, string>;
+  } = JSON.parse(await run(() => java.options()));
   const materials: Record<
     string,
     {

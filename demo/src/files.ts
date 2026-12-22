@@ -6,6 +6,7 @@ import type { example } from "./example";
 
 export type Pack = typeof example & {
   library?: Library;
+  javaModels?: Set<string>;
   skeletons?: typeof example.models;
   paths?: Record<string, string>;
   sounds?: Record<string, string>;
@@ -46,6 +47,21 @@ export async function read(files: FileList) {
     const json = parse(source, errors, { allowTrailingComma: true });
     if (errors.length) return;
     if (!json || typeof json !== "object") return;
+    if (
+      Array.isArray(json.elements) &&
+      json.elements.some(
+        (e: { from?: unknown; to?: unknown; faces?: unknown }) => e?.from && e.to && e.faces,
+      )
+    ) {
+      const name = "Java · " + label;
+      (pack.javaModels ??= new Set()).add(name);
+      pack.models.push({
+        label: name,
+        index: 0,
+        doc: JSON.stringify({ name, "studio:java": json }),
+      });
+      return;
+    }
     if (json["minecraft:client_entity"] || json["minecraft:attachable"]) {
       if (!layers.has(group)) layers.set(group, []);
       layers.get(group)!.push(json);
@@ -110,7 +126,9 @@ export async function read(files: FileList) {
       }
     }
     if (!pack.models.length)
-      throw Error("Select a Bedrock geometry JSON with cubes, along with any textures and clips.");
+      throw Error(
+        "Select Bedrock geometry JSON or a Java model with elements, along with any textures and clips.",
+      );
     return pack;
   } catch (error) {
     release(pack);

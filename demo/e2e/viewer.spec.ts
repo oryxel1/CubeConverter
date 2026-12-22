@@ -644,10 +644,14 @@ test("equipped geometry follows the slot binding and shared atlas composition ex
     .toBe(false);
   await page.getByRole("checkbox", { name: "Compose with shared atlas" }).check();
   await expect(page.locator("small")).toContainText("3 bones · 3 cubes");
+  await page.getByRole("button", { name: "Add shared part" }).click();
+  await expect(page.locator("small")).toContainText("4 bones · 4 cubes");
+  await page.getByLabel("Parent 2").selectOption("rightitem");
+  await expect(page.locator("small")).toContainText("4 bones · 4 cubes");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export Java" }).click();
   expect(JSON.parse(await readFile(await (await download).path(), "utf8")).elements).toHaveLength(
-    3,
+    4,
   );
 });
 
@@ -823,6 +827,10 @@ test("equipped effects follow the tool locator, use emitter aliases and run pare
     ],
   });
   const files = zipSync({
+    "sounds/click.wav": new Uint8Array([0]),
+    "sound_definitions.json": json({
+      sound_definitions: { "demo.click": { sounds: ["sounds/click"] } },
+    }),
     "models.json": json({ "minecraft:geometry": [model("host", 4), model("item", 1)] }),
     "host.json": json({
       "minecraft:client_entity": {
@@ -841,6 +849,7 @@ test("equipped effects follow the tool locator, use emitter aliases and run pare
           geometry: { default: "geometry.item" },
           animations: { pulse: "animation.pulse" },
           particle_emitters: { glow: "demo:glow" },
+          sound_effects: { click: "demo.click" },
           scripts: { parent_setup: ["v.grip=1;"], animate: ["pulse"] },
         },
       },
@@ -865,21 +874,38 @@ test("equipped effects follow the tool locator, use emitter aliases and run pare
       },
     }),
   });
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "effects.zip",
-      mimeType: "application/zip",
-      buffer: Buffer.from(files),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "effects.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(files),
+  });
   await expect(page.locator("small")).toContainText("geometry.host", { timeout: 90000 });
   const canvas = page.locator("canvas");
-  const bare = await canvas.screenshot();
+  // Exclude the fractional border that can move by one pixel when the sidebar scrolls.
+  async function capture() {
+    await canvas.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await canvas.boundingBox())!;
+    return page.screenshot({
+      clip: {
+        x: Math.round(x) + 8,
+        y: Math.round(y) + 8,
+        width: Math.floor(width) - 16,
+        height: Math.floor(height) - 16,
+      },
+    });
+  }
+  const bare = await capture();
   await page.getByRole("button", { name: "Attachments and effects" }).click();
+  await page.evaluate(() => {
+    HTMLMediaElement.prototype.play = async function () {
+      document.body.dataset.played = this.src;
+    };
+  });
+  await page.getByLabel("Play pack sounds").check();
   const equipment = page.getByLabel("Equipment", { exact: true });
   await equipment.selectOption("2");
-  await expect.poll(async () => (await canvas.screenshot()).equals(bare)).toBe(false);
-  const equipped = await canvas.screenshot();
+  await expect.poll(async () => (await capture()).equals(bare)).toBe(false);
+  const equipped = await capture();
   const seek = async (time: string) => {
     await page.getByRole("slider", { name: "Time" }).evaluate((n: HTMLInputElement, t) => {
       n.value = t;
@@ -890,12 +916,13 @@ test("equipped effects follow the tool locator, use emitter aliases and run pare
   await seek("0.25");
   await expect(page.getByLabel("Latest effect")).toContainText("particle · glow · spark");
   await expect(page.getByLabel("Latest effect")).toContainText("sound · click");
+  await expect(page.locator("body")).toHaveAttribute("data-played", /^blob:/);
   await seek("1.00");
-  expect((await canvas.screenshot()).equals(equipped)).toBe(false);
+  expect((await capture()).equals(equipped)).toBe(false);
   await seek("2.00");
-  expect((await canvas.screenshot()).equals(equipped)).toBe(true);
+  expect((await capture()).equals(equipped)).toBe(true);
   await equipment.selectOption("-1");
-  await expect.poll(async () => (await canvas.screenshot()).equals(bare)).toBe(true);
+  await expect.poll(async () => (await capture()).equals(bare)).toBe(true);
 });
 
 test("uploaded overrides keep the winning geometry and preserve alpha across the Java bridge", async ({
@@ -936,4 +963,144 @@ test("uploaded overrides keep the winning geometry and preserve alpha across the
     timeout: 90000,
   });
   await expect(page.getByLabel("Geometry", { exact: true }).locator("option")).toHaveCount(1);
+});
+
+test("script-only actors respond to first person and expose inflated bone bounds", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const data = zipSync({
+    "geometry.json": strToU8(
+      JSON.stringify({
+        "minecraft:geometry": [
+          {
+            description: { identifier: "geometry.gauge", texture_width: 16, texture_height: 16 },
+            bones: [
+              {
+                name: "needle",
+                cubes: [{ origin: [-2, -2, -2], size: [4, 4, 4], inflate: 1, uv: [0, 0] }],
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+    "entity.json": strToU8(
+      JSON.stringify({
+        "minecraft:client_entity": {
+          description: {
+            identifier: "demo:gauge",
+            geometry: { default: "geometry.gauge" },
+            scripts: {
+              initialize: ["v.base=0.5;"],
+              pre_animation: ["v.zoom=c.is_first_person ? v.base : 1;"],
+              scale: "v.zoom",
+            },
+          },
+        },
+      }),
+    ),
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "gauge.zip", mimeType: "application/zip", buffer: Buffer.from(data) });
+  await expect(page.locator("small")).toContainText("geometry.gauge", { timeout: 90000 });
+  const canvas = page.locator("canvas");
+  const original = await canvas.screenshot();
+  await page.getByLabel("Display context").selectOption("firstperson");
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(false);
+  await page.getByLabel("Display context").selectOption("");
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(true);
+  await page.getByRole("combobox", { name: "Bone bounds", exact: true }).selectOption("needle");
+  await expect(page.getByLabel("Authored cube bounds")).toHaveText("-3, -3, -3 to 3, 3, 3 px");
+  await expect.poll(async () => (await canvas.screenshot()).equals(original)).toBe(false);
+});
+
+test("export options preserve element sources, fitting and separate transforms", async ({
+  page,
+}) => {
+  await page.goto("/?example=pip");
+  const model = {
+    "minecraft:geometry": [
+      {
+        description: { identifier: "geometry.panel", texture_width: 16, texture_height: 16 },
+        bones: [
+          {
+            name: "panel",
+            texture_meshes: ["icon"],
+            cubes: [
+              {
+                origin: [0, 0, 0],
+                size: [2, 64, 3],
+                pivot: [0, 0, 0],
+                rotation: [20, 30, 0],
+                uv: [0, 0],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  await page.locator("input[type=file]").setInputFiles({
+    name: "panel.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(model)),
+  });
+  await expect(page.locator("small")).toContainText("geometry.panel · 1 bones · 2 cubes", {
+    timeout: 90000,
+  });
+  await page.getByRole("button", { name: "Export options" }).click();
+  await page.getByRole("button", { name: "Inspect block elements" }).click();
+  await page.getByRole("combobox", { name: "Block element", exact: true }).selectOption("1");
+  await expect(page.getByLabel("Element source")).toContainText("up · icon");
+  const download = async (name: string) => {
+    const event = page.waitForEvent("download");
+    await page.getByRole("button", { name, exact: true }).click();
+    return readFile(await (await event).path());
+  };
+  await page.getByLabel("Item fitting").selectOption("custom");
+  await page.getByLabel("Limit above").fill("12");
+  await page.getByLabel("Item rotation format").selectOption("PRE_1_21_6");
+  const legacy = JSON.parse((await download("Export Java")).toString());
+  expect(legacy.elements[0].to[1]).toBeCloseTo(12);
+  expect(legacy.elements[0].rotation.axis).toBeTruthy();
+  expect(legacy.elements[1].faces.up.texture).toBe("#material_icon");
+  const archive = unzipSync(await download("Export separate items"));
+  const entries = JSON.parse(Buffer.from(archive["transforms.json"]).toString());
+  expect(entries).toHaveLength(2);
+  for (const entry of entries) {
+    expect(entry.transform.translation).toBeDefined();
+    expect(JSON.parse(Buffer.from(archive[entry.file]).toString()).elements).toHaveLength(1);
+  }
+});
+
+test("Java model import retains implicit UVs, aliases and display transforms", async ({ page }) => {
+  await page.goto("/?example=pip");
+  const model = {
+    textures: { top: "#all", all: "example:block/birch" },
+    elements: [
+      { from: [0, 0, 0], to: [16, 16, 16], faces: { north: { texture: "#top", tintindex: 2 } } },
+    ],
+    display: { gui: { scale: [0.5, 0.5, 0.5] } },
+  };
+  await page.locator("input[type=file]").setInputFiles({
+    name: "birch.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(model)),
+  });
+  await expect(page.locator("small")).toContainText("birch.json · 1 bones · 1 cubes", {
+    timeout: 90000,
+  });
+  await page.getByLabel("Display context").selectOption("gui");
+  const event = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export Java" }).click();
+  const item = JSON.parse(await readFile(await (await event).path(), "utf8"));
+  expect(item.elements[0].faces.north).toEqual({
+    ...model.elements[0].faces.north,
+    uv: [0, 0, 16, 16],
+  });
+  expect(item.textures).toMatchObject(model.textures);
+  expect(item.display).toEqual(model.display);
 });

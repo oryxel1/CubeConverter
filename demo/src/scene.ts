@@ -4,7 +4,6 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 type Point = { x: number; y: number; z: number };
 interface Box {
-  texture?: string;
   position: Point;
   size: Point;
   pivot: Point;
@@ -25,7 +24,14 @@ export interface Scene {
     visible_bounds_offset?: number[];
   };
   display: Record<string, { rotation: number[]; translation: number[]; scale: number[] }>;
-  bones: { name: string; pivot: Point; parent: string; boxes: Box[]; polygons: Vertex[][] }[];
+  bones: {
+    bounds?: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
+    name: string;
+    pivot: Point;
+    parent: string;
+    boxes: Box[];
+    polygons: Vertex[][];
+  }[];
 }
 const vector = (p: Point) => new T.Vector3(p.x, p.y, p.z);
 
@@ -257,16 +263,13 @@ function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = f
                   ? (overrides.get(instance) ??
                     textureURL(preview.pack, preview.data?.textures?.[instance] ?? instance))
                   : undefined;
-              const alias = box?.texture && preview.data?.textures?.[box.texture];
-              const named =
-                alias && preview.follow && pass === 0 ? textureURL(preview.pack, alias) : undefined;
-              const key = JSON.stringify([l, pass, id, instance, named ? alias : ""]);
+              const key = JSON.stringify([l, pass, id, instance]);
               let entry = surfaces.get(key);
               if (!entry) {
                 const material = surface(
                   preview,
                   id,
-                  face ?? named ?? texture ?? preview.fallback,
+                  face ?? texture ?? preview.fallback,
                   unlit || layer.unlit,
                   pass > 0 || l > 0,
                   draw,
@@ -348,7 +351,12 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
   light.position.set(-4, 8, -6);
   const stage = new T.Group();
   const outline = new T.Box3Helper(new T.Box3(), 0xffb15e);
-  stage.add(root, equipment, markers, outline);
+  const boneBox = new T.Box3Helper(new T.Box3(), 0x41e0d0);
+  const boneFrame = new T.Group();
+  boneFrame.matrixAutoUpdate = false;
+  boneFrame.add(boneBox);
+  let inspected = "";
+  stage.add(root, equipment, markers, outline, boneFrame);
   scene.add(stage, light, new T.AmbientLight(0xffffff, 1.9));
   let context = "",
     showBounds = false;
@@ -400,6 +408,7 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
   equipment.matrixAutoUpdate = false;
 
   function position(frame: Frame, layers: Layer[]) {
+    boneFrame.visible = false;
     anchors.clear();
     for (const layer of layers) {
       const id = layer.geometry;
@@ -407,6 +416,14 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
         anchors.set(name, new T.Matrix4().fromArray(matrix));
       const data = preview.scenes.find((s) => s.name === id);
       data?.bones.forEach((bone, i) => {
+        if (layer === layers[0] && inspected === bone.name && bone.bounds) {
+          const b = bone.bounds;
+          boneFrame.visible = true;
+          boneBox.box.min.set(b.minX, b.minY, b.minZ);
+          boneBox.box.max.set(b.maxX, b.maxY, b.maxZ);
+          boneFrame.matrix.fromArray(frame.poses[id][i]);
+          boneFrame.matrixWorldNeedsUpdate = true;
+        }
         const p = bone.pivot;
         anchors.set(
           "Bone · " + bone.name,
@@ -472,7 +489,7 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
     if (!frame) return;
     for (const effect of frame.effects) {
       if (effect.kind === "sound") {
-        const name = source.data?.sound_effects?.[effect.id] ?? effect.id;
+        const name = source.options.soundEffects[effect.id] ?? effect.id;
         const url = source.pack.sounds?.[source.pack.soundNames?.[name] ?? name];
         if (sound && url && sounds.size < 16) {
           const audio = new Audio(url);
@@ -482,8 +499,8 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
         }
       } else if (sparks.size < 64) {
         const id =
-          source.data?.particle_effects?.[effect.id] ??
-          source.data?.particle_emitters?.[effect.id] ??
+          source.options.particleEffects[effect.id] ??
+          source.options.particleEmitters[effect.id] ??
           effect.id;
         const components = source.pack.particles?.[id] as
           | Record<string, { color?: number[]; max_lifetime?: number }>
@@ -577,6 +594,11 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       base.update(latest);
       draw();
     },
+    inspect(name: string) {
+      inspected = name;
+      position(latest, base.update(latest));
+      draw();
+    },
     presentation(key: string, visible: boolean) {
       context = key;
       showBounds = visible;
@@ -657,6 +679,7 @@ export function mount(canvas: HTMLCanvasElement, preview: Preview, initial: Fram
       }
       stopSounds();
       outline.dispose();
+      boneBox.dispose();
       grid.dispose();
       renderer.dispose();
     },

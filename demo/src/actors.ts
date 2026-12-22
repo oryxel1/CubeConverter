@@ -5,20 +5,12 @@ import { index, revision } from "./vanilla.json";
 
 type Description = {
   queryable_geometry?: string;
-  held_item_scale?: number;
-  held_item_ignores_lighting?: boolean;
-  hide_armor?: boolean;
-  enable_attachables?: boolean;
   render_controllers?: (string | Record<string, string>)[];
   textures?: Record<string, string>;
-  sound_effects?: Record<string, string>;
-  particle_emitters?: Record<string, string>;
   materials?: Record<string, string>;
-  particle_effects?: Record<string, string>;
   geometry?: Record<string, string>;
   animations?: Record<string, string>;
   animation_controllers?: Record<string, string>[];
-  scripts?: { animate?: unknown[]; hide_held_items?: string };
   identifier: string;
 };
 type Actor = { description: Description };
@@ -53,22 +45,9 @@ export function collect(pack: Pack, doc: Document) {
 }
 
 export function actorFor(pack: Pack, model: number) {
-  return pack.library?.actors.find((doc) => {
-    const data = description(doc)!;
-    return (
-      (doc["minecraft:attachable"] ||
-        data.queryable_geometry ||
-        data.held_item_scale ||
-        data.held_item_ignores_lighting ||
-        data.hide_armor ||
-        data.enable_attachables !== undefined ||
-        data.scripts?.hide_held_items ||
-        data.render_controllers?.length ||
-        data.scripts?.animate?.length ||
-        data.animation_controllers?.length) &&
-      Object.values(data.geometry ?? {}).includes(pack.models[model].label)
-    );
-  });
+  return pack.library?.actors.find((doc) =>
+    Object.values(description(doc)?.geometry ?? {}).includes(pack.models[model].label),
+  );
 }
 
 // Only fetch known public dependencies. Never put uploaded identifiers or file paths in URLs.
