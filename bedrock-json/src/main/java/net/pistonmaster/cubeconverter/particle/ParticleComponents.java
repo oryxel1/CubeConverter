@@ -38,8 +38,9 @@ public record ParticleComponents(JsonObject components) {
 
     public record Shape(ShapeKind kind, JsonElement offset, JsonElement halfDimensions, JsonElement radius,
                         JsonElement planeNormal, Direction direction, JsonElement vector, boolean surfaceOnly) {}
-    public record Lifetime(Duration kind, boolean hasExpression, JsonElement activeTime, JsonElement sleepTime,
+    public record EmitterLifetime(Duration kind, boolean hasExpression, JsonElement activeTime, JsonElement sleepTime,
                            JsonElement activation, JsonElement expiration) {}
+    public record ParticleLifetime(JsonElement maximum, JsonElement expiration) {}
     public record LocalSpace(boolean position, boolean rotation, boolean velocity) {}
     public record Billboard(JsonElement size, String facing, JsonElement direction, JsonElement uv,
                             JsonElement uvSize, JsonElement textureWidth, JsonElement textureHeight,
@@ -102,16 +103,22 @@ public record ParticleComponents(JsonObject components) {
                 value.get("plane_normal"), mode, mode == Direction.CUSTOM ? direction : null, flag(value, "surface_only"));
     }
 
-    public Lifetime lifetime() {
+    public EmitterLifetime emitterLifetime() {
         var once = components.getAsJsonObject("minecraft:emitter_lifetime_once");
         var looping = components.getAsJsonObject("minecraft:emitter_lifetime_looping");
         if (once != null && looping != null) throw new IllegalArgumentException("Ambiguous emitter duration");
         var duration = once != null ? once : looping;
         var expression = components.getAsJsonObject("minecraft:emitter_lifetime_expression");
-        return new Lifetime(once != null ? Duration.ONCE : looping != null ? Duration.LOOPING : Duration.DEFAULT, expression != null,
+        return new EmitterLifetime(once != null ? Duration.ONCE : looping != null ? Duration.LOOPING : Duration.DEFAULT, expression != null,
                 duration == null ? null : duration.get("active_time"), duration == null ? null : duration.get("sleep_time"),
                 expression == null ? null : expression.get("activation_expression"),
                 expression == null ? null : expression.get("expiration_expression"));
+    }
+
+    public ParticleLifetime particleLifetime() {
+        var value = components.getAsJsonObject("minecraft:particle_lifetime_expression");
+        return value == null ? new ParticleLifetime(null, null)
+                : new ParticleLifetime(value.get("max_lifetime"), value.get("expiration_expression"));
     }
 
     public LocalSpace localSpace() {

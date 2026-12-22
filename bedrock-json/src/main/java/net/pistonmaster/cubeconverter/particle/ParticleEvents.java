@@ -35,8 +35,22 @@ import java.util.Map;
 public final class ParticleEvents {
     private ParticleEvents() {}
 
+    public record Spawn(String effect, String type, JsonElement initialization) {}
     public record Weighted(float weight, Event event) {}
     public record Event(List<Event> sequence, List<Weighted> randomize, float totalWeight, JsonObject actions) {
+        public Spawn spawn() {
+            if (!actions.has("particle_effect")) return null;
+            var effect = actions.getAsJsonObject("particle_effect");
+            return new Spawn(effect.get("effect").getAsString(), effect.get("type").getAsString(),
+                    effect.get("pre_effect_expression"));
+        }
+
+        public String sound() {
+            return actions.has("sound_effect") ? name(actions.getAsJsonObject("sound_effect").get("event_name")) : null;
+        }
+
+        public JsonElement expression() { return actions.get("expression"); }
+
         /** Choose from the weighted children using a draw in [0,1). */
         public Event choose(float draw) {
             if (!(draw >= 0 && draw < 1)) throw new IllegalArgumentException("Invalid event draw");

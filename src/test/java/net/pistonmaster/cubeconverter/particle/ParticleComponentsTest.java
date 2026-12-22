@@ -17,11 +17,13 @@ class ParticleComponentsTest {
         var emitter = new ParticleComponents(json("""
                 {"minecraft:emitter_shape_disc":{"direction":"inwards","radius":"v.size","plane_normal":"z"},
                  "minecraft:emitter_local_space":{"position":true},
+                 "minecraft:particle_lifetime_expression":{"max_lifetime":"v.life"},
                  "minecraft:emitter_lifetime_looping":{"active_time":"v.active","sleep_time":2}}
                 """));
         assertEquals(ParticleComponents.Direction.INWARDS, emitter.shape().direction());
         assertEquals("v.size", emitter.shape().radius().getAsString());
-        assertEquals("v.active", emitter.lifetime().activeTime().getAsString());
+        assertEquals("v.active", emitter.emitterLifetime().activeTime().getAsString());
+        assertEquals("v.life", emitter.particleLifetime().maximum().getAsString());
         assertTrue(emitter.localSpace().position());
         assertFalse(emitter.localSpace().velocity());
         var billboard = ParticleComponents.billboard(json("""
@@ -41,7 +43,7 @@ class ParticleComponentsTest {
                     "sequence":[{"expression":"v.x=1;"},{"sound_effect":{"event_name":"pop"}}]}]},"done":{}}
                 """);
         var event = ParticleEvents.read(document, 2, 6).get("spawn").choose(0);
-        assertEquals("pop", event.sequence().get(1).actions().getAsJsonObject("sound_effect").get("event_name").getAsString());
+        assertEquals("pop", event.sequence().get(1).sound());
         assertThrows(IllegalArgumentException.class, () -> ParticleEvents.read(document, 2, 5));
         assertThrows(IllegalArgumentException.class, () -> ParticleEvents.read(document, 1, 6));
         var lifetime = ParticleEvents.lifetime(json("""
