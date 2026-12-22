@@ -114,6 +114,12 @@ test("share, export and reopen gallery models", async ({ page }) => {
     buffer: await readFile(await file.path()),
   });
   await expect(stats).toContainText("geometry.scout");
+  await expect(page.getByLabel("Animation", { exact: true }).locator("option:checked")).toHaveText(
+    "Entity playback",
+  );
+  await page
+    .getByLabel("Animation", { exact: true })
+    .selectOption({ label: "animation.scout.demo" });
   await expect(page.getByLabel("Animation", { exact: true })).toHaveValue("0");
   await expect(page.getByLabel("Texture", { exact: true })).toHaveValue("0");
   await expect(page).toHaveURL("/");
@@ -163,6 +169,15 @@ test("preview and export the seven third-party packs", async ({ page }) => {
     if (id === "bow") await page.getByRole("button", { name: "Community" }).click();
     await gallery.locator('a[href="?example=' + id + '"]').click();
     await expect(stats).toContainText(id);
+    await expect(
+      page.getByLabel("Animation", { exact: true }).locator("option:checked"),
+    ).toHaveText("Entity playback");
+    const state = page.getByLabel("Controller state");
+    if (["frost_moose", "biceson", "sheepomelon"].includes(id))
+      await expect(state).toContainText("move / default");
+    if (id === "nardolphle") await expect(state).toContainText("general / default");
+    if (id === "eliza") await expect(state).toContainText("move / walking");
+    await expect(state).not.toContainText("Missing:");
     await expect(page.getByLabel("Texture", { exact: true })).not.toHaveValue("-1");
     const canvas = page.locator("canvas");
     const before = await canvas.screenshot();
@@ -179,6 +194,11 @@ test("preview and export the seven third-party packs", async ({ page }) => {
     const archive = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download .mcpack" }).click();
     const files = unzipSync(await readFile(await (await archive).path()));
+    expect(Object.keys(files).some((path) => /^(entity|attachables)\//.test(path))).toBe(true);
+    if (id === "eliza")
+      expect(Object.keys(files).some((path) => path.startsWith("animation_controllers/"))).toBe(
+        true,
+      );
     expect(files["LICENSE.txt"].length).toBeGreaterThan(0);
     expect(Object.keys(files)).toEqual(
       expect.arrayContaining([
@@ -192,4 +212,86 @@ test("preview and export the seven third-party packs", async ({ page }) => {
   await page.getByLabel("Geometry", { exact: true }).selectOption("3");
   await expect(stats).toContainText("geometry.woc_bow_pulling_2");
   await expect(page.getByLabel("Texture", { exact: true })).toHaveValue("3");
+});
+
+test("Eliza changes pose while paused and can switch back to a single clip", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=eliza");
+  const state = page.getByLabel("Controller state");
+  await expect(state).toContainText("move / walking", { timeout: 90000 });
+  const canvas = page.locator("canvas");
+  const walking = await canvas.screenshot();
+  await page.getByRole("button", { name: "Actor inputs" }).click();
+  const sneaking = page.getByRole("checkbox", { name: "Sneaking" });
+  await sneaking.check();
+  await expect(state).toContainText("move / sneaking");
+  expect(await canvas.screenshot()).not.toEqual(walking);
+  await sneaking.uncheck();
+  await expect(state).toContainText("move / walking");
+  await page
+    .getByLabel("Animation", { exact: true })
+    .selectOption({ label: "animation.eliza.walk" });
+  await expect(state).toHaveCount(0);
+  await expect(page.locator(".time output")).toContainText("/ 4.00 s");
+});
+
+test("an uploaded controller overrides vanilla and receives the simulated game queries", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?example=pip");
+  const json = (doc: unknown) => strToU8(JSON.stringify(doc));
+  const files = zipSync({
+    "test.geo.json": json({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.custom", texture_width: 16, texture_height: 16 },
+          bones: [
+            {
+              name: "body",
+              pivot: [0, 0, 0],
+              cubes: [{ origin: [0, 0, 0], size: [2, 2, 2], uv: [0, 0] }],
+            },
+          ],
+        },
+      ],
+    }),
+    "entity.json": json({
+      "minecraft:client_entity": {
+        description: {
+          identifier: "demo:custom",
+          geometry: { default: "geometry.custom" },
+          animations: { move: "controller.animation.sheep.move", walk: "animation.walk" },
+          scripts: { animate: ["move"] },
+        },
+      },
+    }),
+    "animation.json": json({
+      animations: {
+        "animation.walk": { loop: true, bones: { body: { position: [0, "q.ground_speed", 0] } } },
+      },
+    }),
+    "controller.json": json({
+      animation_controllers: {
+        "controller.animation.sheep.move": {
+          states: {
+            default: { transitions: [{ swimming: "q.is_swimming" }] },
+            swimming: { animations: ["walk"], transitions: [{ attack: "q.is_attacking" }] },
+            attack: {},
+          },
+        },
+      },
+    }),
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({ name: "custom.zip", mimeType: "application/zip", buffer: Buffer.from(files) });
+  const state = page.getByLabel("Controller state");
+  await expect(state).toContainText("move / default", { timeout: 90000 });
+  await page.getByRole("button", { name: "Actor inputs" }).click();
+  await page.getByRole("checkbox", { name: "Swimming" }).check();
+  await expect(state).toContainText("move / swimming");
+  await page.getByRole("checkbox", { name: "Attacking" }).check();
+  await expect(state).toContainText("move / attack");
 });

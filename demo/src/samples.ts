@@ -1,3 +1,4 @@
+import { collect } from "./actors";
 import mit from "../samples/Microsoft-LICENSE.txt?raw";
 import shareAlike from "../samples/bow/LICENSE?raw";
 import gpl from "../../LICENSE?raw";
@@ -44,6 +45,7 @@ function sample(id: string, name: string, preferred: string, path = starter) {
     if (!key.startsWith(prefix)) continue;
     files[key.slice(prefix.length)] = strToU8(doc);
     const json = JSON.parse(doc);
+    collect(pack, json);
     if (key.includes("/models/")) {
       const identifiers: string[] =
         json["minecraft:geometry"]?.map(

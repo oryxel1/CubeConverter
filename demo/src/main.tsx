@@ -8,6 +8,7 @@ import { runtime, run, type Model } from "./runtime";
 import { mount, type Scene } from "./scene";
 import { Gallery, selectedPack, exampleId } from "./gallery";
 import { read, release, type Pack } from "./files";
+import { actorFor, flags, inputs, resources } from "./actors";
 import "./style.css";
 
 type Display = ReturnType<typeof mount>;
@@ -56,12 +57,19 @@ function App() {
   const [pack, setPack] = useState<Pack>(selectedPack);
   const [model, setModel] = useState(0);
   const [texture, setTexture] = useState(0);
-  const [clip, setClip] = useState(0);
+  const [clip, setClip] = useState(() => (actorFor(pack, 0) ? pack.clips.length : 0));
+  const actor = actorFor(pack, model);
+  const automatic = !!actor && clip === pack.clips.length;
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [state, setState] = useState("");
+  const input = (t: number) =>
+    inputs(t, { ...values, ground_speed: speed }, automatic ? actor : undefined);
   const [session, setSession] = useState<{
     java: Model;
     scene: Scene;
     display: Display;
     duration: number;
+    sampled: { time: number; inputs: string };
   }>();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Starting Java 25…");
@@ -69,15 +77,6 @@ function App() {
   const [wire, setWire] = useState(false);
   const [hidden, hide] = useState(new Set<string>());
   const [speed, setSpeed] = useState(1);
-  const walking =
-    exampleId(pack) &&
-    /\.(walk|move)$/.test(pack.clips[clip]?.label ?? "") &&
-    exampleId(pack) !== "nardolphle";
-  const [weight, setWeight] = useState(0.35);
-  const blend = walking ? weight : 1;
-  // The walking samples use 38.17 degrees per distance unit.
-  const rate = walking ? 360 / 38.17 : 1;
-
   const [pattern, setPattern] = useState("*");
   const [matches, setMatches] = useState<string[]>([]);
   const [expression, setExpression] = useState("math.sin(q.anim_time * 90)");
@@ -100,7 +99,14 @@ function App() {
     );
     setModel(index);
     setTexture(texture < 0 && (exampleId(pack) || pack.textures.length === 1) ? 0 : texture);
-    setClip(exampleId(pack) || (clip < 0 && pack.clips.length === 1) ? 0 : clip);
+    setValues({});
+    setClip(
+      actorFor(pack, index)
+        ? pack.clips.length
+        : exampleId(pack) || (clip < 0 && pack.clips.length === 1)
+          ? 0
+          : clip,
+    );
     hide(new Set());
     setPattern("*");
   }
@@ -160,14 +166,22 @@ function App() {
       const scene: Scene = JSON.parse(await run(() => java.scene()));
       if (!scene.bones.some((b) => b.boxes.length)) throw Error("No visible cubes in this model.");
       if (disposed) return;
-      const duration = await run(() => java.animate(pack.clips[clip]?.body ?? ""));
+      if (automatic) {
+        setStatus("Resolving animations…");
+        const graph = await resources(pack, actor);
+        if (disposed) return;
+        await run(() => java.actor(graph));
+      }
+      const duration = automatic ? 10 : await run(() => java.animate(pack.clips[clip]?.body ?? ""));
       if (disposed) return;
-      await run(() => java.movementWeight(blend, rate));
-      const pose = JSON.parse(await run(() => java.pose(0, speed)));
+      const sampled = { time: 0, inputs: input(0) };
+      const pose = JSON.parse(await run(() => java.frame(0, speed, sampled.inputs)));
+      const initialState = automatic ? await run(() => java.status()) : "";
       if (disposed) return;
       display = mount(canvas.current!, scene, pack.textures[texture]?.url, pose);
       time.current = 0;
-      setSession({ java, scene, display, duration });
+      setState(initialState);
+      setSession({ java, scene, display, duration, sampled });
       setStatus("");
     }
     start().catch((e) => {
@@ -197,26 +211,35 @@ function App() {
   }, [session, pattern]);
   useEffect(() => {
     if (!session) return;
-    let configure = true;
+
     let active = true,
       frame = 0,
       last = performance.now(),
       previous = -1;
     async function tick() {
       const now = performance.now();
-      if (playing && duration) time.current = (time.current + (now - last) / 1000) % duration;
+      if (playing && duration) {
+        time.current += (now - last) / 1000;
+        if (!automatic) time.current %= duration;
+      }
       last = now;
       if (previous !== time.current) {
         previous = time.current;
-        const pose = await run(async () => {
-          if (configure) await session!.java.movementWeight(blend, rate);
-          configure = false;
-          return session!.java.pose(previous, speed);
-        });
-        if (!active) return;
-        session!.display.update(JSON.parse(pose));
-        timeline.current!.value = String(previous);
-        clock.current!.value = previous.toFixed(2) + " / " + duration.toFixed(2) + " s";
+        const inputs = input(previous);
+        // Pausing, resuming or mounting the canvas must not advance a controller twice.
+        if (previous !== session!.sampled.time || inputs !== session!.sampled.inputs) {
+          const [pose, status] = await run(async () => [
+            await session!.java.frame(previous, speed, inputs),
+            automatic ? await session!.java.status() : "",
+          ]);
+          if (!active) return;
+          session!.sampled = { time: previous, inputs };
+          session!.display.update(JSON.parse(pose));
+          setState(status);
+        }
+        const shown = automatic && previous > duration ? previous % duration : previous;
+        timeline.current!.value = String(shown);
+        clock.current!.value = shown.toFixed(2) + " / " + duration.toFixed(2) + " s";
       }
       frame = requestAnimationFrame(() => tick().catch(fail));
     }
@@ -228,7 +251,7 @@ function App() {
       active = false;
       cancelAnimationFrame(frame);
     };
-  }, [session, playing, duration, speed, blend, rate]);
+  }, [session, playing, duration, speed, values, automatic]);
   async function download() {
     if (!session) return;
     try {
@@ -356,25 +379,72 @@ function App() {
             />
             <Picker
               label="Animation"
-              items={pack.clips}
+              items={actor ? [...pack.clips, { label: "Entity playback" }] : pack.clips}
               index={clip}
               onChange={setClip}
               empty="Bind pose"
             />
-            {walking && (
-              <label>
-                Walk blend · {Math.round(weight * 100)}%
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step=".05"
-                  value={weight}
-                  onChange={(e) => setWeight(+e.target.value)}
-                />
-              </label>
+            {automatic && (
+              <div className="controller-state" aria-label="Controller state">
+                {state || "Entity scripts"}
+              </div>
             )}
             <Accordions defaultValue={["bones"]}>
+              {automatic && (
+                <Accordion title="Actor inputs" value="inputs">
+                  <label>
+                    Ground speed · {speed}
+                    <input
+                      aria-label="Ground speed"
+                      type="range"
+                      min="0"
+                      max="4"
+                      step=".1"
+                      value={speed}
+                      onChange={(e) => setSpeed(+e.target.value)}
+                    />
+                  </label>
+                  <div className="bones actor-flags">
+                    {Object.entries({ ...flags, is_using_item: "Using item" }).map(
+                      ([key, label]) => (
+                        <label key={key}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(
+                              values[key] ??
+                              (key === "is_using_item" && actor?.["minecraft:attachable"]),
+                            )}
+                            onChange={(e) =>
+                              setValues({ ...values, [key]: Number(e.target.checked) })
+                            }
+                          />
+                          {label}
+                        </label>
+                      ),
+                    )}
+                  </div>
+                  {(
+                    [
+                      ["target_x_rotation", "Look pitch", -90, 90],
+                      ["target_y_rotation", "Look yaw", -180, 180],
+                      ["wing_flap_speed", "Wing flap speed", 0, 30],
+                      ["flap_rate", "Wing phase rate", 0, 12],
+                    ] as const
+                  ).map(([key, label, min, max]) => (
+                    <label key={key}>
+                      {label} · {values[key] ?? 0}
+                      <input
+                        aria-label={label}
+                        type="range"
+                        min={min}
+                        max={max}
+                        value={values[key] ?? 0}
+                        onChange={(e) => setValues({ ...values, [key]: +e.target.value })}
+                      />
+                    </label>
+                  ))}
+                </Accordion>
+              )}
               <Accordion title="Bones" value="bones">
                 <input
                   aria-label="Bone pattern"
@@ -444,12 +514,15 @@ function App() {
           <p>
             Drag to orbit, scroll to zoom and right-drag to pan. Scrub to pause. Filter bones with a
             wildcard such as <code>*arm*</code>. Try <code>q.anim_time</code> in MoLang or change
-            ground speed to adjust Pip’s hover. Walk blend controls how far the legs swing.
+            ground speed to adjust Pip’s hover. Choose Entity playback to run the pack’s scripts and
+            controllers. Change movement and pose in Actor inputs. Select a clip to inspect it on
+            its own.
           </p>
           <Callout title="Local preview">
-            Files stay in this tab. The studio loads CheerpJ from its CDN. It previews cubes,
-            texture meshes and individual clips with one PNG. It does not simulate entity scripts,
-            controller graphs or material passes. Sample downloads include credits and selected
+            Files stay in this tab. The studio loads CheerpJ from its CDN. The viewer loads
+            supported vanilla animation dependencies from Mojang’s bedrock-samples repository. Pack
+            files override them. The viewer simulates game inputs and renders one texture without
+            particles, sound or material passes. Sample downloads include credits and selected
             assets. They do not add spawnable entities.
           </Callout>
           <p>

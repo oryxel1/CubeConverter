@@ -1,0 +1,1164 @@
+{
+  "revision": "8f675ac1018d3c170a8cc1027421275c7867ad2b",
+  "index": {
+    "animations/actor.animation.json": [
+      "animation.actor.billboard"
+    ],
+    "animations/agent.animation.json": [
+      "animation.agent.move",
+      "animation.agent.swing_arms",
+      "animation.agent.shrug"
+    ],
+    "animations/allay.animation.json": [
+      "animation.allay.look_at_target.default",
+      "animation.allay.idle",
+      "animation.allay.fly",
+      "animation.allay.hold_item",
+      "animation.allay.hold_item_fly",
+      "animation.allay.dance"
+    ],
+    "animations/armadillo.animation.json": [
+      "animation.armadillo.look_at_target",
+      "animation.armadillo.walk",
+      "animation.armadillo.roll_up",
+      "animation.armadillo.rolled_up",
+      "animation.armadillo.peek",
+      "animation.armadillo.unroll",
+      "animation.armadillo.unroll_fast",
+      "animation.armadillo.baby_roll_up",
+      "animation.armadillo.baby_walk",
+      "animation.armadillo.baby_unroll",
+      "animation.armadillo.baby_peek",
+      "animation.armadillo.baby_unroll_fast",
+      "animation.armadillo.baby_rolled_up"
+    ],
+    "animations/armor.animation.json": [
+      "animation.armor.helmet.offset",
+      "animation.armor.chestplate.offset",
+      "animation.armor.leggings.offset",
+      "animation.armor.boots.offset"
+    ],
+    "animations/armor_stand.animation.json": [
+      "animation.armor_stand.athena_pose",
+      "animation.armor_stand.brandish_pose",
+      "animation.armor_stand.cancan_a_pose",
+      "animation.armor_stand.cancan_b_pose",
+      "animation.armor_stand.default_pose",
+      "animation.armor_stand.entertain_pose",
+      "animation.armor_stand.hero_pose",
+      "animation.armor_stand.honor_pose",
+      "animation.armor_stand.no_pose",
+      "animation.armor_stand.riposte_pose",
+      "animation.armor_stand.salute_pose",
+      "animation.armor_stand.solemn_pose",
+      "animation.armor_stand.wiggle",
+      "animation.armor_stand.zombie_pose",
+      "animation.armor_stand.holding_heavy_core"
+    ],
+    "animations/arrow.animation.json": [
+      "animation.arrow.move"
+    ],
+    "animations/axolotl.animation.json": [
+      "animation.axolotl.idle_underwater",
+      "animation.axolotl.idle_floor",
+      "animation.axolotl.idle_floor_underwater",
+      "animation.axolotl.swim",
+      "animation.axolotl.walk_floor",
+      "animation.axolotl.walk_floor_underwater",
+      "animation.axolotl.play_dead",
+      "animation.axolotl.swim_angle",
+      "animation.axolotl.baby_idle_floor",
+      "animation.axolotl.baby_idle_floor_underwater",
+      "animation.axolotl.baby_idle_underwater",
+      "animation.axolotl.baby_swim",
+      "animation.axolotl.baby_walk_floor",
+      "animation.axolotl.baby_walk_floor_underwater"
+    ],
+    "animations/bat.animation.json": [
+      "animation.bat.resting",
+      "animation.bat.flying"
+    ],
+    "animations/bee.animation.json": [
+      "animation.bee.flying",
+      "animation.bee.sting",
+      "animation.bee.no_stinger",
+      "animation.bee.fly.bobbing"
+    ],
+    "animations/blaze.animation.json": [
+      "animation.blaze.move"
+    ],
+    "animations/bow.animation.json": [
+      "animation.bow.wield",
+      "animation.bow.wield_first_person_pull"
+    ],
+    "animations/breeze.animation.json": [
+      "animation.breeze.idle_ground_particles",
+      "animation.breeze.slide_ground_particles",
+      "animation.breeze.whirl_sound",
+      "animation.breeze.idle",
+      "animation.breeze.shoot",
+      "animation.breeze.jump",
+      "animation.breeze.slide"
+    ],
+    "animations/camel.animation.json": [
+      "animation.camel.walk",
+      "animation.camel.stand_up",
+      "animation.camel.dash",
+      "animation.camel.dash_sound",
+      "animation.camel.idle",
+      "animation.camel.sit_down",
+      "animation.camel.sit",
+      "animation.camel.baby_walk",
+      "animation.camel.baby_stand_up",
+      "animation.camel.baby_dash",
+      "animation.camel.baby_idle",
+      "animation.camel.baby_sit_down",
+      "animation.camel.baby_sit"
+    ],
+    "animations/cat.animation.json": [
+      "animation.cat.lie_down",
+      "animation.cat.sit",
+      "animation.cat.sneak",
+      "animation.cat.baby_sneak",
+      "animation.cat.sprint",
+      "animation.cat.baby_sprint",
+      "animation.cat.walk",
+      "animation.cat.baby_walk",
+      "animation.cat.baby_lie_down",
+      "animation.cat.baby_sit"
+    ],
+    "animations/chicken.animation.json": [
+      "animation.chicken.general.v1.0",
+      "animation.chicken.baby_transform",
+      "animation.chicken.general",
+      "animation.chicken.move"
+    ],
+    "animations/cod.animation.json": [
+      "animation.cod.flop",
+      "animation.cod.swim"
+    ],
+    "animations/copper_golem.animation.json": [
+      "animation.copper_golem.walk",
+      "animation.copper_golem.spin",
+      "animation.copper_golem.spin.weathered",
+      "animation.copper_golem.spin.oxidized",
+      "animation.copper_golem.walk_holding_item",
+      "animation.copper_golem.hold_item",
+      "animation.copper_golem.chest_interaction.put_item",
+      "animation.copper_golem.chest_interaction.put_item_fail",
+      "animation.copper_golem.chest_interaction.take_item",
+      "animation.copper_golem.chest_interaction.take_item_fail"
+    ],
+    "animations/cow.animation.json": [
+      "animation.cow.baby_transform",
+      "animation.cow.setup",
+      "animation.cow.setup.v1.0"
+    ],
+    "animations/creaking.animation.json": [
+      "animation.creaking.look_at_target",
+      "animation.creaking.walk",
+      "animation.creaking.attack",
+      "animation.creaking.sway",
+      "animation.creaking.twitch"
+    ],
+    "animations/creeper.animation.json": [
+      "animation.creeper.legs",
+      "animation.creeper.swelling"
+    ],
+    "animations/crossbow.animation.json": [
+      "animation.crossbow.wield",
+      "animation.crossbow.wield_first_person_pull"
+    ],
+    "animations/dolphin.animation.json": [
+      "animation.dolphin.move"
+    ],
+    "animations/dressing_room_idle_arm_1.anim.json": [
+      "animation.idle_arm_1"
+    ],
+    "animations/dressing_room_idle_back_1.anim.json": [
+      "animation.idle_back_1"
+    ],
+    "animations/dressing_room_idle_bottom_1.anim.json": [
+      "animation.idle_bottom_1"
+    ],
+    "animations/dressing_room_idle_torso_1.anim.json": [
+      "animation.idle_torso_1"
+    ],
+    "animations/dressing_room_react_arm_1.anim.json": [
+      "animation.react_arm_1"
+    ],
+    "animations/dressing_room_react_arm_2.anim.json": [
+      "animation.react_arm_2"
+    ],
+    "animations/dressing_room_react_back_1.anim.json": [
+      "animation.react_back_1"
+    ],
+    "animations/dressing_room_react_back_2.anim.json": [
+      "animation.react_back_2"
+    ],
+    "animations/dressing_room_react_bored_1.anim.json": [
+      "animation.react_bored_1"
+    ],
+    "animations/dressing_room_react_bored_arm_1.anim.json": [
+      "animation.react_bored_arm_1"
+    ],
+    "animations/dressing_room_react_bored_back_1.anim.json": [
+      "animation.react_bored_back_1"
+    ],
+    "animations/dressing_room_react_bored_bottom_1.anim.json": [
+      "animation.react_bored_bottom_1"
+    ],
+    "animations/dressing_room_react_bored_head_1.anim.json": [
+      "animation.react_bored_head_1"
+    ],
+    "animations/dressing_room_react_bored_torso_1.anim.json": [
+      "animation.react_bored_torso_1"
+    ],
+    "animations/dressing_room_react_bottom_1.anim.json": [
+      "animation.react_bottom_1"
+    ],
+    "animations/dressing_room_react_bottom_2.anim.json": [
+      "animation.react_bottom_2"
+    ],
+    "animations/dressing_room_react_bottom_3.anim.json": [
+      "animation.react_bottom_3"
+    ],
+    "animations/dressing_room_react_confirm_1.anim.json": [
+      "animation.react_confirm_1"
+    ],
+    "animations/dressing_room_react_confirm_2.anim.json": [
+      "animation.react_confirm_2"
+    ],
+    "animations/dressing_room_react_head_1.anim.json": [
+      "animation.react_head_1"
+    ],
+    "animations/dressing_room_react_head_2.anim.json": [
+      "animation.react_head_2"
+    ],
+    "animations/dressing_room_react_idle.anim.json": [
+      "animation.react_idle"
+    ],
+    "animations/dressing_room_react_offer_1.json": [
+      "animation.react_offer_1"
+    ],
+    "animations/dressing_room_react_offer_2.json": [
+      "animation.react_offer_2"
+    ],
+    "animations/dressing_room_react_offer_arm_1.json": [
+      "animation.react_offer_arm_1"
+    ],
+    "animations/dressing_room_react_offer_arm_2.json": [
+      "animation.react_offer_arm_2"
+    ],
+    "animations/dressing_room_react_offer_back_1.json": [
+      "animation.react_offer_back_1"
+    ],
+    "animations/dressing_room_react_offer_back_2.json": [
+      "animation.react_offer_back_2"
+    ],
+    "animations/dressing_room_react_offer_bottom_1.json": [
+      "animation.react_offer_bottom_1"
+    ],
+    "animations/dressing_room_react_offer_bottom_2.json": [
+      "animation.react_offer_bottom_2"
+    ],
+    "animations/dressing_room_react_offer_head_1.json": [
+      "animation.react_offer_head_1"
+    ],
+    "animations/dressing_room_react_offer_head_2.json": [
+      "animation.react_offer_head_2"
+    ],
+    "animations/dressing_room_react_offer_torso_1.json": [
+      "animation.react_offer_torso_1"
+    ],
+    "animations/dressing_room_react_offer_torso_2.json": [
+      "animation.react_offer_torso_2"
+    ],
+    "animations/dressing_room_react_torso_1.anim.json": [
+      "animation.react_torso_1"
+    ],
+    "animations/dressing_room_react_torso_2.anim.json": [
+      "animation.react_torso_2"
+    ],
+    "animations/drowned.animation.json": [
+      "animation.drowned.attack.rotations"
+    ],
+    "animations/drowned.animation.v1.0.json": [
+      "animation.drowned.attack.rotations.v1.0",
+      "animation.drowned.swimming.v1.0",
+      "animation.drowned.attack.baby_rotations"
+    ],
+    "animations/elytra.animation.json": [
+      "animation.elytra.default",
+      "animation.elytra.gliding",
+      "animation.elytra.sneaking",
+      "animation.elytra.sleeping",
+      "animation.elytra.swimming"
+    ],
+    "animations/ender_crystal.animation.json": [
+      "animation.ender_crystal.move"
+    ],
+    "animations/ender_dragon.animation.json": [
+      "animation.ender_dragon.setup",
+      "animation.ender_dragon.jaw_movement",
+      "animation.ender_dragon.neck_head_movement",
+      "animation.ender_dragon.wings_limbs_movement",
+      "animation.ender_dragon.tail_movement"
+    ],
+    "animations/enderman.animation.json": [
+      "animation.enderman.arms_legs",
+      "animation.enderman.base_pose",
+      "animation.enderman.carrying",
+      "animation.enderman.scary_face"
+    ],
+    "animations/enderman.animation.v1.0.json": [
+      "animation.enderman.base_pose_v1.0",
+      "animation.enderman.scary_face_v1.0"
+    ],
+    "animations/endermite.animation.json": [
+      "animation.endermite.move"
+    ],
+    "animations/evocation_fang.animation.json": [
+      "animation.evocation_fang.bite"
+    ],
+    "animations/evoker.animation.json": [
+      "animation.evoker.casting",
+      "animation.evoker.casting.v1.0",
+      "animation.evoker.general",
+      "animation.evoker.general.v1.0",
+      "animation.evoker.move"
+    ],
+    "animations/fireworks_rocket.animation.json": [
+      "animation.fireworks_rocket.move"
+    ],
+    "animations/fox.animation.json": [
+      "animation.fox.crouch",
+      "animation.fox.pounce",
+      "animation.fox.setup",
+      "animation.fox.sit",
+      "animation.fox.sleep",
+      "animation.fox.stuck",
+      "animation.fox.wiggle",
+      "animation.fox.baby_walk",
+      "animation.fox.baby_pounce",
+      "animation.fox.baby_sit",
+      "animation.fox.baby_sleep",
+      "animation.fox.baby_wiggle"
+    ],
+    "animations/frog.animation.json": [
+      "animation.frog.croak",
+      "animation.frog.walk",
+      "animation.frog.jump",
+      "animation.frog.tongue",
+      "animation.frog.swim",
+      "animation.frog.idle.water"
+    ],
+    "animations/frostbite.animation.json": [
+      "animation.frostbite.arms_idle",
+      "animation.frostbite.baby_arms_idle"
+    ],
+    "animations/ghast.animation.json": [
+      "animation.ghast.move"
+    ],
+    "animations/goat.animation.json": [
+      "animation.goat.baby_scaling",
+      "animation.goat.look_at_target",
+      "animation.goat.walk",
+      "animation.goat.attack",
+      "animation.goat.ram_attack"
+    ],
+    "animations/guardian.animation.json": [
+      "animation.guardian.move_eye",
+      "animation.guardian.setup",
+      "animation.guardian.spikes",
+      "animation.guardian.swim"
+    ],
+    "animations/guardian.animation.v1.0.json": [
+      "animation.guardian.move_eye.v1.0",
+      "animation.guardian.spikes.v1.0"
+    ],
+    "animations/happy_ghast.animation.json": [
+      "animation.happy_ghast.move",
+      "animation.happy_ghast.scale"
+    ],
+    "animations/hoglin.animation.json": [
+      "animation.hoglin.baby_scaling",
+      "animation.hoglin.look_at_target",
+      "animation.hoglin.walk",
+      "animation.hoglin.attack"
+    ],
+    "animations/horse_v1.animation.json": [
+      "animation.horse.baby_transform",
+      "animation.horse.eat",
+      "animation.horse.look_at_player",
+      "animation.horse.mouth",
+      "animation.horse.setup",
+      "animation.horse.shake_tail",
+      "animation.horse.stand",
+      "animation.horse.walk"
+    ],
+    "animations/horse_v2.animation.json": [
+      "animation.horse.v2.baby_transform",
+      "animation.horse.v2.eat",
+      "animation.horse.v2.setup",
+      "animation.horse.v2.stand",
+      "animation.horse.v2.tail",
+      "animation.horse.v2.walk"
+    ],
+    "animations/horse_v3.animation.json": [
+      "animation.horse.v3.baby_transform",
+      "animation.horse.v3.eat",
+      "animation.horse.v3.look_at_player",
+      "animation.horse.v3.rear",
+      "animation.horse.v3.tail",
+      "animation.horse.v3.walk"
+    ],
+    "animations/humanoid.animation.json": [
+      "animation.humanoid.attack.rotations",
+      "animation.humanoid.base_pose",
+      "animation.humanoid.big_head",
+      "animation.humanoid.bob",
+      "animation.humanoid.bow_and_arrow",
+      "animation.humanoid.brandish_spear",
+      "animation.humanoid.holding_spyglass",
+      "animation.humanoid.tooting_goat_horn",
+      "animation.humanoid.holding_brush",
+      "animation.humanoid.brushing",
+      "animation.humanoid.celebrating",
+      "animation.humanoid.charging",
+      "animation.humanoid.damage_nearby_mobs",
+      "animation.humanoid.holding",
+      "animation.humanoid.look_at_target.default",
+      "animation.humanoid.look_at_target.gliding",
+      "animation.humanoid.look_at_target.swimming",
+      "animation.humanoid.move",
+      "animation.humanoid.riding.body",
+      "animation.humanoid.riding.arms",
+      "animation.humanoid.riding.legs",
+      "animation.humanoid.sneaking",
+      "animation.humanoid.swimming",
+      "animation.humanoid.use_item_progress",
+      "animation.humanoid.melee_spear_hold",
+      "animation.zombie.melee_spear_hold",
+      "animation.humanoid.melee_spear_use",
+      "animation.zombie.melee_spear_use"
+    ],
+    "animations/iron_golem.animation.json": [
+      "animation.iron_golem.attack",
+      "animation.iron_golem.flower",
+      "animation.iron_golem.move",
+      "animation.iron_golem.move_to_target",
+      "animation.iron_golem.walk",
+      "animation.iron_golem.walk_to_target"
+    ],
+    "animations/llama.animation.json": [
+      "animation.llama.baby_transform",
+      "animation.llama.baby_transform.v1.0",
+      "animation.llama.setup",
+      "animation.llama.setup.v1.0"
+    ],
+    "animations/llama_spit.animation.json": [
+      "animation.llama_spit.setup"
+    ],
+    "animations/look_at_target.animation.json": [
+      "animation.common.look_at_target"
+    ],
+    "animations/magma_cube.animation.json": [
+      "animation.magma_cube.move"
+    ],
+    "animations/minecart.animation.json": [
+      "animation.minecart.move"
+    ],
+    "animations/minecart.animation.v1.0.json": [
+      "animation.minecart.move.v1.0"
+    ],
+    "animations/mooshroom.animation.json": [
+      "animation.mooshroom.baby_transform",
+      "animation.mooshroom.setup",
+      "animation.mooshroom.setup.v1.0"
+    ],
+    "animations/nautilus.animation.json": [
+      "animation.nautilus.breathe",
+      "animation.nautilus.swim",
+      "animation.nautilus.dashing",
+      "animation.nautilus.look_at_target"
+    ],
+    "animations/npc.animation.json": [
+      "animation.npc.baby_transform",
+      "animation.npc.general",
+      "animation.npc.get_in_bed",
+      "animation.npc.move",
+      "animation.npc.raise_arms"
+    ],
+    "animations/ocelot.animation.json": [
+      "animation.ocelot.baby_transform",
+      "animation.ocelot.sit",
+      "animation.ocelot.sneak",
+      "animation.ocelot.sprint",
+      "animation.ocelot.walk"
+    ],
+    "animations/ocelot.animations.v1.0.json": [
+      "animation.ocelot_v1.0.baby_transform",
+      "animation.ocelot_v1.0.setup",
+      "animation.ocelot_v1.0.sit",
+      "animation.ocelot_v1.0.sneak",
+      "animation.ocelot_v1.0.sprint",
+      "animation.ocelot_v1.0.walk"
+    ],
+    "animations/panda.animation.json": [
+      "animation.panda.baby_transform",
+      "animation.panda.lying",
+      "animation.panda.baby_lying",
+      "animation.panda.rolling",
+      "animation.panda.baby_rolling",
+      "animation.panda.sitting",
+      "animation.panda.baby_sitting",
+      "animation.panda.sneezing",
+      "animation.panda.unhappy"
+    ],
+    "animations/parrot.animation.json": [
+      "animation.parrot.base",
+      "animation.parrot.dance",
+      "animation.parrot.flying",
+      "animation.parrot.moving",
+      "animation.parrot.sitting",
+      "animation.parrot.standing"
+    ],
+    "animations/phantom.animation.json": [
+      "animation.phantom.base_pose",
+      "animation.phantom.move"
+    ],
+    "animations/pig.animation.json": [
+      "animation.pig.baby_transform",
+      "animation.pig.setup",
+      "animation.pig.setup.v1.0"
+    ],
+    "animations/piglin.animation.json": [
+      "animation.piglin.crossbow.charge",
+      "animation.piglin.crossbow.hold",
+      "animation.piglin.sword.attack",
+      "animation.piglin.hand.attack",
+      "animation.piglin.move",
+      "animation.piglin.admire",
+      "animation.piglin.celebrate_hunt",
+      "animation.piglin.celebrate_hunt_special"
+    ],
+    "animations/pillager.animation.json": [
+      "animation.pillager.crossbow.charge",
+      "animation.pillager.crossbow.hold"
+    ],
+    "animations/player.animation.json": [
+      "animation.player.attack.positions",
+      "animation.player.attack.rotations",
+      "animation.player.base_pose.upside_down",
+      "animation.player.bob",
+      "animation.player.bob.stationary",
+      "animation.player.bow_equipped",
+      "animation.player.cape",
+      "animation.player.crossbow_equipped",
+      "animation.player.crossbow_hold",
+      "animation.player.melee_spear_attack",
+      "animation.player.glide",
+      "animation.player.holding",
+      "animation.player.holding_heavy_core",
+      "animation.player.holding.zombie",
+      "animation.player.look_at_target.inverted",
+      "animation.player.look_at_target.ui",
+      "animation.player.move.arms",
+      "animation.player.move.arms.single",
+      "animation.player.move.arms.stationary",
+      "animation.player.move.arms.statue_of_liberty",
+      "animation.player.move.arms.zombie",
+      "animation.player.move.legs",
+      "animation.player.move.legs.inverted",
+      "animation.player.move.legs.single",
+      "animation.player.move.legs.stationary",
+      "animation.player.riding.root",
+      "animation.player.riding.arms",
+      "animation.player.riding.arms.zombie",
+      "animation.player.riding.legs",
+      "animation.player.shield_block_main_hand",
+      "animation.player.shield_block_off_hand",
+      "animation.player.sleeping",
+      "animation.player.sneaking",
+      "animation.player.sneaking.inverted",
+      "animation.player.swim",
+      "animation.player.swim.no_right_arm",
+      "animation.player.swim.legs",
+      "animation.player.swim.legs.single",
+      "animation.player.swim.legs.stationary",
+      "animation.player.crawl",
+      "animation.player.crawl.no_right_arm",
+      "animation.player.crawl.legs"
+    ],
+    "animations/player_firstperson.animation.json": [
+      "animation.player.first_person.attack_rotation",
+      "animation.player.first_person.attack_rotation_item",
+      "animation.player.first_person.base_pose",
+      "animation.player.first_person.crossbow_equipped",
+      "animation.player.first_person.crossbow_hold",
+      "animation.player.first_person.melee_spear_hold",
+      "animation.player.first_person.melee_spear_use",
+      "animation.player.first_person.melee_spear_attack",
+      "animation.player.first_person.breathing_bob",
+      "animation.player.first_person.empty_hand",
+      "animation.player.first_person.map_hold",
+      "animation.player.first_person.map_hold_attack",
+      "animation.player.first_person.map_hold_main_hand",
+      "animation.player.first_person.map_hold_off_hand",
+      "animation.player.first_person.swap_item",
+      "animation.player.first_person.shield_block",
+      "animation.player.first_person.vr_attack_rotation",
+      "animation.player.first_person.walk"
+    ],
+    "animations/polar_bear.animation.json": [
+      "animation.polarbear.baby_transform",
+      "animation.polarbear.move"
+    ],
+    "animations/pufferfish.animation.json": [
+      "animation.pufferfish.flop",
+      "animation.pufferfish.swim"
+    ],
+    "animations/quadruped.animation.json": [
+      "animation.quadruped.walk"
+    ],
+    "animations/rabbit.animation.json": [
+      "animation.rabbit.baby_transform",
+      "animation.rabbit.move"
+    ],
+    "animations/rabbit.v2.animation.json": [
+      "animation.rabbit.move.v2",
+      "animation.rabbit.move.baby",
+      "animation.rabbit.idle_head_tilt"
+    ],
+    "animations/ravager.animation.json": [
+      "animation.ravager.biting",
+      "animation.ravager.idle_mouth",
+      "animation.ravager.roaring",
+      "animation.ravager.stunned",
+      "animation.ravager.walk"
+    ],
+    "animations/salmon.animation.json": [
+      "animation.salmon.flop",
+      "animation.salmon.swim"
+    ],
+    "animations/sheep.animation.json": [
+      "animation.sheep.grazing.v2",
+      "animation.sheep.baby_grazing"
+    ],
+    "animations/shield.animation.json": [
+      "animation.shield.wield_main_hand_first_person",
+      "animation.shield.wield_off_hand_first_person",
+      "animation.shield.wield_main_hand_first_person_blocking",
+      "animation.shield.wield_off_hand_first_person_blocking",
+      "animation.shield.wield_third_person"
+    ],
+    "animations/shulker.animation.json": [
+      "animation.shulker.facing",
+      "animation.shulker.move"
+    ],
+    "animations/shulker.animations.v1.0.json": [
+      "animation.shulker.facing.v1.0",
+      "animation.shulker.move.v1.0"
+    ],
+    "animations/shulker_bullet.animation.json": [
+      "animation.shulker_bullet.move"
+    ],
+    "animations/silverfish.animation.json": [
+      "animation.silverfish.move"
+    ],
+    "animations/skeleton.animation.json": [
+      "animation.skeleton.attack"
+    ],
+    "animations/skeleton.animations.v1.0.json": [
+      "animation.humanoid.attack.rotations.v1.0",
+      "animation.humanoid.base_pose.v1.0",
+      "animation.humanoid.big_head.v1.0",
+      "animation.humanoid.bob.v1.0",
+      "animation.humanoid.bow_and_arrow.v1.0",
+      "animation.humanoid.brandish_spear.v1.0",
+      "animation.humanoid.charging.v1.0",
+      "animation.humanoid.damage_nearby_mobs.v1.0",
+      "animation.humanoid.holding.v1.0",
+      "animation.humanoid.look_at_target.default.v1.0",
+      "animation.humanoid.look_at_target.gliding.v1.0",
+      "animation.humanoid.look_at_target.swimming.v1.0",
+      "animation.humanoid.move.v1.0",
+      "animation.humanoid.riding.arms.v1.0",
+      "animation.humanoid.riding.legs.v1.0",
+      "animation.humanoid.sneaking.v1.0",
+      "animation.humanoid.swimming.v1.0",
+      "animation.humanoid.use_item_progress.v1.0",
+      "animation.skeleton.attack.v1.0"
+    ],
+    "animations/sniffer.animation.json": [
+      "animation.sniffer.baby_transform",
+      "animation.sniffer.walk",
+      "animation.sniffer.sniffsniff",
+      "animation.sniffer.longsniff",
+      "animation.sniffer.search",
+      "animation.sniffer.dig",
+      "animation.sniffer.stand_up",
+      "animation.sniffer.feeling_happy"
+    ],
+    "animations/snow_golem.animation.json": [
+      "animation.snowgolem.move.v1.8"
+    ],
+    "animations/snow_golem.animations.v1.0.json": [
+      "animation.snowgolem.arms",
+      "animation.snowgolem.move"
+    ],
+    "animations/spear.animation.json": [
+      "animation.spear.held_first_person",
+      "animation.spear.held_third_person",
+      "animation.spear.hit"
+    ],
+    "animations/spider.animation.json": [
+      "animation.spider.default_leg_pose",
+      "animation.spider.look_at_target",
+      "animation.spider.walk"
+    ],
+    "animations/spyglass.animation.json": [
+      "animation.spyglass.holding",
+      "animation.spyglass.scoping"
+    ],
+    "animations/squid.animation.json": [
+      "animation.squid.move",
+      "animation.squid.rotate"
+    ],
+    "animations/strider.animation.json": [
+      "animation.strider.look_at_target.default",
+      "animation.strider.walk",
+      "animation.strider.bristle_flow",
+      "animation.strider.baby.walk",
+      "animation.strider.baby.bristle_flow"
+    ],
+    "animations/sulfur_cube.animation.json": [
+      "animation.sulfur_cube.swelling",
+      "animation.sulfur_cube.offset"
+    ],
+    "animations/tadpole.animation.json": [
+      "animation.tadpole.swim"
+    ],
+    "animations/trident.animation.json": [
+      "animation.trident.wield_first_person",
+      "animation.trident.wield_first_person_raise",
+      "animation.trident.wield_first_person_raise_shake",
+      "animation.trident.wield_first_person_riptide",
+      "animation.trident.wield_third_person",
+      "animation.trident.wield_third_person_raise"
+    ],
+    "animations/tripod_camera.animation.json": [
+      "animation.tripod_camera.neutral"
+    ],
+    "animations/tropicalfish.animation.json": [
+      "animation.tropicalfish.flop",
+      "animation.tropicalfish.swim"
+    ],
+    "animations/turtle.animation.json": [
+      "animation.turtle.general",
+      "animation.turtle.ground_move",
+      "animation.turtle.move"
+    ],
+    "animations/turtle.animations.json": [
+      "animation.turtle.general",
+      "animation.turtle.ground_move",
+      "animation.turtle.move",
+      "animation.turtle.baby_move"
+    ],
+    "animations/vex.animation.json": [
+      "animation.vex.idle",
+      "animation.vex.charge"
+    ],
+    "animations/villager.animation.json": [
+      "animation.villager.baby_transform",
+      "animation.villager.general",
+      "animation.villager.general.v1.0",
+      "animation.villager.get_in_bed",
+      "animation.villager.move",
+      "animation.villager.raise_arms"
+    ],
+    "animations/vindicator.animation.json": [
+      "animation.vindicator.attack",
+      "animation.vindicator.hand_attack",
+      "animation.vindicator.base",
+      "animation.vindicator.riding.arms",
+      "animation.vindicator.riding.legs",
+      "animation.vindicator.walk"
+    ],
+    "animations/warden.animation.json": [
+      "animation.warden.look_at_target.default",
+      "animation.warden.shiver",
+      "animation.warden.move",
+      "animation.warden.emerge",
+      "animation.warden.dig",
+      "animation.warden.roar",
+      "animation.warden.sniff",
+      "animation.warden.bob",
+      "animation.warden.attack",
+      "animation.warden.sonic_boom"
+    ],
+    "animations/wind_charge.animation.json": [
+      "animation.wind_charge.rotate"
+    ],
+    "animations/witch.animation.json": [
+      "animation.witch.general"
+    ],
+    "animations/wither_boss.animation.json": [
+      "animation.wither_boss.look_at_target",
+      "animation.wither_boss.move",
+      "animation.wither_boss.scale"
+    ],
+    "animations/wither_skeleton.animation.json": [
+      "animation.wither_skeleton.attack"
+    ],
+    "animations/wither_skull.animation.json": [
+      "animation.wither_skull.move"
+    ],
+    "animations/wolf.animations.json": [
+      "animation.wolf.angry",
+      "animation.wolf.baby_scaling",
+      "animation.wolf.head_rot_z",
+      "animation.wolf.leg_default",
+      "animation.wolf.setup",
+      "animation.wolf.shaking",
+      "animation.wolf.sitting",
+      "animation.wolf.baby_sitting",
+      "animation.wolf.tail_default"
+    ],
+    "animations/zombie.animation.json": [
+      "animation.zombie.attack_bare_hand",
+      "animation.zombie.swimming",
+      "animation.zombie.baby_attack_bare_hand"
+    ],
+    "animation_controllers/agent.animation_controllers.json": [
+      "controller.animation.agent.move"
+    ],
+    "animation_controllers/allay.animation_controllers.json": [
+      "controller.animation.allay.general",
+      "controller.animation.allay.look_at_target",
+      "controller.animation.allay.holding",
+      "controller.animation.allay.dancing"
+    ],
+    "animation_controllers/armadillo.animation_controllers.json": [
+      "controller.animation.armadillo.look_at_target",
+      "controller.animation.armadillo.walk",
+      "controller.animation.armadillo.roll_up"
+    ],
+    "animation_controllers/armor_stand.animation_controllers.json": [
+      "controller.animation.armor_stand.pose",
+      "controller.animation.armor_stand.wiggle",
+      "controller.animation.armor_stand.holding_heavy_core"
+    ],
+    "animation_controllers/axolotl.animation_controllers.json": [
+      "controller.animation.axolotl.general",
+      "controller.animation.axolotl.move.v2"
+    ],
+    "animation_controllers/bat.animation_controllers.json": [
+      "controller.animation.bat.move"
+    ],
+    "animation_controllers/bee.animation_controllers.json": [
+      "controller.animation.bee.drip",
+      "controller.animation.bee.sting",
+      "controller.animation.bee.root"
+    ],
+    "animation_controllers/blaze.animation_controllers.json": [
+      "controller.animation.blaze.flame",
+      "controller.animation.blaze.move"
+    ],
+    "animation_controllers/breeze.animation_controllers.json": [
+      "controller.animation.breeze.look_at",
+      "controller.animation.breeze.idle",
+      "controller.animation.breeze.move",
+      "controller.animation.breeze.ground_particles",
+      "controller.animation.breeze.shoot",
+      "controller.animation.breeze.jump"
+    ],
+    "animation_controllers/camel.animation_controllers.json": [
+      "controller.animation.camel.general",
+      "controller.animation.camel.idle"
+    ],
+    "animation_controllers/camel_husk.animation_controllers.json": [
+      "controller.animation.camel_husk.general",
+      "controller.animation.camel_husk.idle"
+    ],
+    "animation_controllers/cat.animation_controllers.json": [
+      "controller.animation.cat.look_at_target",
+      "controller.animation.cat.move"
+    ],
+    "animation_controllers/copper_golem.animation_controllers.json": [
+      "controller.animation.copper_golem.idle",
+      "controller.animation.copper_golem.walk",
+      "controller.animation.copper_golem.chest_interaction"
+    ],
+    "animation_controllers/creaking.animation_controllers.json": [
+      "controller.animation.creaking.look_at_target",
+      "controller.animation.creaking.walk",
+      "controller.animation.creaking.attack",
+      "controller.animation.creaking.sway",
+      "controller.animation.creaking.twitch"
+    ],
+    "animation_controllers/creeper.animation_controllers.json": [
+      "controller.animation.creeper.head",
+      "controller.animation.creeper.legs",
+      "controller.animation.creeper.swelling"
+    ],
+    "animation_controllers/dolphin.animation_controllers.json": [
+      "controller.animation.dolphin.general"
+    ],
+    "animation_controllers/drowned.animation_controllers.json": [
+      "controller.animation.drowned.attack.rotations"
+    ],
+    "animation_controllers/elytra.animation_controllers.json": [
+      "controller.animation.elytra.default"
+    ],
+    "animation_controllers/enderman.animation_controllers.json": [
+      "controller.animation.enderman.base_pose",
+      "controller.animation.enderman.carrying",
+      "controller.animation.enderman.scary_face"
+    ],
+    "animation_controllers/endermite.animation_controllers.json": [
+      "controller.animation.endermite.move"
+    ],
+    "animation_controllers/evoker.animation_controllers.json": [
+      "controller.animation.evoker.general",
+      "controller.animation.evoker.general.v1.0"
+    ],
+    "animation_controllers/fish.animation_controllers.json": [
+      "controller.animation.fish.general"
+    ],
+    "animation_controllers/fox.animation_controllers.json": [
+      "controller.animation.fox.move"
+    ],
+    "animation_controllers/frog.animation_controllers.json": [
+      "controller.animation.frog.general",
+      "controller.animation.frog.eat_mob",
+      "controller.animation.frog.croaking"
+    ],
+    "animation_controllers/frostbite.animation_controllers.json": [
+      "controller.animation.frostbite.attack"
+    ],
+    "animation_controllers/ghast.animation_controllers.json": [
+      "controller.animation.ghast.move"
+    ],
+    "animation_controllers/goat.animation_controllers.json": [
+      "controller.animation.goat.move"
+    ],
+    "animation_controllers/happy_ghast.animation_controllers.json": [
+      "controller.animation.happy_ghast.move",
+      "controller.animation.happy_ghast.scale"
+    ],
+    "animation_controllers/hoglin.animation_controllers.json": [
+      "controller.animation.hoglin.baby_scaling",
+      "controller.animation.hoglin.look_at_target",
+      "controller.animation.hoglin.walk",
+      "controller.animation.hoglin.attack"
+    ],
+    "animation_controllers/humanoid.animation_controllers.json": [
+      "controller.animation.humanoid.attack",
+      "controller.animation.humanoid.baby_big_head",
+      "controller.animation.humanoid.base_pose",
+      "controller.animation.humanoid.bob",
+      "controller.animation.humanoid.bow_and_arrow",
+      "controller.animation.humanoid.brandish_spear",
+      "controller.animation.humanoid.charging",
+      "controller.animation.humanoid.damage_nearby_mobs",
+      "controller.animation.humanoid.holding",
+      "controller.animation.humanoid.look_at_target",
+      "controller.animation.humanoid.move",
+      "controller.animation.humanoid.riding",
+      "controller.animation.humanoid.riding_legs_only",
+      "controller.animation.humanoid.sneaking",
+      "controller.animation.humanoid.swimming",
+      "controller.animation.humanoid.use_item_progress",
+      "controller.animation.humanoid.melee_spear"
+    ],
+    "animation_controllers/iron_golem.animation_controllers.json": [
+      "controller.animation.iron_golem.arm_movement",
+      "controller.animation.iron_golem.move"
+    ],
+    "animation_controllers/llama.animation_controllers.json": [
+      "controller.animation.llama.baby",
+      "controller.animation.llama.move"
+    ],
+    "animation_controllers/magma_cube.animation_controllers.json": [
+      "controller.animation.magma_cube.general"
+    ],
+    "animation_controllers/mooshroom.animation_controllers.json": [
+      "controller.animation.mooshroom.baby",
+      "controller.animation.mooshroom.move",
+      "controller.animation.mooshroom.setup"
+    ],
+    "animation_controllers/nautilus.animation_controllers.json": [
+      "controller.animation.nautilus.general",
+      "controller.animation.nautilus.sound"
+    ],
+    "animation_controllers/ocelot.animation_controllers.json": [
+      "controller.animation.ocelot.baby",
+      "controller.animation.ocelot.look_at_target",
+      "controller.animation.ocelot.move"
+    ],
+    "animation_controllers/ocelot.animation_controllers.v1.0.json": [
+      "controller.animation.ocelot_v1.0.baby",
+      "controller.animation.ocelot_v1.0.look_at_target",
+      "controller.animation.ocelot_v1.0.move",
+      "controller.animation.ocelot_v1.0.setup"
+    ],
+    "animation_controllers/panda.animation_controllers.json": [
+      "controller.animation.panda.baby",
+      "controller.animation.panda.move",
+      "controller.animation.panda.sneezing",
+      "controller.animation.panda.unhappy"
+    ],
+    "animation_controllers/parrot.animation_controllers.json": [
+      "controller.animation.parrot.move",
+      "controller.animation.parrot.setup"
+    ],
+    "animation_controllers/persona.animation_controllers.json": [
+      "controller.animation.persona.blink"
+    ],
+    "animation_controllers/phantom.animation_controllers.json": [
+      "controller.animation.phantom.base_pose",
+      "controller.animation.phantom.move"
+    ],
+    "animation_controllers/piglin.animation_controllers.json": [
+      "controller.animation.piglin.attack"
+    ],
+    "animation_controllers/pillager.animation_controllers.json": [
+      "controller.animation.pillager.attack",
+      "controller.animation.pillager.root"
+    ],
+    "animation_controllers/player.animation_controllers.json": [
+      "controller.animation.player.crossbow",
+      "controller.animation.player.melee_spear",
+      "controller.animation.player.first_person_attack",
+      "controller.animation.player.first_person_map",
+      "controller.animation.player.first_person_melee_spear",
+      "controller.animation.player.root"
+    ],
+    "animation_controllers/polar_bear.animation_controllers.json": [
+      "controller.animation.polar_bear.move"
+    ],
+    "animation_controllers/rabbit.animation_controllers.json": [
+      "controller.animation.rabbit.baby",
+      "controller.animation.rabbit.general"
+    ],
+    "animation_controllers/rabbit.animation_controllers.v2.json": [
+      "controller.animation.rabbit.general.v2"
+    ],
+    "animation_controllers/ravager.animation_controllers.json": [
+      "controller.animation.ravager.head_movement",
+      "controller.animation.ravager.move"
+    ],
+    "animation_controllers/sheep.animation_controllers.json": [
+      "controller.animation.sheep.move"
+    ],
+    "animation_controllers/shield.animation_controllers.json": [
+      "controller.animation.shield.wield"
+    ],
+    "animation_controllers/shulker.animation_controllers.json": [
+      "controller.animation.shulker.facing",
+      "controller.animation.shulker.move"
+    ],
+    "animation_controllers/silverfish.animation_controllers.json": [
+      "controller.animation.silverfish.move"
+    ],
+    "animation_controllers/skeleton.animation_controllers.json": [
+      "controller.animation.skeleton.attack"
+    ],
+    "animation_controllers/sniffer.animation_controllers.json": [
+      "controller.animation.sniffer.baby",
+      "controller.animation.sniffer.general",
+      "controller.animation.sniffer.walk",
+      "controller.animation.sniffer.sniffsniff",
+      "controller.animation.sniffer.long_sniff",
+      "controller.animation.sniffer.search",
+      "controller.animation.sniffer.dig",
+      "controller.animation.sniffer.stand_up",
+      "controller.animation.sniffer.feeling_happy"
+    ],
+    "animation_controllers/snow_golem.animation_controllers.json": [
+      "controller.animation.snowgolem.move.v1.8"
+    ],
+    "animation_controllers/snow_golem.animation_controllers.v1.0.json": [
+      "controller.animation.snowgolem.move"
+    ],
+    "animation_controllers/spear.animation_controllers.json": [
+      "controller.animation.spear.held",
+      "controller.animation.spear.hit"
+    ],
+    "animation_controllers/spider.animation_controllers.json": [
+      "controller.animation.spider.move"
+    ],
+    "animation_controllers/sulfur_cube.animation_controllers.json": [
+      "controller.animation.sulfur_cube.swelling",
+      "controller.animation.sulfur_cube.offset"
+    ],
+    "animation_controllers/tadpole.animation_controllers.json": [
+      "controller.animation.tadpole.general"
+    ],
+    "animation_controllers/trident.animation_controllers.json": [
+      "controller.animation.trident.wield"
+    ],
+    "animation_controllers/tripod_camera.animation_controllers.json": [
+      "controller.animation.tripod_camera.base_pose"
+    ],
+    "animation_controllers/turtle.animation_controllers.json": [
+      "controller.animation.turtle.general",
+      "controller.animation.turtle.move"
+    ],
+    "animation_controllers/turtle.animations_controllers.json": [
+      "controller.animation.turtle.general",
+      "controller.animation.turtle.move"
+    ],
+    "animation_controllers/vex.animation_controllers.json": [
+      "controller.animation.vex.idle",
+      "controller.animation.vex.charge"
+    ],
+    "animation_controllers/villager.animation_controllers.json": [
+      "controller.animation.villager.baby",
+      "controller.animation.villager.general",
+      "controller.animation.villager.move"
+    ],
+    "animation_controllers/villager_v2.animation_controllers.json": [
+      "controller.animation.villager_v2.baby",
+      "controller.animation.villager_v2.general",
+      "controller.animation.villager_v2.move",
+      "controller.animation.villager_v2.raise_arms"
+    ],
+    "animation_controllers/vindicator.animation_controllers.json": [
+      "controller.animation.vindicator.base",
+      "controller.animation.vindicator.base.v1.0"
+    ],
+    "animation_controllers/warden.animation_controllers.json": [
+      "controller.animation.warden.shiver",
+      "controller.animation.warden.sniff",
+      "controller.animation.warden.roar",
+      "controller.animation.warden.melee_attacking",
+      "controller.animation.warden.sonic_boom"
+    ],
+    "animation_controllers/witch.animation_controllers.json": [
+      "controller.animation.witch.general"
+    ],
+    "animation_controllers/wither_boss.animation_controllers.json": [
+      "controller.animation.wither_boss.move"
+    ],
+    "animation_controllers/wither_skeleton.animation_controllers.json": [
+      "controller.animation.wither_skeleton.attack"
+    ],
+    "animation_controllers/wolf.animation_controllers.json": [
+      "controller.animation.wolf.angry",
+      "controller.animation.wolf.baby_scaling",
+      "controller.animation.wolf.head_rot_z",
+      "controller.animation.wolf.look_at",
+      "controller.animation.wolf.setup",
+      "controller.animation.wolf.shaking",
+      "controller.animation.wolf.sitting",
+      "controller.animation.wolf.tail_default"
+    ],
+    "animation_controllers/zombie.animation_controllers.json": [
+      "controller.animation.zombie.attack_bare_hand",
+      "controller.animation.zombie.swimming"
+    ]
+  }
+}

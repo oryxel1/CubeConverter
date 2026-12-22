@@ -100,7 +100,8 @@ public final class ControllerPlayback {
         return new Frame(current, outgoing, oldWeight, shortest, List.copyOf(animations));
     }
 
-    private static <E extends Exception> void sample(State state, float weight,
+    /** Append a state’s weighted references after evaluating its variables. ActorPlayback owns transitions for nested graphs. */
+    public static <E extends Exception> void sample(State state, float weight,
             Molang.Numbers<E> engine, BiConsumer<String, Float> variables, List<Weighted> output) throws E {
         if (weight == 0) return;
         for (var entry : state.variables().entrySet()) {

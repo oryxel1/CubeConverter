@@ -1,8 +1,10 @@
+import { collect, type Library } from "./actors";
+import { parse, type ParseError } from "jsonc-parser";
 import { unzipSync } from "fflate";
 import { runtime, run } from "./runtime";
 import type { example } from "./example";
 
-export type Pack = typeof example;
+export type Pack = typeof example & { library?: Library };
 
 export async function read(files: FileList) {
   const pack: Pack = { models: [], textures: [], clips: [] };
@@ -22,14 +24,13 @@ export async function read(files: FileList) {
       });
       return;
     }
-    const doc = decoder.decode(bytes);
-    let json;
-    try {
-      json = JSON.parse(doc);
-    } catch {
-      return;
-    }
+    const source = decoder.decode(bytes);
+    const errors: ParseError[] = [];
+    const json = parse(source, errors, { allowTrailingComma: true });
+    if (errors.length) return;
     if (!json || typeof json !== "object") return;
+    collect(pack, json);
+    const doc = JSON.stringify(json);
     const models = json["minecraft:geometry"];
     if (Array.isArray(models))
       models.forEach((g, index) => {
@@ -54,7 +55,7 @@ export async function read(files: FileList) {
         });
     }
     for (const [name, body] of Object.entries(json.animations ?? {}))
-      if (body && typeof body === "object" && "bones" in body)
+      if (body && typeof body === "object" && ("bones" in body || name.startsWith("animation.")))
         pack.clips.push({ label: name, body: JSON.stringify(body) });
   }
   const archives: Record<string, Uint8Array>[] = [];

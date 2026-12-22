@@ -1,8 +1,9 @@
 export interface Model {
   texture(width: number, height: number, mask: string): Promise<void>;
   scene(): Promise<string>;
-  movementWeight(weight: number, rate: number): Promise<void>;
-  pose(time: number, speed: number): Promise<string>;
+  actor(resources: string): Promise<void>;
+  status(): Promise<string>;
+  frame(time: number, speed: number, inputs: string): Promise<string>;
   select(pattern: string): Promise<string>;
   animate(body: string): Promise<number>;
   evaluate(source: string, time: number): Promise<number>;

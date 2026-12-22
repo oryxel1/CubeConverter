@@ -360,3 +360,14 @@ article p {
     font-size: 12px;
   }
 }
+.controller-state {
+  color: var(--muted);
+  font: 12px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+.actor-flags {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  margin-bottom: 14px;
+}

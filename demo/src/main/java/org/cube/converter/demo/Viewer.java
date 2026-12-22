@@ -48,9 +48,10 @@ public final class Viewer {
     private final Map<String, List<Expression>> scripts = new HashMap<>();
     private final MoLangEngine.Evaluation evaluator;
     private AnimationClip clip;
-    private float movementWeight = 1;
-    private float distanceRate = 1;
-    private final MutableObjectBinding variables = new MutableObjectBinding();
+    private Actor actor;
+    private float previous;
+    private float distance;
+    private MutableObjectBinding variables = new MutableObjectBinding();
     private BedrockGeometryModel.Sprite sprite;
 
     public Viewer(String document, int index) {
@@ -143,11 +144,15 @@ public final class Viewer {
                 ? 4 : clip.length();
     }
 
-    /** Standalone clips lack their entity controller's movement blend. */
-    public void movementWeight(float weight, float rate) {
-        distanceRate = rate;
-        movementWeight = Math.clamp(weight, 0, 1);
+    public void actor(String resources) {
+        actor = Actor.read(this, JsonParser.parseString(resources).getAsJsonObject());
     }
+
+    void query(String name, float value) { queries.set(name, Value.of(value)); }
+    void variable(String name, float value) { variables.set(name, Value.of(value)); }
+    float number(String source) { return evaluate(new Script(source), 0, 0); }
+
+    public String status() { return actor == null ? "" : actor.status(); }
 
     private float evaluate(Script script, float current, float fraction) {
         queries.set("key_frame_lerp_time", Value.of(fraction));
@@ -173,38 +178,139 @@ public final class Viewer {
         return MoLangEngine.eval(scope, expression).getAsNumber();
     }
 
-    /** Column-major local transforms in model coordinates, in scene order. */
     public String pose(float time, float speed) {
-        queries.set("anim_time", Value.of(time));
-        queries.set("life_time", Value.of(time));
-        queries.set("ground_speed", Value.of(speed));
-        queries.set("modified_distance_moved", Value.of(time * speed * distanceRate));
-        queries.set("modified_move_speed", Value.of(speed));
-        variables.set("charge_amount", Value.of(Math.min(1, time)));
-        variables.set("wing_flap", Value.of((float) (20 * (1 + Math.sin(time * Math.PI * 4)))));
-        if (clip != null && clip.timing().timeUpdate() instanceof Script update)
-            queries.set("anim_time", Value.of(evaluate(update, time, 0)));
-        var matrices = new float[model.getParents().size()][16];
-        int i = 0;
-        for (var bone : model.getParents()) {
-            var pivot = bone.getPivot();
-            var rotation = bone.getRotation();
-            var position = new Vector3f();
-            var angles = new Vector3f(rotation.getX(), rotation.getY(), rotation.getZ());
-            var scale = new Vector3f(1);
-            var track = clip == null ? null : clip.bones().get(bone.getName());
-            if (track != null) {
-                position = sample(track.position(), time, position).mul(movementWeight);
-                angles.add(sample(track.rotation(), time, angles).mul(movementWeight));
-                scale.lerp(sample(track.scale(), time, scale), movementWeight);
-            }
-            float radians = (float) Math.PI / 180;
-            PoseTransforms.compose(new Matrix4f(), pivot.getX() + position.x, pivot.getY() + position.y,
-                    pivot.getZ() + position.z, -angles.x * radians, angles.y * radians, -angles.z * radians,
-                    scale.x, scale.y, scale.z, false)
-                    .translate(-pivot.getX(), -pivot.getY(), -pivot.getZ()).get(matrices[i++]);
+        return frame(time, speed, "{}");
+    }
+
+    public String frame(float time, float speed, String inputs) {
+        if (time < previous) {
+            previous = distance = 0;
+            if (actor != null) actor.reset();
+            variables = new MutableObjectBinding();
+            scope.set("variable", variables);
+            scope.set("v", variables);
         }
-        return JSON.toJson(matrices);
+        float delta = time - previous;
+        previous = time;
+        distance += speed * delta;
+        query("delta_time", delta);
+        query("anim_time", time);
+        query("life_time", time);
+        query("ground_speed", speed);
+        query("modified_distance_moved", distance);
+        query("modified_move_speed", Math.min(1, speed / 4));
+        for (var input : JsonParser.parseString(inputs).getAsJsonObject().entrySet()) {
+            float value = input.getValue().getAsFloat();
+            if (input.getKey().startsWith("v.")) variable(input.getKey().substring(2), value);
+            else query(input.getKey(), value);
+        }
+        var pose = new Pose();
+        if (actor != null) {
+            try {
+                actor.advance(delta, pose);
+            } catch (RuntimeException failure) {
+                actor.reset();
+                throw failure;
+            }
+        } else if (clip != null) {
+            if (clip.timing().timeUpdate() instanceof Script update) time = evaluate(update, time, 0);
+            query("anim_time", time);
+            pose.apply(clip, time, 1);
+        }
+        return pose.matrices();
+    }
+
+    private record Transform(Vector3f position, Vector3f angles, Vector3f scale) {
+        Transform(Parent bone) {
+            this(new Vector3f(), new Vector3f(bone.getRotation().getX(), bone.getRotation().getY(),
+                    bone.getRotation().getZ()), new Vector3f(1));
+        }
+    }
+
+    final class Pose {
+        private final Map<String, Transform> bones = new HashMap<>();
+        private final Vector3f rootScale = new Vector3f(1);
+
+        Pose() {
+            for (var bone : model.getParents()) bones.put(bone.getName(), new Transform(bone));
+        }
+
+        void scale(float uniform, float x, float y, float z) {
+            rootScale.set(x, y, z).mul(uniform);
+        }
+
+        void apply(AnimationClip animation, float time, float weight) {
+            for (var bone : model.getParents()) {
+                var track = animation.bones().get(bone.getName());
+                if (track == null) continue;
+                var value = bones.get(bone.getName());
+                if (animation.timing().overridePrevious()) {
+                    value = new Transform(bone);
+                    bones.put(bone.getName(), value);
+                }
+                value.position.fma(weight, sample(track.position(), time, value.position));
+                value.angles.fma(weight, sample(track.rotation(), time, value.angles));
+                var factor = sample(track.scale(), time, value.scale);
+                value.scale.mul(new Vector3f(1).lerp(factor, weight));
+            }
+        }
+
+        Pose copy() {
+            var copy = new Pose();
+            for (var entry : bones.entrySet()) {
+                var out = copy.bones.get(entry.getKey());
+                var value = entry.getValue();
+                out.position.set(value.position);
+                out.angles.set(value.angles);
+                out.scale.set(value.scale);
+            }
+            return copy;
+        }
+
+        void weight(Pose before, float weight) {
+            for (var entry : bones.entrySet()) {
+                var out = entry.getValue();
+                var base = before.bones.get(entry.getKey());
+                out.position.lerp(base.position, 1 - weight);
+                out.angles.lerp(base.angles, 1 - weight);
+                out.scale.lerp(base.scale, 1 - weight);
+            }
+        }
+
+        void blend(Pose before, Pose after, float progress) {
+            for (var bone : model.getParents()) {
+                var out = bones.get(bone.getName());
+                var a = before.bones.get(bone.getName());
+                var b = after.bones.get(bone.getName());
+                out.position.add(a.position.lerp(b.position, progress));
+                out.scale.mul(a.scale.lerp(b.scale, progress));
+                var bind = new Transform(bone).angles;
+                for (int i = 0; i < 3; i++) {
+                    float change = (float) Math.IEEEremainder(b.angles.get(i) - a.angles.get(i), 360);
+                    out.angles.setComponent(i, out.angles.get(i) + a.angles.get(i) - bind.get(i) + change * progress);
+                }
+            }
+        }
+
+        String matrices() {
+            var matrices = new float[bones.size()][16];
+            int i = 0;
+            for (var bone : model.getParents()) {
+                var pivot = bone.getPivot();
+                var value = bones.get(bone.getName());
+                var position = value.position;
+                var angles = value.angles;
+                var scale = value.scale;
+                float radians = (float) Math.PI / 180;
+                var local = PoseTransforms.compose(new Matrix4f(), pivot.getX() + position.x, pivot.getY() + position.y,
+                        pivot.getZ() + position.z, -angles.x * radians, angles.y * radians, -angles.z * radians,
+                        scale.x, scale.y, scale.z, false)
+                        .translate(-pivot.getX(), -pivot.getY(), -pivot.getZ());
+                if (!bones.containsKey(bone.getParent())) local.scaleLocal(rootScale.x, rootScale.y, rootScale.z);
+                local.get(matrices[i++]);
+            }
+            return JSON.toJson(matrices);
+        }
     }
 
     public String exportItem() {
