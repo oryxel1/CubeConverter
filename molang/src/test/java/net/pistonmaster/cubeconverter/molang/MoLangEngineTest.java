@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import net.pistonmaster.cubeconverter.molang.parser.ParseException;
 import net.pistonmaster.cubeconverter.molang.parser.ast.CallExpression;
+import net.pistonmaster.cubeconverter.molang.parser.ast.FloatExpression;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
@@ -136,6 +137,23 @@ class MoLangEngineTest {
         final var scope = scope();
         scope.set("texture", resources);
         assertEquals(7, MoLangEngine.eval(scope, "texture.layer.1f").getAsNumber());
+    }
+
+    @Test
+    void foldsLiteralOperationsAtFloatPrecisionBeforeEvaluation() throws IOException {
+        final var parsed = MoLangEngine.parse("!(2 > 3) && 1 != 0 ? (16777216 + 1 - 16777216) + 2 * 3 + 1 / 0 : 7");
+        assertEquals(List.of(FloatExpression.of(6F)), parsed);
+    }
+
+    @Test
+    void compiledArithmeticReadsLiveVariablesAndDoesNotRunSkippedAssignments() throws IOException {
+        final Scope scope = Scope.standard();
+        final var program = MoLangEngine.parse("v.x * (2 + 3)");
+        MoLangEngine.eval(scope, "v.x = 2;");
+        assertEquals(10F, MoLangEngine.eval(scope, program).getAsNumber());
+        MoLangEngine.eval(scope, "v.x = 4; (1 > 2) && (v.x = 9);");
+        assertEquals(20F, MoLangEngine.eval(scope, program).getAsNumber());
+        assertEquals(0F, MoLangEngine.eval(Scope.standard(), "v.x").getAsNumber());
     }
 
     @Test

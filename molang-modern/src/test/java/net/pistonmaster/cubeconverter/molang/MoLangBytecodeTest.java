@@ -80,6 +80,7 @@ class MoLangBytecodeTest {
         "t.x = 'text'; return t.x;",
         "c.owner.value + context.owner.value * 2",
         "this * 2 + 1",
+        "v.a * (2 + 3) + ((1 < 2) ? 4 * 3 : 1 / 0)",
         "v.a ? { v.r = 1; v.s = 2; } : { v.r = 3; }; return v.r + (v.s ?? 0);",
         "v.zero ? { v.r = 1; } : { v.r = 3; v.q = 4; }; return v.r + v.q;",
         "{ v.scoped = 9; }; return v.scoped;",
