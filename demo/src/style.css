@@ -1,0 +1,264 @@
+@import "@fontsource-variable/onest/index.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@source "../node_modules/fumadocs-ui/dist";
+
+:root {
+  color-scheme: dark;
+  --ink: #f7f6fc;
+  --muted: #b7bad1;
+  --edge: #343749;
+  --panel: #1a1d2b;
+  --accent: #ffb15e;
+  --mono: "IBM Plex Mono", monospace;
+}
+body {
+  background: #10121d;
+  color: var(--ink);
+  font:
+    15px/1.5 "Onest Variable",
+    sans-serif;
+  accent-color: var(--accent);
+}
+header,
+.title,
+.tools,
+.time,
+header strong,
+header a,
+.primary,
+button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  height: 66px;
+  padding: 0 5%;
+  border-bottom: 1px solid var(--edge);
+  gap: 26px;
+}
+header strong {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+  margin-right: auto;
+}
+header strong svg {
+  color: var(--accent);
+  width: 28px;
+  height: 28px;
+}
+header a {
+  color: var(--muted);
+}
+main {
+  width: min(1200px, 92%);
+  margin: 0 auto;
+}
+.title {
+  margin: 28px 0 20px;
+  flex-wrap: wrap;
+}
+h1 {
+  font-size: clamp(25px, 3vw, 36px);
+  font-weight: 680;
+  letter-spacing: -1.3px;
+  margin-right: auto;
+}
+svg {
+  width: 17px;
+  height: 17px;
+}
+.title button,
+.primary,
+.tools button,
+.time button,
+aside button:not([aria-expanded]) {
+  padding: 9px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--panel);
+  font-weight: 560;
+  font-size: 14px;
+}
+button,
+.primary,
+select,
+input[type="range"] {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary,
+.time button {
+  background: var(--accent);
+  color: #281c17;
+}
+button:hover,
+a:hover,
+.primary:hover {
+  filter: brightness(1.2);
+}
+.primary:focus-within {
+  outline: 2px solid white;
+}
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 16px;
+}
+section,
+aside {
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  overflow: hidden;
+}
+.viewport {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 62%, #323951, #171a28);
+  height: clamp(430px, 60vh, 760px);
+}
+canvas {
+  height: 100%;
+  width: 100%;
+  display: block;
+}
+.tools,
+small,
+[role="status"] {
+  position: absolute;
+}
+.tools {
+  right: 16px;
+  top: 16px;
+}
+.tools button,
+.time button {
+  padding: 10px;
+}
+.tools [aria-pressed="true"] {
+  color: var(--accent);
+}
+small,
+[role="status"] {
+  font: 12px var(--mono);
+  background: #10121dd9;
+  padding: 7px 10px;
+  border-radius: 6px;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+}
+small {
+  bottom: 14px;
+  left: 14px;
+}
+[role="status"] {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+[role="alert"] {
+  padding: 12px;
+  background: #502632;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.time {
+  padding: 14px 18px;
+  gap: 16px;
+  border-top: 1px solid var(--edge);
+}
+.time input {
+  min-width: 0;
+  flex: 1;
+}
+output {
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+}
+aside {
+  padding: 20px;
+  max-height: calc(clamp(430px, 60vh, 760px) + 71px);
+  overflow: auto;
+}
+aside label {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 550;
+  margin-bottom: 16px;
+}
+aside select,
+aside input:not([type="checkbox"]) {
+  width: 100%;
+  background: #121421;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  padding: 9px;
+  border-radius: 8px;
+  margin-top: 6px;
+  font: 13px var(--mono);
+  text-overflow: ellipsis;
+}
+aside input:not([type="checkbox"]) {
+  margin-bottom: 10px;
+}
+.bones {
+  max-height: 200px;
+  overflow: auto;
+}
+.bones label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  padding: 6px 0;
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+article {
+  margin: 42px auto 80px;
+  max-width: 74ch;
+  color: var(--muted);
+}
+article h2 {
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 650;
+}
+article p {
+  margin: 16px 0;
+}
+@media (max-width: 800px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  h1 {
+    width: 100%;
+  }
+  header {
+    gap: 12px;
+    font-size: 13px;
+  }
+  header strong {
+    font-size: 16px;
+  }
+  .title button,
+  .primary {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .viewport {
+    height: 48vh;
+  }
+  .time {
+    gap: 8px;
+    padding: 10px;
+  }
+}

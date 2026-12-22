@@ -5,7 +5,7 @@ plugins {
 
 allprojects {
     apply plugin: 'java-library'
-    apply plugin: 'maven-publish'
+    if (path != ':demo') apply plugin: 'maven-publish'
 
     repositories {
         mavenCentral()
@@ -40,7 +40,7 @@ allprojects {
         useJUnitPlatform()
     }
 
-    publishing {
+    if (path != ':demo') publishing {
         publications {
             maven(MavenPublication) {
                 from components.java
