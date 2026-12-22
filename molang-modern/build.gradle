@@ -1,0 +1,17 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Optional ClassFile compiler for Bedrock MoLang'
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+}
+
+dependencies {
+    api project(':molang')
+}
