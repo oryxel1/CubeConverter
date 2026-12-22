@@ -1,0 +1,73 @@
+package org.cube.converter.animation;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiConsumer;
+
+/** One instance per actor. The host owns the Molang variable scope and the child animation clocks. */
+public final class ControllerPlayback {
+    public record Weighted(String name, float weight) {}
+    public record Frame(String current, String outgoing, float outgoingWeight, boolean shortestPath,
+                        List<Weighted> animations) {}
+
+    private final AnimationController controller;
+    private String current;
+    private String outgoing;
+    private float elapsed;
+
+    public ControllerPlayback(AnimationController controller) {
+        this.controller = controller;
+    }
+
+    public void reset() {
+        current = outgoing = null;
+        elapsed = 0;
+    }
+
+    public <E extends Exception> Frame advance(float delta, Molang.Numbers<E> engine,
+                                               BiConsumer<String, Float> variables) throws E {
+        if (!Float.isFinite(delta) || delta < 0) throw new IllegalArgumentException("Invalid time step");
+        if (current == null) {
+            current = controller.initial();
+            for (var script : controller.states().get(current).entry()) engine.evaluate(script);
+        }
+        var state = controller.states().get(current);
+        for (var transition : state.transitions()) {
+            if (engine.value(transition.condition()) == 0) continue;
+            if (!current.equals(transition.target())) {
+                for (var script : state.exit()) engine.evaluate(script);
+                outgoing = state.blend() > 0 ? current : null;
+                elapsed = 0;
+                current = transition.target();
+                for (var script : controller.states().get(current).entry()) engine.evaluate(script);
+            }
+            break;
+        }
+        elapsed += delta;
+        float oldWeight = 0;
+        boolean shortest = false;
+        var animations = new ArrayList<Weighted>();
+        if (outgoing != null) {
+            var previous = controller.states().get(outgoing);
+            if (elapsed >= previous.blend()) outgoing = null;
+            else {
+                oldWeight = 1 - elapsed / previous.blend();
+                shortest = previous.shortestPath();
+                sample(previous, oldWeight, engine, variables, animations);
+            }
+        }
+        sample(controller.states().get(current), 1 - oldWeight, engine, variables, animations);
+        return new Frame(current, outgoing, oldWeight, shortest, List.copyOf(animations));
+    }
+
+    private static <E extends Exception> void sample(AnimationController.State state, float weight,
+            Molang.Numbers<E> engine, BiConsumer<String, Float> variables, List<Weighted> output) throws E {
+        if (weight == 0) return;
+        for (var entry : state.variables().entrySet()) {
+            var variable = entry.getValue();
+            variables.accept(entry.getKey(), variable.remap(engine.value(variable.input())));
+        }
+        for (var animation : state.animations())
+            output.add(new Weighted(animation.name(), weight * engine.value(animation.weight())));
+    }
+}
