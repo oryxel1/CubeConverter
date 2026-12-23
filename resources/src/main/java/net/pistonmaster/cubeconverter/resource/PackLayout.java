@@ -28,10 +28,20 @@ public final class PackLayout {
         return path.replace('\\', '/').replaceAll("/{2,}", "/");
     }
 
+    static String manifest(PackFiles<?> files) {
+        if (files.contains("manifest.json")) return "manifest.json";
+        if (files.contains("pack_manifest.json")) return "pack_manifest.json";
+        return wrappedManifest(files.files());
+    }
+
     /** Prefer the root. A wrapped pack must have exactly one manifest. Loose files have none. */
     public static String manifest(Collection<String> paths) {
         if (paths.contains("manifest.json")) return "manifest.json";
         if (paths.contains("pack_manifest.json")) return "pack_manifest.json";
+        return wrappedManifest(paths);
+    }
+
+    private static String wrappedManifest(Collection<String> paths) {
         String found = null;
         for (String path : paths) {
             if (!path.endsWith("/manifest.json") && !path.endsWith("/pack_manifest.json")) continue;
