@@ -65,7 +65,7 @@ dependencies {
 }
 
 group = 'org.oryxel.cube'
-version = '2.4.0'
+version = '2.5.0-SNAPSHOT'
 description = 'cubeconverter'
 
 // Both legacy artifacts include the same runtime bytecode. File dependencies keep
@@ -116,5 +116,39 @@ configure([rootProject, project(':vv-json'), project(':molang'), project(':molan
                     '--error-on-source-incompatibility'
         }
         tasks.named('check') { dependsOn compare }
+    }
+}
+
+// Optional libraries use the host's Gson variant and its matching CubeConverter jar.
+['pack-io', 'json-ui'].each { module ->
+    [module, "vv-${module}"].each { name ->
+        project(":${name}") {
+            def via = name != module
+            def host = via ? project(':vv-json') : rootProject
+            dependencies {
+                compileOnly files(host.tasks.named('jar'))
+                testImplementation files(host.tasks.named('jar'))
+                if (module == 'pack-io') implementation 'org.apache.commons:commons-compress:1.28.0'
+                if (via) {
+                    def viaVersion = 'com.viaversion:viaversion-common:5.13.2'
+                    compileOnly(viaVersion) { transitive = false }
+                    testImplementation(viaVersion) { transitive = false }
+                } else {
+                    api 'com.google.code.gson:gson:2.15.0'
+                }
+            }
+            if (via) {
+                repositories { maven { url = 'https://repo.viaversion.com' } }
+                sourceSets.each { sources ->
+                    def generated = tasks.register("generate${sources.name.capitalize()}Sources", Sync) {
+                        from rootProject.file("${module}/src/${sources.name}/java")
+                        into layout.buildDirectory.dir("generated/sources/${sources.name}/java")
+                        filteringCharset = 'UTF-8'
+                        filter { line -> line.replace('com.google.gson', 'com.viaversion.viaversion.libs.gson') }
+                    }
+                    sources.java.setSrcDirs([generated])
+                }
+            }
+        }
     }
 }

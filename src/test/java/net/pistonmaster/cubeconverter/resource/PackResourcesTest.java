@@ -49,6 +49,39 @@ class PackResourcesTest {
     }
 
     @Test
+    void appliesSamplerAndBlendOverridesAcrossMaterialFiles() {
+        var base = PackFiles.of(Map.of("materials/base.material", bytes("""
+                {"materials":{"base":{"states":["Blending"],"blendSrc":"One","blendDst":"One",
+                  "samplerStates":[{"samplerIndex":0,"textureFilter":"Point"},{"samplerIndex":1,"textureWrap":"Repeat"}]}}}
+                """)));
+        var overlay = PackFiles.of(Map.of("materials/extra.material", bytes("""
+                {"materials":{"glow:base":{"-samplerStates":[1],"+samplerStates":[{"samplerIndex":2,"textureWrap":"Clamp"}]},
+                  "opaque:glow":{"-states":["Blending"]}}}
+                """)));
+        var materials = resources(base, overlay).materials();
+        assertTrue(materials.isAdditive("glow"));
+        assertFalse(materials.isAdditive("opaque"));
+        assertEquals(Map.of(0, new ActorMaterials.Sampler(0, "Point", null),
+                2, new ActorMaterials.Sampler(2, null, "Clamp")), materials.samplers("glow"));
+        assertTrue(materials.samplers("base").containsKey(1));
+    }
+
+    @Test
+    void keepsLowerCullingRulesWhenTheOverrideExceedsTheHostLimit() {
+        var rule = """
+                {"geometry_part":{"bone":"panel"},"direction":"north"}
+                """;
+        var file = """
+                {"minecraft:block_culling_rules":{"description":{"identifier":"acme:panel"},"rules":[%s]}}
+                """;
+        var pack = resources(PackFiles.of(Map.of("block_culling/base.json", bytes(file.formatted(rule)))),
+                PackFiles.of(Map.of("block_culling/extra.json", bytes(file.formatted(rule + "," + rule)))));
+        assertEquals(1, pack.blockCulling(1).get("acme:panel").rules().size());
+        assertEquals("block_culling/extra.json", problems.get(0).path());
+        assertEquals(2, pack.blockCulling().get("acme:panel").rules().size());
+    }
+
+    @Test
     void readsOnlyRequestedFamiliesAndKeepsLowerItemsAfterInvalidOverrides() {
         var base = PackFiles.of(Map.of("items/base.json", bytes("""
                 {"minecraft:item":{"description":{"identifier":"apple"},"components":{"minecraft:icon":"fruit"}}}
@@ -110,7 +143,7 @@ class PackResourcesTest {
                          "individual_event_sounds":{"events":{"hit":"hit"}}}
                         """))), PackFiles.of(Map.of(
                 "__brarchive/sounds/sound_definitions.json", bytes("""
-                        {"sound_definitions":{"step":{"category":"player","sounds":["other"]}}}
+                        {"sound_definitions":{"step":{"category":"player","sounds":{"0":{"name":"broken","weight":1e22},"z":"other","a":{"name":"first","weight":3,"stream":true}}}}}
                         """),
                 "sounds.json", bytes("""
                         {"interactive_sounds":{"entity_sounds":{"entities":{"minecraft:pig":{"events":{"step":{"grass":"soft"}}}}}},
@@ -119,6 +152,12 @@ class PackResourcesTest {
         var sounds = pack.sounds();
         assertTrue(problems.isEmpty(), problems::toString);
         assertEquals("player", sounds.definitions().get("step").category());
+        var definition = sounds.definitions().get("step");
+        assertTrue(definition.samples(1).isEmpty());
+        var first = definition.samples(3).get(0);
+        assertEquals("first", first.name());
+        assertEquals(3, first.weight());
+        assertTrue(first.stream());
         var step = sounds.entities().get("minecraft:pig").get("step");
         assertEquals("soft", step.select("grass").name());
         assertEquals("walk", step.select("stone").name());

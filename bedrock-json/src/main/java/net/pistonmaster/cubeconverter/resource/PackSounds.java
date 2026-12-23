@@ -21,11 +21,23 @@ import com.google.gson.JsonObject;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Resolved sound catalogs and event bindings. A silent binding still overrides a lower layer. */
 public final class PackSounds {
-    public record Definition(PackResources.Layer layer, String category, JsonObject source) {}
+    public record Definition(PackResources.Layer layer, String category, JsonObject source) {
+        public SoundDefinition definition() { return SoundDefinition.read(source); }
+
+        /** Check the host limit before decoding or sorting an object-form sample list. */
+        public List<SoundDefinition.Sample> samples(int maxSamples) {
+            var samples = source.get("sounds");
+            if (samples == null) return List.of();
+            int size = samples.isJsonArray() ? samples.getAsJsonArray().size()
+                    : samples.isJsonObject() ? samples.getAsJsonObject().size() : 0;
+            return size == 0 || size > maxSamples ? List.of() : SoundDefinition.playableSamples(source, category);
+        }
+    }
 
     private final Map<String, Definition> definitions;
     private final Map<String, SoundEvents.Sound> individual;

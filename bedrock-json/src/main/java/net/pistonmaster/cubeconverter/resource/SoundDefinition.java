@@ -72,6 +72,18 @@ public record SoundDefinition(String category, String subtitle, Float minDistanc
         return JsonDecoder.scan(VALUES, () -> positional, SoundDefinition::sample, Sample::positional);
     }
 
+    // A bad sample in one server event must not disable other samples or the rest of the catalog.
+    static List<Sample> playableSamples(JsonObject source, String category) {
+        boolean positional = !"music".equalsIgnoreCase(category) && !"ui".equalsIgnoreCase(category);
+        return JsonDecoder.scan(VALUES, () -> positional, (state, item) -> {
+            try {
+                return sample(state, item).filter(value -> !value.name().isEmpty());
+            } catch (IllegalArgumentException invalid) {
+                return Optional.<Sample>empty();
+            }
+        }, Sample::positional).decode(source.get("sounds"));
+    }
+
     private static Optional<Sample> sample(boolean positional, JsonInput item) {
         if (item.value() instanceof JsonPrimitive name && name.isString())
             return Optional.of(new Sample(name.getAsString(), 1, 1, 1, false, positional, false, false));

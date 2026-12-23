@@ -28,6 +28,10 @@ import net.pistonmaster.cubeconverter.codec.MergeSchema;
 import net.pistonmaster.cubeconverter.codec.MergeSchema.Field;
 import net.pistonmaster.cubeconverter.render.MaterialLibrary;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,6 +40,21 @@ import java.util.stream.Stream;
 public final class ActorMaterials {
     private final MaterialLibrary<Effective> definitions = new MaterialLibrary<>(
             new Effective(null, null, "Less", Set.of(), Set.of(), null, null, true));
+
+    private final MaterialLibrary<Map<Integer, Sampler>> samplers = new MaterialLibrary<>(Map.of());
+    private final Map<String, JsonObject> declarations = new HashMap<>();
+
+    public record Sampler(int index, String filter, String wrap) {}
+
+    public Map<Integer, Sampler> samplers(String name) { return samplers.resolve(name); }
+
+    /** Some clients provide an implicit base material. Local blend fields still identify an additive pass. */
+    public boolean isAdditive(String name) {
+        var effective = resolve(name);
+        if (effective == null && declarations.containsKey(name))
+            effective = apply(declarations.get(name), new Effective(null, null, "Less", Set.of(), Set.of(), null, null, true));
+        return effective != null && effective.additive();
+    }
 
     public boolean contains(String name) {
         return definitions.contains(name);
@@ -55,8 +74,33 @@ public final class ActorMaterials {
             final String name = separator < 0 ? entry.getKey() : entry.getKey().substring(0, separator);
             final String parent = separator < 0 ? null : entry.getKey().substring(separator + 1);
             final JsonObject fields = entry.getValue().getAsJsonObject().deepCopy();
-            this.definitions.put(name, parent, inherited -> apply(fields, inherited));
+            declarations.put(name, fields);
+            definitions.put(name, parent, inherited -> apply(fields, inherited));
+            samplers.put(name, parent, inherited -> samplerStates(fields, inherited));
         }
+    }
+
+    private static Map<Integer, Sampler> samplerStates(JsonObject fields, Map<Integer, Sampler> inherited) {
+        var result = new LinkedHashMap<>(inherited);
+        if (fields.has("samplerStates")) result.clear();
+        for (String field : List.of("samplerStates", "+samplerStates", "-samplerStates")) {
+            if (!fields.has(field)) continue;
+            for (var element : fields.getAsJsonArray(field)) {
+                if (field.equals("-samplerStates") && element.isJsonPrimitive()) {
+                    result.remove(element.getAsInt());
+                    continue;
+                }
+                var entry = element.getAsJsonObject();
+                int index = entry.get("samplerIndex").getAsInt();
+                if (field.equals("-samplerStates")) result.remove(index);
+                else result.put(index, new Sampler(index, text(entry, "textureFilter"), text(entry, "textureWrap")));
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    private static String text(JsonObject object, String key) {
+        return object.has(key) ? object.get(key).getAsString() : null;
     }
 
     private static final Field<String> VERTEX = MergeSchema.replace("vertexShader", JsonCodecs.STRING);
@@ -83,5 +127,9 @@ public final class ActorMaterials {
     }
 
     public record Effective(String vertexShader, String fragmentShader, String depthFunction, Set<String> defines,
-                             Set<String> states, String blendSource, String blendDestination, boolean verifiedFields) {}
+                             Set<String> states, String blendSource, String blendDestination, boolean verifiedFields) {
+        public boolean additive() {
+            return states.contains("Blending") && "One".equals(blendSource) && "One".equals(blendDestination);
+        }
+    }
 }

@@ -63,6 +63,20 @@ Use the named artifact. The JitPack repository dependency (`com.github.AlexProgr
 The two artifacts define the same CubeConverter classes and cannot share a classpath.
 Existing dependencies pinned to commits on the `vv-json` branch remain valid.
 
+### Optional pack libraries
+
+Add `pack-io` alongside `cubeconverter` or `vv-pack-io` alongside `vv-json` at the same version.
+Open ZIP or `.mcpack` bytes with `BedrockPackIO.open(bytes)` in a try-with-resources block.
+For encrypted packs, supply the content key and expected content ID to `open(bytes, key, contentId)`.
+Use `selectOrBase(folder)` to read the selected files. Write the view to export that selection,
+or pass `view.source()` to `BedrockPackIO.write` to preserve the other variants.
+For untrusted archives, `PackArchive(bytes, maxExpandedBytes)` checks declared sizes before reading entries.
+Call `materialize()` to validate all entries before accepting the archive.
+
+Use `json-ui` or `vv-json-ui` for JSON UI declarations. Read the paths from `UiDefinitions.paths`,
+then add the documents in load order. Call `templates().resolve("namespace.control")` to get an editable
+copy with inheritance and modifications applied. Your application supplies bindings and renders the result.
+
 ### Modules
 
 For the existing conversion API, keep one distribution dependency. Each distribution includes all six runtime modules.

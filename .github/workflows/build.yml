@@ -30,5 +30,9 @@ jobs:
           path: |
             build/libs/*.jar
             vv-json/build/libs/*.jar
+            pack-io/build/libs/*.jar
+            vv-pack-io/build/libs/*.jar
+            json-ui/build/libs/*.jar
+            vv-json-ui/build/libs/*.jar
             molang/build/libs/*.jar
             molang-modern/build/libs/*.jar

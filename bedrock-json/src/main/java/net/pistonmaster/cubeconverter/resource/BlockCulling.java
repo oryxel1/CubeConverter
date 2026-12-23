@@ -51,11 +51,16 @@ public record BlockCulling(String identifier, List<Rule> rules) {
                 input.get("condition", JsonCodecs.STRING, null), input.get("cull_against_full_and_opaque", JsonCodecs.BOOLEAN, true));
     };
 
-    public static final JsonDecoder<BlockCulling> DECODER = input -> {
-        var definition = input.field("minecraft:block_culling_rules");
-        return new BlockCulling(definition.field("description").get("identifier", JsonCodecs.STRING),
-                definition.get("rules", RULE.list()));
-    };
+    public static final JsonDecoder<BlockCulling> DECODER = decoder(Integer.MAX_VALUE);
+
+    public static JsonDecoder<BlockCulling> decoder(int maxRules) {
+        var rules = RULE.list(0, maxRules);
+        return input -> {
+            var definition = input.field("minecraft:block_culling_rules");
+            return new BlockCulling(definition.field("description").get("identifier", JsonCodecs.STRING),
+                    definition.get("rules", rules));
+        };
+    }
 
     public static BlockCulling read(JsonObject document) { return DECODER.decode(document); }
 }

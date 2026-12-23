@@ -67,6 +67,15 @@ public final class PackResources {
         this.report = report;
     }
 
+    public record MaterialDocument(Layer layer, String path, JsonObject document) {}
+
+    private final Supplier<List<MaterialDocument>> materialDocuments = lazy(this::loadMaterialDocuments);
+    private final Supplier<ActorMaterials> materials = lazy(() -> {
+        var library = new ActorMaterials();
+        for (var file : materialDocuments()) library.add(file.document());
+        return library;
+    });
+    private final Supplier<Map<String, BlockCulling>> culling = lazy(() -> blockCulling(Integer.MAX_VALUE));
     private final Supplier<PackSounds> sounds = lazy(this::loadSounds);
     private final Map<String, Map<String, String>> translations = new ConcurrentHashMap<>();
     private final Supplier<List<List<File>>> documents = lazy(this::discover);
@@ -86,6 +95,30 @@ public final class PackResources {
     private final Supplier<Map<String, BedrockAttachableData>> attachables = lazy(this::loadAttachables);
     private final Supplier<Entities> entities = lazy(this::loadEntities);
     private final Supplier<Geometry> geometry = lazy(this::loadGeometry);
+
+    public List<MaterialDocument> materialDocuments() { return materialDocuments.get(); }
+    public ActorMaterials materials() { return materials.get(); }
+    public Map<String, BlockCulling> blockCulling() { return culling.get(); }
+
+    /** Apply a caller's per-file rule limit before selecting the winning layer. */
+    public Map<String, BlockCulling> blockCulling(int maxRules) {
+        return definitions("block_culling/", BlockCulling.decoder(maxRules), BlockCulling::identifier);
+    }
+
+    private List<MaterialDocument> loadMaterialDocuments() {
+        var result = new ArrayList<MaterialDocument>();
+        for (var layer : layers) {
+            for (String path : layer.files.files("materials/", ".material")) {
+                var file = new File(layer, path);
+                read(file, () -> {
+                    var document = file.json();
+                    if (document != null && document.get("materials") instanceof JsonObject)
+                        result.add(new MaterialDocument(layer, path, document));
+                });
+            }
+        }
+        return List.copyOf(result);
+    }
 
     public PackSounds sounds() { return sounds.get(); }
 

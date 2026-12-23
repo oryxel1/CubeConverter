@@ -1,0 +1,3 @@
+group = rootProject.group
+version = rootProject.version
+description = 'Bedrock JSON UI declarations and templates'
