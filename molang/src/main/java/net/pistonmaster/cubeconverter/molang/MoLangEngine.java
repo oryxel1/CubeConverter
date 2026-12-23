@@ -30,6 +30,7 @@ import net.pistonmaster.cubeconverter.molang.runtime.value.ObjectValue;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -186,59 +187,84 @@ public final class MoLangEngine {
             return MoLangEngine.eval(scope, compiled);
         }
 
-        /** Array entries are lines of one script. A block and its temporary variables can span entries. */
         public void runPreAnimation(final Scope scope, final List<String> sources) throws IOException {
+            runScript(scope, sources);
+        }
+
+        /** Share temporaries for one invocation. Report invalid entries once, after running valid siblings. */
+        public void runScript(final Scope scope, final List<String> sources) throws IOException {
             if (sources.isEmpty()) return;
             Script script = this.scripts.get(sources);
-            IOException firstFailure = null;
-            if (script == null) {
-                final String source = String.join("\n", sources);
-                try {
-                    script = new Script(List.of(parse(source)));
-                } catch (final IOException invalid) {
-                    firstFailure = invalid;
-                    script = Script.recover(source);
-                }
+            final boolean firstRun = script == null;
+            if (firstRun) {
+                script = new Script(sources);
                 this.scripts.put(List.copyOf(sources), script);
             }
-            script.run(scope);
-            if (firstFailure != null) throw firstFailure;
+            final Evaluation frame = new Evaluation(scope, false);
+            frame.runtime.runScript(frame.scope, script.parts, frame.result);
+            if (firstRun && script.failure != null) throw script.failure;
         }
-
     }
 
-    private record Script(List<List<Expression>> parts) {
-        void run(final Scope scope) {
-            final Evaluation frame = new Evaluation(scope, false);
-            for (final List<Expression> part : parts) {
-                frame.eval(part);
-            }
-        }
+    private static final class Script {
+        private final List<MoLangControlFlow.Lowered> parts = new ArrayList<>();
+        private IOException failure;
 
-        // Preserve independent statements around a syntax error. Never retry a conditional body on its own.
-        static Script recover(final String source) throws IOException {
-            final List<List<Expression>> valid = new ArrayList<>();
-            try (MolangLexer lexer = MolangLexer.lexer(source)) {
-                int start = 0;
-                int depth = 0;
-                while (true) {
-                    final var token = lexer.next();
-                    if (token.kind() == TokenKind.EOF) break;
-                    if (token.kind() == TokenKind.LBRACE) depth++;
-                    if (token.kind() == TokenKind.RBRACE && --depth < 0) break;
-                    if (token.kind() != TokenKind.SEMICOLON || depth != 0) continue;
-                    final int end = token.end();
-                    try {
-                        valid.add(parse(source.substring(start, end)));
-                    } catch (final IOException ignored) {
-                        // The caller reports the original error with its location in the complete script.
+        // Only a complete entry is a recovery boundary. A semicolon within a branch never is.
+        Script(final List<String> lines) throws IOException {
+            int start = 0;
+            final var closing = new ArrayDeque<TokenKind>();
+            boolean guarded = false;
+            for (int i = 0; i < lines.size(); i++) {
+                final String line = lines.get(i);
+                TokenKind last = null;
+                try (MolangLexer lexer = MolangLexer.lexer(line)) {
+                    for (TokenKind kind = lexer.next().kind(); kind != TokenKind.EOF; kind = lexer.next().kind()) {
+                        switch (kind) {
+                            case LBRACE -> {
+                                guarded = true;
+                                closing.push(TokenKind.RBRACE);
+                            }
+                            case LPAREN -> closing.push(TokenKind.RPAREN);
+                            case LBRACKET -> closing.push(TokenKind.RBRACKET);
+                            case RBRACE, RPAREN, RBRACKET -> {
+                                // A broken inner expression can still have an identifiable outer boundary.
+                                if (closing.contains(kind)) {
+                                    while (closing.pop() != kind) {
+                                        // Discard unmatched inner delimiters. Parsing reports the error.
+                                    }
+                                }
+                            }
+                            case QUES -> guarded = true;
+                            case QUESQUES, AMPAMP, BARBAR -> guarded |= closing.isEmpty();
+                            default -> { }
+                        }
+                        last = kind;
                     }
-                    start = end;
+                }
+                if (closing.isEmpty() && last == TokenKind.SEMICOLON) {
+                    add(lines.subList(start, i + 1));
+                    start = i + 1;
+                    guarded = false;
                 }
             }
-            return new Script(List.copyOf(valid));
+            if (start == lines.size()) return;
+            final var tail = lines.subList(start, lines.size());
+            if (!closing.isEmpty() && !guarded) {
+                // A broken standalone assignment must not swallow the remaining independent entries.
+                for (String line : tail) add(List.of(line));
+            } else {
+                add(tail);
+            }
         }
 
+        private void add(final List<String> lines) {
+            try {
+                parts.add(MoLangControlFlow.lower(MoLangParser.parse(String.join("\n", lines))));
+            } catch (final IOException invalid) {
+                if (failure == null) failure = invalid;
+            }
+        }
     }
 
     public static final class Evaluation {

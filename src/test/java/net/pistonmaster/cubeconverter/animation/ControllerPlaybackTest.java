@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class ControllerPlaybackTest {
     @Test void requiresResetAfterAnEntryScriptFailsWithoutRepeatingSideEffects() {
         var controller = AnimationController.read(JsonParser.parseString("""
-                {"states":{"default":{"transitions":[{"walk":1}]},
-                "walk":{"on_entry":["start","fail","finish"],"animations":["move"]}}}
+                {"states":{"default":{"on_exit":"start","transitions":[{"walk":1}]},
+                "walk":{"on_entry":"fail","animations":["move"]}}}
                 """).getAsJsonObject(), 4, 4);
         var player = new ControllerPlayback(controller);
         var events = new ArrayList<String>();
@@ -29,6 +29,17 @@ class ControllerPlaybackTest {
         assertEquals(List.of("start", "fail"), events);
         player.reset();
         assertEquals("walk", player.advance(0, source -> 0, vars::put).current());
+    }
+
+    @Test void submitsWholeEntryAndExitBlocksInTransitionOrder() {
+        var controller = AnimationController.read(JsonParser.parseString("""
+                {"states":{"default":{"on_entry":["v.ready ? {","v.a=1;","};"],
+                  "on_exit":["t.x=1;","v.b=t.x;"],"transitions":[{"next":1}]},
+                  "next":{"on_entry":["1 ? (","v.c=2;","v.d=3;",");"]}}}
+                """).getAsJsonObject(), 4, 4);
+        var calls = new ArrayList<String>();
+        new ControllerPlayback(controller).advance(0, source -> { calls.add(source); return 0; }, (name, value) -> {});
+        assertEquals(List.of("v.ready ? {\nv.a=1;\n};", "t.x=1;\nv.b=t.x;", "1 ? (\nv.c=2;\nv.d=3;\n);"), calls);
     }
 
     @Test void firstTrueTransitionRunsScriptsOnceAndBlendsUsingOutgoingDuration() {

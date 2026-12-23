@@ -83,6 +83,7 @@ public final class Viewer {
     private final MutableObjectBinding queries = new MutableObjectBinding();
     private final Map<String, List<Expression>> scripts = new HashMap<>();
     private final MoLangEngine.Evaluation evaluator;
+    private final MoLangEngine.CompiledExpressions actorScripts = new MoLangEngine.CompiledExpressions();
     private ClipPlayer player;
     private boolean repeat;
     private boolean following = true;
@@ -178,7 +179,7 @@ public final class Viewer {
     }
 
     void setupEquipment() {
-        equippedSetup.forEach(this::number);
+        runScript(equippedSetup);
     }
 
     @JSExport
@@ -440,6 +441,16 @@ public final class Viewer {
     void query(String name, float value) { queries.set(name, Value.of(value)); }
     void variable(String name, float value) { variables.set(name, Value.of(value)); }
     float number(String source) { return evaluate(new Script(source), 0, 0); }
+
+    void runScript(List<String> lines) {
+        if (lines.isEmpty()) return;
+        queries.set("key_frame_lerp_time", Value.of(0));
+        try {
+            actorScripts.runScript(scope, lines);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     private String status() { return actor == null ? "" : actor.status(); }
 

@@ -235,6 +235,37 @@ class MoLangEngineTest {
     }
 
     @Test
+    void unsetReadStopsOnlyTheCurrentEntryAndKeepsEarlierTemporaries() throws IOException {
+        final var compiled = new MoLangEngine.CompiledExpressions();
+        final Scope scope = scope();
+        final var lines = List.of("t.index = 3; v.model = 1;", "v.count = v.count + 1; v.model = 9;",
+                "v.after = v.model + t.index;");
+        compiled.runPreAnimation(scope, lines);
+        assertEquals(4, compiled.eval(scope, "v.after").getAsNumber());
+        compiled.eval(scope, "v.count = 0;");
+        compiled.runPreAnimation(scope, lines);
+        assertEquals(12, compiled.eval(scope, "v.after").getAsNumber());
+    }
+
+    @Test
+    void returnFromSplitBlockEndsTheScriptBeforeLaterEntries() throws IOException {
+        final Scope scope = scope();
+        MoLangEngine.runPreAnimation(scope, List.of("v.model=3;", "1 ? {", "return 1;", "};", "v.model=9;"));
+        assertEquals(3, MoLangEngine.eval(scope, "v.model").getAsNumber());
+    }
+
+    @Test
+    void syntaxErrorCannotExposeAnInactiveParenthesizedBodyOrPartialEntry() throws IOException {
+        final var compiled = new MoLangEngine.CompiledExpressions();
+        final Scope scope = scope();
+        final var lines = List.of("v.model = 0;", "0 ? (v.x = 1;", "v.model = 4;", "v.y = 2;);",
+                "v.after = v.model;", "v.model = 7; v.bad = (1;");
+        assertThrows(IOException.class, () -> compiled.runPreAnimation(scope, lines));
+        assertEquals(0, compiled.eval(scope, "v.after").getAsNumber());
+        assertEquals(0, compiled.eval(scope, "v.model").getAsNumber());
+    }
+
+    @Test
     void preAnimationSkipsAnInvalidListAfterReportingItOnceAndRunsTheRest() throws Exception {
         final var compiled = new MoLangEngine.CompiledExpressions();
         final Scope scope = scope();

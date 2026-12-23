@@ -76,6 +76,24 @@ class ViewerTest {
     }
 
     @Test
+    void controllerEntryAndExitKeepBranchesAndTemporariesTogether() {
+        var viewer = actorViewer();
+        viewer.actor("""
+                {"actor":{"minecraft:client_entity":{"description":{"identifier":"demo:test",
+                  "animations":{"root":"controller.animation.root","pose":"animation.pose"},
+                  "scripts":{"animate":["root"]}}}},
+                 "versions":{"controller.animation.root":"1.10.0"},
+                 "controllers":{"controller.animation.root":{"states":{
+                   "default":{"on_entry":["v.height=1;"],"on_exit":["1 ? (","v.height=3;","v.other=1;",");"],
+                     "transitions":[{"next":"q.is_attacking"}],"animations":["pose"]},
+                   "next":{"on_entry":["t.base=v.height;","1 ? {","v.height=t.base+2;","};"],"animations":["pose"]}}}},
+                 "clips":{"animation.pose":{"loop":true,"bones":{"arm":{"position":[0,"v.height",0]}}}}}
+                """);
+        assertEquals(1, height(viewer, 0, Map.of("is_attacking", 0f)));
+        assertEquals(5, height(viewer, 1, Map.of("is_attacking", 1f)));
+    }
+
+    @Test
     void nestedControllersBlendChildPosesAndResetScriptsOnRewind() {
         var viewer = actorViewer();
         viewer.actor("""

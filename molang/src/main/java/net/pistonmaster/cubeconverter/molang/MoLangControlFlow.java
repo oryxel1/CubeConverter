@@ -93,7 +93,7 @@ final class MoLangControlFlow {
     MoLangControlFlow() {
     }
 
-    static List<Expression> lower(final List<Expression> expressions) throws IOException {
+    static Lowered lower(final List<Expression> expressions) throws IOException {
         if (expressions.size() == 1 && constantNumber(expressions.get(0), 0)) {
             return new Lowered(List.of(quiet(expressions.get(0))));
         }
@@ -424,6 +424,24 @@ final class MoLangControlFlow {
             return NumberValue.zero();
         });
         return functions;
+    }
+
+    /** A missing value ends its entry. Explicit returns and the loop budget apply to the entire script. */
+    void runScript(final Scope scope, final List<Lowered> parts, final Result result) {
+        this.remaining = LOOP_LIMIT;
+        final Frame frame = this.enter(scope, result);
+        try {
+            for (final Lowered part : parts) {
+                try {
+                    for (final Node node : part.compiled()) node.run(frame);
+                } catch (final FlowSignal signal) {
+                    if (signal.kind != FlowKind.UNDEFINED) return;
+                    result.set(NumberValue.zero());
+                }
+            }
+        } finally {
+            this.depth--;
+        }
     }
 
     /** Runs one expression list with a fresh loop budget. The scope must already expose {@link #functions}. */

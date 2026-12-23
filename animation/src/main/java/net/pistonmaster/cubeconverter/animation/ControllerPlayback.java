@@ -51,6 +51,10 @@ public final class ControllerPlayback {
         this.controller = controller;
     }
 
+    private static <E extends Exception> void run(List<String> lines, Molang.Numbers<E> engine) throws E {
+        if (!lines.isEmpty()) engine.evaluate(String.join("\n", lines));
+    }
+
     public void reset() {
         needsReset = false;
         current = outgoing = null;
@@ -68,17 +72,17 @@ public final class ControllerPlayback {
         needsReset = true;
         if (current == null) {
             current = controller.initial();
-            for (var script : controller.states().get(current).entry()) engine.evaluate(script);
+            run(controller.states().get(current).entry(), engine);
         }
         var state = controller.states().get(current);
         for (var transition : state.transitions()) {
             if (engine.value(transition.condition()) == 0) continue;
             if (!current.equals(transition.target())) {
-                for (var script : state.exit()) engine.evaluate(script);
+                run(state.exit(), engine);
                 outgoing = state.blend() > 0 ? current : null;
                 elapsed = 0;
                 current = transition.target();
-                for (var script : controller.states().get(current).entry()) engine.evaluate(script);
+                run(controller.states().get(current).entry(), engine);
             }
             break;
         }

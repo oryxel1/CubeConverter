@@ -44,7 +44,6 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
     private final Viewer viewer;
     private final Resources resources;
     private final BedrockActorData.Scripts scripts;
-    private final String preAnimation;
     private final List<Root> roots = new ArrayList<>();
     private final Molang.Numbers<RuntimeException> engine;
     private final Set<String> missing = new LinkedHashSet<>();
@@ -67,7 +66,6 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         this.resources = resources;
         engine = viewer::number;
         scripts = data.scripts();
-        preAnimation = String.join("\n", scripts.preAnimation());
         viewer.surfaces(data, resources);
         for (var controller : data.animationControllers()) add(controller.identifier(), true, "");
         for (var ref : scripts.animates()) add(ref.name(), false, ref.expression());
@@ -119,10 +117,10 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
     void advance(float delta, Viewer.Pose pose) {
         budget = 2048;
         states.clear();
-        if (!started && !scripts.initialize().isEmpty()) viewer.number(String.join("\n", scripts.initialize()));
+        if (!started) viewer.runScript(scripts.initialize());
         started = true;
         viewer.setupEquipment();
-        if (!preAnimation.isEmpty()) viewer.number(preAnimation);
+        viewer.runScript(scripts.preAnimation());
         for (var root : roots) {
             float weight = root.weight.isEmpty() ? 1 : engine.evaluate(root.weight);
             root.child.play(delta, weight, pose);
@@ -214,8 +212,8 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
             return null;
         }
 
-        @Override protected void enter() { state.entry().forEach(viewer::number); }
-        @Override protected void exit() { state.exit().forEach(viewer::number); }
+        @Override protected void enter() { viewer.runScript(state.entry()); }
+        @Override protected void exit() { viewer.runScript(state.exit()); }
         @Override protected void effects() { viewer.events(events, -1, 0); }
         @Override protected float blendDuration() { return state.blend(); }
         @Override protected boolean shortestPath() { return state.shortestPath(); }
