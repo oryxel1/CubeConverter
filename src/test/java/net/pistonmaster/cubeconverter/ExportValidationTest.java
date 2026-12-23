@@ -39,7 +39,7 @@ class ExportValidationTest {
     }
 
     @Test
-    void skipsInvisibleCubesButKeepsSingleFacePlanes() {
+    void distinguishesImplicitBoxUvFromEmptyFacesAndSingleFacePlanes() {
         var geometry = BedrockGeometryModel.fromJson("""
                 {"minecraft:geometry":[{"bones":[{"name":"root","cubes":[
                   {"size":[4,4,4]}, {"size":[1,1,1],"uv":{}},
@@ -47,8 +47,9 @@ class ExportValidationTest {
                 ]}]}]}
                 """).get(0);
         var models = geometry.toJavaMultiItemModel("banner");
-        assertEquals(1, models.size());
-        assertEquals(1, models.get(0).toJson().getAsJsonArray("elements").size());
+        assertEquals(2, models.size());
+        assertEquals(6, models.get(0).toJson().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces").size());
+        assertEquals(1, models.get(1).toJson().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces").size());
     }
 
     @Test

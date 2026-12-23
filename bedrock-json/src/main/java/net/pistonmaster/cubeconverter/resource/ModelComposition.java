@@ -25,7 +25,7 @@ public final class ModelComposition {
     }
 
     public static BedrockGeometryModel attach(BedrockGeometryModel base, BedrockGeometryModel part, String prefix, String parent) {
-        var result = new BedrockGeometryModel(base.identifier(), base.textureSize().clone());
+        var result = new BedrockGeometryModel(base.identifier(), base.textureSize().clone(), base.sourceVersion());
         base.bones().forEach(bone -> result.bones().add(bone.clone()));
         base.visibleBounds().entrySet().forEach(entry -> result.visibleBounds().add(entry.getKey(), entry.getValue().deepCopy()));
         base.itemDisplayTransforms().forEach((key, value) ->

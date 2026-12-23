@@ -171,6 +171,16 @@ public final class UVMap {
     private static final ContextualCodec<FaceContext, Face> FACE_CODEC = context ->
             JsonCodec.of(FACE, Face.decoder(context.side, context.size));
 
+    // Bedrock keeps the face and uses zero turns after a malformed rotation.
+    private static final JsonDecoder<Float> FACE_ROTATION = in -> {
+        if (in.value().isJsonPrimitive() && in.value().getAsJsonPrimitive().isNumber()) {
+            double angle = in.value().getAsDouble();
+            if (angle == 0 || angle == 90 || angle == 180 || angle == 270) return (float) angle;
+        }
+        in.warn("Invalid UV rotation, using zero turns");
+        return 0F;
+    };
+
     private record Face(Vec2 origin, Vec2 size, String material, Float rotation) {
         Float[] bounds() {
             return new Float[]{origin.getX(), origin.getY(), origin.getX() + size.getX(), origin.getY() + size.getY()};
@@ -183,7 +193,7 @@ public final class UVMap {
                     GeometryCodecs.VEC2.required("uv"),
                     GeometryCodecs.VEC2.defaulted("uv_size", new Vec2(width, height)),
                     JsonCodecs.TEXT.when(JsonElement::isJsonPrimitive, in -> null).optional("material_instance"),
-                    JsonDecoder.of(in -> in.value().getAsFloat()).optional("uv_rotation"), Face::new);
+                    FACE_ROTATION.optional("uv_rotation"), Face::new);
         }
     }
 

@@ -91,7 +91,7 @@ class ItemExporterTest {
         final var geometry = BedrockGeometryParser.parse(geometryJson("""
                 [{"name":"body","cubes":[
                   {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]},
-                  {"origin":[0,200,0],"size":[2,2,2]}]}]
+                  {"origin":[0,200,0],"size":[2,2,2],"uv":{}}]}]
                 """)).get(0);
         final var model = geometry.toJavaItemModel("test", ItemExportOptions.MODERN);
         assertEquals(1, model.scale());

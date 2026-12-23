@@ -118,15 +118,16 @@ class JavaItemModelTest {
     }
 
     @Test
-    void retainsModelsThatOmitCubeUvData() {
-        final var geometry = geometry("""
-            {"origin":[-3,2,-3],"size":[6,8,6]},
-            {"origin":[0,0,0],"size":[2,2,2],"uv":[0,0]}
-            """);
-        assertEquals(2, geometry.bones().get(0).getCubes().size());
-        assertTrue(geometry.bones().get(0).getCubes().get(0).getUvMap().getUvMap().isEmpty());
-        assertEquals(1, geometry.toJavaItemModel("example:item/actor", ItemExportOptions.MODERN)
-                .toJson().getAsJsonArray("elements").size());
+    void exportsTheVanillaLeashKnotWithTheDefaultBoxOrigin() {
+        var knot = geometry("""
+                {"origin":[-3,2,-3],"size":[6,8,6]}
+                """);
+        var explicit = geometry("""
+                {"origin":[-3,2,-3],"size":[6,8,6],"uv":[0,0]}
+                """);
+        assertEquals(explicit.toJavaItemModel("lead", ItemExportOptions.MODERN).toJson(),
+                knot.toJavaItemModel("lead", ItemExportOptions.MODERN).toJson());
+        assertEquals(1, knot.toJavaMultiItemModel("lead").size());
     }
 
     @Test

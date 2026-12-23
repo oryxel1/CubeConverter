@@ -3,6 +3,8 @@ package net.pistonmaster.cubeconverter.parser.bedrock.geometry;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.DecodeContext;
+import net.pistonmaster.cubeconverter.codec.FormatVersion;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
@@ -48,14 +50,23 @@ public class BedrockGeometryParser {
      * chains when siblings are available. An entirely unresolved document still fails.
      */
     public static List<BedrockGeometryModel> parse(JsonObject json, Function<String, JsonObject> lookup) {
-        var input = JsonInput.root(json);
+        var input = new JsonInput(json, "$", DecodeContext.DEFAULT.withVersion(version(json.get("format_version"))));
         if (input.has("minecraft:geometry") && !(input.raw("minecraft:geometry") instanceof JsonArray)) return null;
         var geometries = new ArrayList<>(MODERN.decode(input));
 
         new LegacyGeometry(json, lookup).resolve(!geometries.isEmpty()).forEach((name, model) ->
-                geometries.add(getGeometry(model, name, "texturewidth", "textureheight")));
+                geometries.add(getGeometry(JsonInput.root(model), name, "texturewidth", "textureheight")));
 
         return geometries;
+    }
+
+    private static FormatVersion version(JsonElement value) {
+        if (value == null || !value.isJsonPrimitive()) return null;
+        try {
+            return FormatVersion.parse(value.getAsString());
+        } catch (IllegalArgumentException ignored) {
+            return null; // Unversioned packs and nonstandard labels use the modern writer defaults.
+        }
     }
 
     private static final JsonDecoder<Map<String, ItemDisplayTransform>> TRANSFORMS =
@@ -63,7 +74,7 @@ public class BedrockGeometryParser {
                     .when(JsonElement::isJsonObject, in -> Map.of());
 
     private static final JsonDecoder<List<BedrockGeometryModel>> MODERN = JsonDecoder.object(in -> {
-        var geometry = getGeometry(in.object(), "minecraft:geometry", "texture_width", "texture_height");
+        var geometry = getGeometry(in, "minecraft:geometry", "texture_width", "texture_height");
         geometry.itemDisplayTransforms().putAll(in.get("item_display_transforms", TRANSFORMS, Map.of()));
         return geometry;
     }).listWhere(JsonElement::isJsonObject).defaulted("minecraft:geometry", List.of());
@@ -83,17 +94,16 @@ public class BedrockGeometryParser {
         return bone.get("bind_pose_rotation") instanceof JsonArray rotation ? rotation : null;
     }
 
-    private static BedrockGeometryModel getGeometry(JsonObject geometry, String name, String width, String height) {
-        var root = JsonInput.root(geometry);
+    private static BedrockGeometryModel getGeometry(JsonInput root, String name, String width, String height) {
         var description = root.has("description") ? root.field("description") : root;
         String id = description.get("identifier", JsonCodecs.TEXT, name);
         var model = new BedrockGeometryModel(id, new Vec2(description.get(width, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE),
-                description.get(height, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE)));
+                description.get(height, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE)), root.context().formatVersion());
         for (String field : LegacyGeometry.VISIBLE_BOUNDS) {
             if (description.has(field)) model.visibleBounds().add(field, description.raw(field).deepCopy());
         }
         if (root.has("cape")) model.cape(root.text("cape"));
-        for (var bone : new JsonInput(geometry, id).list("bones", BONE)) {
+        for (var bone : new JsonInput(root.value(), id, root.context()).list("bones", BONE)) {
             // Legacy pufferfish names its root as its own parent. Modern hierarchies remain strict.
             if (name.startsWith("geometry.") && bone.getName().equals(bone.getParent())) bone.setParent("");
             model.bones().add(bone);
@@ -134,8 +144,9 @@ public class BedrockGeometryParser {
             } else pivot = vector(in, "pivot");
             boolean mirrored = in.inherited("mirror", v -> v.value().getAsBoolean(), parent, false);
             UVMap map;
-            if (in.raw("uv") instanceof JsonArray) {
-                var uv = in.get("uv", GeometryCodecs.VEC2);
+            // An omitted UV keeps the default box origin. An empty object hides all six faces.
+            if (!in.has("uv") || in.raw("uv") instanceof JsonArray) {
+                var uv = in.getOrCreate("uv", GeometryCodecs.VEC2, () -> new Vec2(0, 0));
                 map = UVMap.fromBoxUV(size, new Float[]{uv.getX(), uv.getY()}, mirrored);
             } else map = UVMap.perFace(size).decode(in);
             var cube = new Cube(pivot, position, size, rotation, mirrored, map);

@@ -48,7 +48,7 @@ class BoneGeometryTest {
         assertTrue(meshes.get(0).rotation().isZero());
         assertTrue(meshes.get(0).localPivot().isZero());
         assertArrayEquals(new float[]{1, 1, 1}, meshes.get(0).scale().toArray());
-        assertFalse(meshes.get(0).usePixelDepth());
+        assertTrue(meshes.get(0).usePixelDepth());
         assertEquals("layer", meshes.get(1).texture());
         assertTrue(meshes.get(1).usePixelDepth());
     }

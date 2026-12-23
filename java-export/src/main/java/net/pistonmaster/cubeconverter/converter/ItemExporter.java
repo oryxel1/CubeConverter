@@ -25,7 +25,10 @@ public final class ItemExporter {
     public static List<JavaItemModel> exportItems(final String texture, final ExportGeometry geometry) {
         final List<JavaItemModel> models = new ArrayList<>();
 
-        final var hierarchy = BoneHierarchy.of(geometry.bones());
+        var frame = GuiFrame.forGeometry(geometry);
+        var bones = new HashMap<String, Bone>();
+        for (var bone : geometry.bones()) bones.putIfAbsent(bone.getName(), bone);
+        final var hierarchy = new BoneHierarchy(bones);
         for (final Bone old : geometry.bones()) {
             final Bone parent = javaCopy(old, geometry);
 
@@ -34,6 +37,7 @@ public final class ItemExporter {
                 rotations.add(new Pair<>(next.getPivot(), next.getRotation()));
             }
             Collections.reverse(rotations);
+            var pose = frame == null ? IDENTITY : BoneTransforms.javaPose(old, bones);
 
             PolygonExporter.append(parent, geometry.textureSize(), true);
             for (Map.Entry<Integer, Cube> entry : parent.getCubes().entrySet()) {
@@ -43,6 +47,7 @@ public final class ItemExporter {
                     continue;
                 }
                 cube.inflate();
+                if (frame != null) frame.include(cube, pose);
                 // Keep model-space positions when possible. For distant cubes,
                 // move the center into the transform before applying rotations.
                 final Vec3 position = cube.getPosition();
@@ -74,11 +79,11 @@ public final class ItemExporter {
                 newParent.getCubes().put(1, cube);
                 model.bones().add(newParent);
 
-                copyDisplay(geometry, model);
                 models.add(model);
             }
         }
 
+        for (var model : models) copyDisplay(geometry, model, frame, 1, null);
         return models;
     }
 
@@ -113,6 +118,7 @@ public final class ItemExporter {
         Objects.requireNonNull(options);
         Objects.requireNonNull(limits);
         float scale = 1;
+        var frame = GuiFrame.forGeometry(geometry);
 
         final Map<String, Bone> bones = new HashMap<>();
         for (final Bone bone : geometry.bones()) {
@@ -139,6 +145,8 @@ public final class ItemExporter {
                 final Cube cube = entry.getValue();
 
                 cube.inflate();
+                if (frame != null && cube.getUvMap().getUvMap().values().stream().anyMatch(Objects::nonNull))
+                    frame.include(cube, pose);
                 if (transformed) {
                     applyBonePose(cube, pose);
                 }
@@ -174,7 +182,6 @@ public final class ItemExporter {
 
         final JavaItemModel model = JavaItemModel.withTextures(textureMap, geometry.textureSize());
         model.bones().addAll(parents);
-        copyDisplay(geometry, model);
 
         // Position and size round independently before the client adds them.
         // Leave room for that last addition at the inclusive coordinate limit.
@@ -183,14 +190,20 @@ public final class ItemExporter {
             throw new IllegalArgumentException("Unrepresentable model fitting scale");
         if (diagnostics != null && factor < 1) diagnostics.add(new Diagnostic(Issue.MODEL_SCALED, null, null));
         scale(model, factor);
+        copyDisplay(geometry, model, frame, factor, diagnostics);
         return model;
     }
 
-    private static void copyDisplay(final ExportGeometry source, final JavaItemModel target) {
+    private static void copyDisplay(ExportGeometry source, JavaItemModel target, GuiFrame frame, float scale,
+                                    List<Diagnostic> diagnostics) {
         source.itemDisplayTransforms().forEach((context, transform) -> {
             switch (context) {
+                case "gui" -> target.display().add(context, (frame == null ? transform : frame.fit(transform, scale)).toJava());
                 case "firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand", "thirdperson_lefthand",
-                     "head", "gui", "ground", "fixed" -> target.display().add(context, transform.toJava());
+                     "head", "ground", "fixed" -> target.display().add(context, transform.toJava());
+                default -> {
+                    if (diagnostics != null) diagnostics.add(new Diagnostic(Issue.UNSUPPORTED_DISPLAY_CONTEXT, null, null));
+                }
             }
         });
     }

@@ -88,7 +88,7 @@ public final class BoneGeometry {
                 ? in.get("scale", GeometryCodecs.UNIFORM_VEC3) : new Vec3(1, 1, 1);
     }
 
-    public List<TextureMesh> textureMeshes() { return textureMeshes(false); }
+    public List<TextureMesh> textureMeshes() { return textureMeshes(true); }
 
     public List<TextureMesh> textureMeshes(boolean defaultPixelDepth) {
         if (!(fields.get("texture_meshes") instanceof JsonArray)) return new ArrayList<>();

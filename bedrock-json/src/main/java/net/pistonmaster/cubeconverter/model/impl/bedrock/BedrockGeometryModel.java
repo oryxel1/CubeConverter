@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
+import net.pistonmaster.cubeconverter.codec.FormatVersion;
 import net.pistonmaster.cubeconverter.codec.JsonEncoder;
 import net.pistonmaster.cubeconverter.converter.ExportGeometry;
 import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
@@ -42,14 +43,39 @@ public final class BedrockGeometryModel extends Model implements ExportGeometry 
     /** Keyed by the texture name in texture_meshes. Missing sprites use two cutout faces. */
     private final Map<String, Sprite> textureMeshSprites = new LinkedHashMap<>();
     private final String identifier;
+    private final FormatVersion sourceVersion;
+    private static final FormatVersion MODERN = new FormatVersion(1, 12, 0);
+    private static final FormatVersion BINDING = new FormatVersion(1, 16, 0);
+    private static final FormatVersion FACE_ROTATION = new FormatVersion(1, 21, 0);
+    private static final FormatVersion DISPLAY = new FormatVersion(1, 21, 20);
     private final JsonObject visibleBounds = new JsonObject();
     @Setter
     private String cape;
     private final Map<String, ItemDisplayTransform> itemDisplayTransforms = new LinkedHashMap<>();
 
     public BedrockGeometryModel(final String identifier, final Vec2 textureSize) {
+        this(identifier, textureSize, null);
+    }
+
+    public BedrockGeometryModel(String identifier, Vec2 textureSize, FormatVersion sourceVersion) {
         super(textureSize);
         this.identifier = identifier;
+        this.sourceVersion = sourceVersion;
+    }
+
+    // Legacy catalogs are flattened into modern geometry. Preserve newer authored versions on edits.
+    private String outputVersion() {
+        var version = sourceVersion == null || sourceVersion.compareTo(MODERN) < 0 ? FACE_ROTATION : sourceVersion;
+        if (!itemDisplayTransforms.isEmpty() && version.compareTo(DISPLAY) < 0) return DISPLAY.toString();
+        if (version.compareTo(FACE_ROTATION) < 0) {
+            for (var bone : bones()) {
+                if (version.compareTo(BINDING) < 0 && bone.getGeometry().binding() != null) version = BINDING;
+                for (var cube : bone.getCubes().values()) {
+                    if (!cube.getUvMap().getUvRotation().isEmpty()) return FACE_ROTATION.toString();
+                }
+            }
+        }
+        return version.toString();
     }
 
     private static final JsonEncoder<Cube> CUBE = JsonEncoder.object(
@@ -84,7 +110,7 @@ public final class BedrockGeometryModel extends Model implements ExportGeometry 
             BONE.elements().field("bones", BedrockGeometryModel::bones));
 
     private static final JsonEncoder<BedrockGeometryModel> DOCUMENT = JsonEncoder.object(
-            STRING.field("format_version", model -> model.itemDisplayTransforms.isEmpty() ? "1.21.0" : "1.21.20"),
+            STRING.field("format_version", BedrockGeometryModel::outputVersion),
             GEOMETRY.elements().field("minecraft:geometry", List::of));
 
     @Override

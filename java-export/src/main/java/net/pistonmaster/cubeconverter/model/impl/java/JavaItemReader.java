@@ -124,8 +124,12 @@ final class JavaItemReader {
             }
             result = ELEMENT.encode(saved).getAsJsonObject();
         }
-        var pose = new Pose(cube.getPivot(), cube.getRotation(), cube.isThereOneAngleOnly() ? cube.getAxis() : null);
         var rotation = result.get("rotation") instanceof JsonObject old ? old : null;
+        String axis = cube.isThereOneAngleOnly() ? cube.getAxis() : null;
+        if (cube.getRotation().isZero() && rotation != null && rotation.has("axis")) {
+            axis = rotation.get("axis").getAsString();
+        }
+        var pose = new Pose(cube.getPivot(), cube.getRotation(), axis);
         result.add("rotation", Pose.CODEC.edit(rotation, pose));
         return result;
     }

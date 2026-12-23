@@ -9,6 +9,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JavaImportTest {
     @Test
+    void keepsTheAxisOfAnUnrotatedJavaElementUntilEdited() {
+        var item = JavaItemModel.fromJson(JsonParser.parseString("""
+                {"elements":[{"rotation":{"axis":"y","angle":0},"faces":{"north":{"texture":"#x"}}}]}
+                """).getAsJsonObject());
+        var rotation = item.toJson().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rotation");
+        assertEquals("y", rotation.get("axis").getAsString());
+        assertEquals(0F, rotation.get("angle").getAsFloat());
+        item.bones().get(0).getCubes().get(0).getRotation().setX(10);
+        assertEquals("x", item.toJson().getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("rotation").get("axis").getAsString());
+    }
+
+    @Test
     void addsTheFirstFaceToAnElementWithNoAuthoredFaces() {
         var item = JavaItemModel.fromJson(JsonParser.parseString("""
                 {"elements":[{"from":[0,0,0],"to":[2,2,2],"shade":false}]}

@@ -11,6 +11,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UVMapTest {
     @Test
+    void invalidRotationsKeepTheFaceWithZeroTurns() {
+        for (String value : new String[]{"45", "-90", "90.5", "true", "{}", "null"}) {
+            var map = UVMap.fromPerfaceUV(JsonParser.parseString("""
+                    {"size":[4,2,3],"uv":{"north":{"uv":[1,2],"uv_rotation":%s}}}
+                    """.formatted(value)).getAsJsonObject());
+            assertArrayEquals(new Float[]{1F,2F,5F,4F}, map.getUvMap().get(Direction.NORTH));
+            assertEquals(0F, map.getUvRotation().getOrDefault(Direction.NORTH, 0F));
+        }
+    }
+
+    @Test
     void repeatedNormalizationKeepsTheOriginalAndPreviousResultsIndependent() {
         final var map = UVMap.fromPerfaceUV(JsonParser.parseString("""
                 {"size":[4,4,4],"uv":{"north":{"uv":[8,12],"uv_size":[-4,8]}}}

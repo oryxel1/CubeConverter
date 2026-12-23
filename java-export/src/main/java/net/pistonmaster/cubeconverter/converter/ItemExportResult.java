@@ -9,7 +9,7 @@ public record ItemExportResult(JavaItemModel model, List<Diagnostic> diagnostics
         diagnostics = List.copyOf(diagnostics);
     }
 
-    public enum Issue { ROTATION_ADJUSTED, MODEL_SCALED, MISSING_SPRITE, MISSING_PARENT, MISSING_TEXTURE }
+    public enum Issue { ROTATION_ADJUSTED, MODEL_SCALED, MISSING_SPRITE, MISSING_PARENT, MISSING_TEXTURE, UNSUPPORTED_DISPLAY_CONTEXT }
 
     /** Model-wide diagnostics have no bone or cube index. */
     public record Diagnostic(Issue issue, String bone, Integer cube) {}
