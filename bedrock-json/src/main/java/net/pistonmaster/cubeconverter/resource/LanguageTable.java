@@ -1,7 +1,9 @@
 package net.pistonmaster.cubeconverter.resource;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /** Translate Bedrock language keys, percent tokens and arguments in an authored language table. */
@@ -10,15 +12,34 @@ public record LanguageTable(Map<String, String> entries) {
 
     public LanguageTable { entries = Map.copyOf(entries); }
 
+    private String find(String key) {
+        if (key.isEmpty()) return null;
+        String value = entries.get(key);
+        return value != null ? value : entries.get(LanguageFile.key(key));
+    }
+
+    /** Raw lookup preserves empty values and leaves a missing key unchanged. */
+    public String get(String key) {
+        String value = find(key);
+        return value == null ? key : value;
+    }
+
+    public Function<String, String> lookup() { return this::get; }
+
+    public String translate(String key, Object... arguments) {
+        return translate(key, Arrays.stream(arguments).map(String::valueOf).toList());
+    }
+
     public String translate(String key, List<String> arguments) {
-        byte[] translated = LanguageTranslations.translate(LanguageFile.encode(key),
-                arguments.stream().map(LanguageFile::encode).toList(), raw -> {
-                    String name = LanguageFile.decode(raw);
-                    String value = entries.get(name);
-                    if (value == null) value = entries.get(LanguageFile.key(name));
-                    return value == null ? null : LanguageFile.encode(value);
-                });
-        return LanguageFile.decode(translated);
+        return LanguageFile.decode(translate(LanguageFile.encode(key), arguments.stream().map(LanguageFile::encode).toList()));
+    }
+
+    /** Preserve malformed UTF-8 bytes through token expansion and argument substitution. */
+    public byte[] translate(byte[] key, List<byte[]> arguments) {
+        return LanguageTranslations.translate(key, arguments, raw -> {
+            String value = find(LanguageFile.decode(raw));
+            return value == null ? null : LanguageFile.encode(value);
+        });
     }
 
     /** Single-pass literal substitution including legacy doubled percent slots. For language files use translate. */

@@ -21,12 +21,31 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /** Native language token expansion and argument substitution over UTF-8 bytes. */
 public final class LanguageTranslations {
 
     private LanguageTranslations() { }
+
+    /**
+     * Adapt a byte-oriented language source for translation. Exact matches take priority over
+     * cached ASCII fallbacks. Create a fresh lookup when replacing the source table.
+     */
+    public static Function<byte[], byte[]> lookup(Function<byte[], byte[]> source) {
+        var folded = new ConcurrentHashMap<String, byte[]>();
+        return key -> {
+            if (key.length == 0) return null;
+            byte[] exact = source.apply(key);
+            if (exact != null) return exact.clone();
+            byte[] value = folded.computeIfAbsent(LanguageFile.decode(key), name -> {
+                byte[] result = source.apply(LanguageFile.encode(LanguageFile.key(name)));
+                return result == null ? null : result.clone();
+            });
+            return value == null ? null : value.clone();
+        };
+    }
 
     /** The lookup returns null for an absent key, preserving explicitly empty translations. */
     public static byte[] translate(final byte[] text, final List<byte[]> arguments, final Function<byte[], byte[]> lookup) {

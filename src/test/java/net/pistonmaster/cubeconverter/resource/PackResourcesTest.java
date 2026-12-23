@@ -50,6 +50,45 @@ class PackResourcesTest {
     }
 
     @Test
+    void resolvesReplacementItemsWithoutChangingOtherSessions() {
+        var pack = resources(PackFiles.of(Map.of("items/base.json", bytes("""
+                {"minecraft:item":{"description":{"identifier":"base"},"components":{"minecraft:icon":"old"}}}
+                """))));
+        var item = new ClientItem("base", Map.of("default", "new", "charged", "spark"), "item.new",
+                true, new ClientItem.Cooldown("group", 1), new ClientItem.UseModifiers(0.5F, true, 2F));
+        var replaced = pack.itemsWithOverrides(List.of("minecraft:base"), List.of(item));
+        assertEquals("spark", replaced.get("minecraft:base").icons().get("charged"));
+        assertEquals(2F, replaced.get("minecraft:base").useModifiers().useDuration());
+        assertTrue(pack.itemsWithOverrides(List.of("base"), List.of()).isEmpty());
+        assertEquals("old", pack.items().get("minecraft:base").icon());
+        assertThrows(UnsupportedOperationException.class, replaced::clear);
+    }
+
+    @Test
+    void exactBytesTakePrecedenceOverCachedLanguageFallbacks() {
+        var entries = new LinkedHashMap<String, byte[]>();
+        entries.put("name", new byte[]{1});
+        var lookup = LanguageTranslations.lookup(key -> entries.get(LanguageFile.decode(key)));
+        byte[] key = bytes("NAME");
+        lookup.apply(key)[0] = 9;
+        entries.get("name")[0] = 2;
+        assertArrayEquals(new byte[]{1}, lookup.apply(key));
+        entries.put("NAME", new byte[0]);
+        assertArrayEquals(new byte[0], lookup.apply(key));
+    }
+
+    @Test
+    void separatesRawLanguageLookupFromTranslationAndPreservesEmptyValues() {
+        var table = new LanguageTable(Map.of("key", "lower", "Key", "exact", "empty", "", "label", "%s/%s"));
+        assertEquals("exact", table.get("Key"));
+        assertEquals("lower", table.lookup().apply("KEY"));
+        assertEquals("", table.get("EMPTY"));
+        assertEquals("Missing", table.get("Missing"));
+        assertEquals("%s/%s", table.get("LABEL"));
+        assertEquals("5/exact", table.translate("LABEL", 5, "%Key"));
+    }
+
+    @Test
     void appliesSamplerAndBlendOverridesAcrossMaterialFiles() {
         var base = PackFiles.of(Map.of("materials/base.material", bytes("""
                 {"materials":{"base":{"states":["Blending"],"blendSrc":"One","blendDst":"One",

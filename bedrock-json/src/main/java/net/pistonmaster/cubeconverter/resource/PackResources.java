@@ -86,7 +86,7 @@ public final class PackResources {
     });
     private final Supplier<Map<String, BlockCulling>> culling = lazy(() -> blockCulling(Integer.MAX_VALUE));
     private final Supplier<PackSounds> sounds = lazy(this::loadSounds);
-    private final Map<String, Map<String, String>> translations = new ConcurrentHashMap<>();
+    private final Map<String, LanguageTable> languages = new ConcurrentHashMap<>();
     private final Supplier<List<List<File>>> documents = lazy(this::discover);
     private final Supplier<Map<String, ClientItem>> items = lazy(() -> definitions("items/", ClientItem.DECODER, ClientItem::identifier));
     private final Supplier<Map<String, ClientBiome>> biomes = lazy(() -> definitions("biomes/", input -> {
@@ -281,10 +281,10 @@ public final class PackResources {
 
     public PackSounds sounds() { return sounds.get(); }
 
-    public LanguageTable language(String locale) { return new LanguageTable(translations(locale)); }
+    public Map<String, String> translations(String locale) { return language(locale).entries(); }
 
-    public Map<String, String> translations(String locale) {
-        return translations.computeIfAbsent(locale, name -> LanguageFile.merge(layers, layer -> {
+    public LanguageTable language(String locale) {
+        return languages.computeIfAbsent(locale, name -> new LanguageTable(LanguageFile.merge(layers, layer -> {
             String path = "texts/" + name + ".lang";
             try {
                 byte[] bytes = layer.files.get(path);
@@ -293,7 +293,7 @@ public final class PackResources {
                 report.accept(new Problem(layer.name, path, error));
             }
             return Map.of();
-        }));
+        })));
     }
 
     public record SoundFile(Layer layer, String path) {
@@ -319,6 +319,18 @@ public final class PackResources {
     }
 
     public Map<String, ClientItem> items() { return items.get(); }
+
+    /**
+     * Resolve a separate item registry without mutating the authored pack stack.
+     * Remove shadowed identifiers first, then apply replacements in registration order.
+     */
+    public Map<String, ClientItem> itemsWithOverrides(Iterable<String> removed, Iterable<ClientItem> replacements) {
+        var result = new LinkedHashMap<>(items());
+        for (String id : removed) result.remove(key(id));
+        for (ClientItem item : replacements) result.put(key(item.identifier()), item);
+        return Collections.unmodifiableMap(result);
+    }
+
     public Map<String, ClientBiome> biomes() { return biomes.get(); }
     public Map<String, FogSettings> fogs() { return fogs.get(); }
     public Map<String, BlockEntry> blocks() { return blocks.get(); }
