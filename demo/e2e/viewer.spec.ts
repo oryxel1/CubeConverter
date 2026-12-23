@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { Viewer } from "../src/runtime";
 import { textureURL } from "../src/textures";
-import type { Pack } from "../src/files";
+import { read, release, type Pack } from "../src/files";
 
 test("flat texture fallback honors explicit PNG and TGA references", () => {
   const pack: Pack = {
@@ -17,6 +17,25 @@ test("flat texture fallback honors explicit PNG and TGA references", () => {
   expect(textureURL(pack, "textures/foo.png")).toBe("png");
   expect(textureURL(pack, "textures/foo.tga")).toBe("tga");
   expect(textureURL(pack, "textures/foo")).toBeUndefined();
+});
+
+test("pack textures resolve JPEG extensions without guessing another directory", async () => {
+  const archive = zipSync({
+    "test.json": strToU8(JSON.stringify({ elements: [{ from: [0, 0, 0], to: [1, 1, 1], faces: {} }] })),
+    "textures/entity/test.JPEG": new Uint8Array([255, 216, 255]),
+    "textures/other/stone.jpg": new Uint8Array([255, 216, 255]),
+    "loose.png": new Uint8Array([137, 80, 78, 71]),
+  });
+  const pack = await read([new File([archive.slice()], "test.zip")]);
+  try {
+    expect(textureURL(pack, "textures/entity/test")).toBeTruthy();
+    expect(textureURL(pack, "textures/entity/test.jpeg")).toBe(textureURL(pack, "textures/entity/test"));
+    expect(textureURL(pack, "textures/other/stone.jpg")).toBeTruthy();
+    expect(textureURL(pack, "textures/blocks/stone")).toBeUndefined();
+    expect(textureURL(pack, "textures/blocks/loose")).toBeUndefined();
+  } finally {
+    release(pack);
+  }
 });
 
 test("compiled poses retain their matrices across animation samples", () => {

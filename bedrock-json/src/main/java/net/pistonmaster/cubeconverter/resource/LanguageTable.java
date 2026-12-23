@@ -1,20 +1,28 @@
 package net.pistonmaster.cubeconverter.resource;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Translate authored keys and replace positional or sequential slots once. Arguments are literal text. */
+/** Translate Bedrock language keys, percent tokens and arguments in an authored language table. */
 public record LanguageTable(Map<String, String> entries) {
-    private static final Pattern SLOT = Pattern.compile("%%([1-9][0-9]*)|%[sd]");
+    private static final Pattern SLOT = Pattern.compile("%{1,2}([1-9][0-9]*)(?:\\$[sd])?|%[sd]");
 
     public LanguageTable { entries = Map.copyOf(entries); }
 
     public String translate(String key, List<String> arguments) {
-        String text = entries.get(LanguageFile.key(key));
-        return text == null ? key : format(text, arguments);
+        byte[] translated = LanguageTranslations.translate(key.getBytes(StandardCharsets.UTF_8),
+                arguments.stream().map(value -> value.getBytes(StandardCharsets.UTF_8)).toList(), raw -> {
+                    String name = new String(raw, StandardCharsets.UTF_8);
+                    String value = entries.get(name);
+                    if (value == null) value = entries.get(LanguageFile.key(name));
+                    return value == null ? null : value.getBytes(StandardCharsets.UTF_8);
+                });
+        return new String(translated, StandardCharsets.UTF_8);
     }
 
+    /** Single-pass literal substitution including legacy doubled percent slots. For language files use translate. */
     public static String format(String text, List<String> arguments) {
         var matcher = SLOT.matcher(text);
         var result = new StringBuilder();

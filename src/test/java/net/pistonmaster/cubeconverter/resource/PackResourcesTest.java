@@ -268,6 +268,52 @@ class PackResourcesTest {
         files.put("manifest.json", bytes("{}"));
         files.put("skins.json", bytes("{}"));
         assertThrows(IllegalArgumentException.class, () -> SkinPack.root(PackFiles.of(files)));
+        assertEquals("5 Alex 5", LanguageTable.format("%2$d %1$s %2", List.of("Alex", "5")));
         assertEquals("B %d B %%3", LanguageTable.format("%%2 %s %d %%3", List.of("%d", "B")));
+    }
+
+    @Test
+    void acceptsEndCommentsWithoutAllowingASecondDocument() {
+        var packs = resources(PackFiles.of(Map.of(
+                "textures/terrain_texture.json", bytes("""
+                        {"texture_data":{"tile":{"textures":"textures/blocks/test"}}} // end
+                        """),
+                "biomes_client.json", bytes("""
+                        {"biomes":{"default":{"fog_identifier":"demo:blue"}}} /* end */
+                        """),
+                "textures/flipbook_textures.json", bytes("""
+                        [{"atlas_tile":"tile","atlas_index":1,"ticks_per_frame":3,
+                          "flipbook_texture":"textures/blocks/strip"}] // end
+                        """))));
+        assertEquals("textures/blocks/test", packs.terrainTextures().get("tile").path(0));
+        assertEquals(List.of("demo:blue"), packs.legacyFog(layer -> true).get("default"));
+        assertEquals("textures/blocks/strip", packs.flipbook("tile", 1, 0).path());
+        assertNull(packs.flipbook("tile", 1, 1));
+        assertTrue(problems.isEmpty());
+        assertThrows(RuntimeException.class, () -> PackJson.object("{} // end\n{}"));
+    }
+
+    @Test
+    void keepsLaterClipsAndReportsMalformedEntries() {
+        var packs = resources(PackFiles.of(Map.of("animations/test.json", bytes("""
+                {"animations":{"animation.a":{},"bad":false,"animation.b":{}}}
+                """))));
+        assertEquals(List.of("animation.a", "animation.b"), List.copyOf(packs.animations().clips().values().keySet()));
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).cause().getMessage().contains("bad"));
+    }
+
+    @Test
+    void handlesIndexedAndTranslatedArgumentsInVanillaLanguageFiles() {
+        var packs = resources(PackFiles.of(Map.of("texts/en_US.lang", bytes("""
+                commands.give.success=Gave %1$s * %2$d to %3$s
+                death.attack.mob=%1$s was slain by %2$s
+                entity.skeleton.name=Skeleton
+                mixed=%s/%1/%2
+                """))));
+        var language = packs.language("en_US");
+        assertEquals("Gave stone * 5 to Alex", language.translate("commands.give.success", List.of("stone", "5", "Alex")));
+        assertEquals("Alex was slain by Skeleton", language.translate("death.attack.mob", List.of("Alex", "%entity.skeleton.name")));
+        assertEquals("A/B/C", language.translate("mixed", List.of("A", "B", "C")));
     }
 }

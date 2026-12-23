@@ -18,7 +18,6 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonArray;
 import net.pistonmaster.cubeconverter.animation.AnimationClip;
 import net.pistonmaster.cubeconverter.animation.AnimationController;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
@@ -34,8 +33,10 @@ import net.pistonmaster.cubeconverter.parser.bedrock.controller.BedrockControlle
 import net.pistonmaster.cubeconverter.parser.bedrock.data.impl.BedrockAttachableParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.data.impl.BedrockEntityParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
-import net.pistonmaster.cubeconverter.util.GsonUtil;
+import net.pistonmaster.cubeconverter.particle.ParticleDocument;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ public final class PackResources {
 
     private record File(Layer pack, String path) {
         String text() { return new String(pack.files.get(path), StandardCharsets.UTF_8); }
-        JsonObject json() { return GsonUtil.getGson().fromJson(text().trim(), JsonObject.class); }
+        JsonObject json() { return PackJson.object(text()); }
     }
 
     private final List<Layer> layers;
@@ -121,6 +122,11 @@ public final class PackResources {
 
     public ResourceIndex<TextureAtlas.Tile> terrainTextures() { return terrain.get(); }
     public Map<FlipbookKey, Flipbook> flipbooks() { return flipbooks.get(); }
+    /** Select a specific authored atlas slot. Both indices default to zero independently. */
+    public Flipbook flipbook(String tile, int atlasIndex, int variant) {
+        return flipbooks().get(new FlipbookKey(tile, atlasIndex, variant));
+    }
+
     public List<LegacyBiomes> legacyBiomes() { return legacy.get(); }
     public Map<Integer, Texture> glyphPages() { return glyphs.get(); }
     public PackAnimations animations() { return animations.get(); }
@@ -187,7 +193,7 @@ public final class PackResources {
     private Map<FlipbookKey, Flipbook> loadFlipbooks() {
         var result = new LinkedHashMap<FlipbookKey, Flipbook>();
         catalog("textures/flipbook_textures.json", file -> {
-            var entries = GsonUtil.getGson().fromJson(file.text(), JsonArray.class);
+            var entries = PackJson.array(file.text());
             for (var entry : entries) read(file, () -> {
                 var tile = Flipbook.read(entry.getAsJsonObject());
                 result.put(new FlipbookKey(tile.tile(), tile.atlasIndex(), tile.variant()), tile);
@@ -465,7 +471,13 @@ public final class PackResources {
             for (var directory : List.of("particles/", "__brarchive/particles/")) {
                 for (var file : files) {
                     if (!file.path.startsWith(directory)) continue;
-                    read(file, () -> action.accept(file, file.json()));
+                    read(file, () -> {
+                        try {
+                            action.accept(file, ParticleDocument.read(file.pack.files.get(file.path)));
+                        } catch (IOException error) {
+                            throw new UncheckedIOException(error);
+                        }
+                    });
                 }
             }
         }

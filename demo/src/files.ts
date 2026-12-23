@@ -10,6 +10,7 @@ export type Pack = typeof example & {
   javaModels?: Set<string>;
   skeletons?: typeof example.models;
   paths?: Record<string, string>;
+  looseTextures?: Set<string>;
   sounds?: Record<string, string>;
   samples?: Record<string, [string, number, number]>;
   tiles?: Record<string, string>;
@@ -21,7 +22,7 @@ export async function read(files: File[], selected: string[] = []) {
   const decoder = new TextDecoder();
   let budget = 64 * 1024 * 1024;
   function include(path: string, size: number) {
-    if (!/\.(png|tga|json|material|ogg|wav|mp3)$/i.test(path)) return false;
+    if (!/\.(png|jpe?g|tga|json|material|ogg|wav|mp3)$/i.test(path)) return false;
     budget -= size;
     if (budget < 0) throw Error("Choose a smaller pack (64 MiB expanded limit).");
     return true;
@@ -35,7 +36,7 @@ export async function read(files: File[], selected: string[] = []) {
       );
       return;
     }
-    if (/\.(png|tga)$/i.test(label)) {
+    if (/\.(png|jpe?g|tga)$/i.test(label)) {
       let image: Blob;
       if (/\.tga$/i.test(label)) {
         const { width, height, argb } = Viewer.tga(
@@ -54,19 +55,27 @@ export async function read(files: File[], selected: string[] = []) {
         });
         context.putImageData(pixels, 0, 0);
         image = await canvas.convertToBlob();
-      } else image = new Blob([bytes.slice()], { type: "image/png" });
+      } else {
+        const type = /\.jpe?g$/i.test(label) ? "image/jpeg" : "image/png";
+        image = new Blob([bytes.slice()], { type });
+      }
       const url = URL.createObjectURL(image);
       const paths = (pack.paths ??= {});
-      const base = label.slice(0, -4);
+      const dot = label.lastIndexOf(".");
+      const base = label.slice(0, dot);
       paths[base] = url;
-      paths[base + label.slice(-4).toLowerCase()] = url;
+      paths[base + label.slice(dot).toLowerCase()] = url;
+      if (group === -1) (pack.looseTextures ??= new Set()).add(url);
       pack.textures.push({
         label,
         url,
       });
       return;
     }
-    const source = decoder.decode(bytes);
+    const compiled = bytes[0] === 0x7f && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
+    const source = compiled
+      ? Viewer.compiledParticle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length))
+      : decoder.decode(bytes);
     const errors: ParseError[] = [];
     const json = parse(source, errors, { allowTrailingComma: true });
     if (errors.length) return;
@@ -124,7 +133,7 @@ export async function read(files: File[], selected: string[] = []) {
             entries: root,
             manifest: decoder.decode(root[manifest.slice(prefix.length)]),
           });
-        else for (const [name, data] of Object.entries(root)) await add(name, data);
+        else for (const [name, data] of Object.entries(root)) await add(name, data, -2);
       } else if (include(file.name, file.size)) await add(file.name, bytes);
     }
     if (archives.length) {

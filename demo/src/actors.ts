@@ -1,7 +1,9 @@
 import type { Pack } from "./files";
 import { Viewer } from "./runtime";
 import { parse } from "jsonc-parser";
-import { index, revision } from "./vanilla.json";
+import vanillaIndex from "./vanilla.json" with { type: "json" };
+
+const { index, revision } = vanillaIndex;
 
 type Description = {
   queryable_geometry?: string;

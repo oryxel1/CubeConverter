@@ -50,10 +50,11 @@ public final class ParticleMath {
     }
 
     public static float frame(float age, float lifetime, float frames, float fps, boolean stretch, boolean loop) {
-        if (!(frames > 0) || stretch && !(lifetime > 0)) return 0;
         float clock = (stretch ? 1F / (lifetime / frames) : fps) * age;
         float frame = (float) Math.copySign(Math.floor(Math.abs(clock) + .5D), clock);
-        return loop ? frame % frames : Math.min(frame, frames - 1);
+        if (loop) return frame % frames;
+        // A MoLang frame count may be fractional. Clamp only once the clock reaches the count.
+        return frame >= frames ? frames - 1 : frame;
     }
 
     public record Segment<T>(T before, T after, float weight) {}

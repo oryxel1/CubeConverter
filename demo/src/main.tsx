@@ -148,7 +148,7 @@ function App() {
                 .toLowerCase()
                 .split("/")
                 .pop()!
-                .replace(/\.(png|tga)$/, "") === id,
+                .replace(/\.(png|jpe?g|tga)$/, "") === id,
           );
     setContext("");
     inspect("");
@@ -426,7 +426,7 @@ function App() {
               className="sr-only"
               type="file"
               multiple
-              accept=".json,.png,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
+              accept=".json,.png,.jpg,.jpeg,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
               onChange={async (e) => {
                 const input = e.currentTarget;
                 if (input.files?.length) await load(input.files);
@@ -966,7 +966,7 @@ function App() {
         <article id="guide" className="prose">
           <h2>Using the studio</h2>
           <p>
-            Drop a Bedrock geometry JSON, PNG and animation JSON together, or open a ZIP or .mcpack.
+            Drop a Bedrock geometry JSON, PNG, JPEG or TGA texture and animation JSON together, or open a ZIP or .mcpack.
             Use trusted files only. Choose a geometry, then check the texture and clip. The studio
             uses render controller bindings when available and falls back to matching names.
           </p>

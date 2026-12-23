@@ -10,6 +10,10 @@ import net.pistonmaster.cubeconverter.codec.JsonInput;
 public interface ResourceDocument {
     interface Sink {
         void add(String section, String name, JsonObject value);
+
+        /** Collectors without a diagnostic channel skip malformed siblings. */
+        default void invalid(JsonInput entry) {}
+
     }
 
     void read(JsonInput root, Sink sink);
@@ -40,7 +44,10 @@ public interface ResourceDocument {
         return (root, sink) -> {
             if (root.raw(section) instanceof JsonObject values) {
                 var entries = root.field(section);
-                for (String key : values.keySet()) sink.add(section, key, entries.field(key).object());
+                for (String key : values.keySet()) {
+                    if (values.get(key) instanceof JsonObject definition) sink.add(section, key, definition);
+                    else sink.invalid(entries.field(key));
+                }
             }
         };
     }

@@ -39,6 +39,7 @@ import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
+import net.pistonmaster.cubeconverter.particle.ParticleDocument;
 import net.pistonmaster.cubeconverter.resource.AttachableIndex;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
 import net.pistonmaster.cubeconverter.resource.ModelComposition;
@@ -289,6 +290,11 @@ public final class Viewer {
 
     private record Source(int pack, String path) {}
     private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
+
+    @JSExport
+    public static String compiledParticle(byte[] bytes) throws IOException {
+        return ParticleDocument.compiled(bytes).toString();
+    }
 
     @JSExport
     public static JSObject tga(byte[] bytes, int maxPixels) {

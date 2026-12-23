@@ -270,7 +270,7 @@ function modelGroup(root: T.Group, preview: Preview, draw: () => void, unlit = f
                 const material = surface(
                   preview,
                   id,
-                  face ?? texture ?? preview.fallback,
+                  face ?? texture ?? (path ? undefined : preview.fallback),
                   unlit || layer.unlit,
                   pass > 0 || l > 0,
                   draw,

@@ -47,8 +47,17 @@ public final class ResourceIndex<T> {
     }
 
     void index(Type<T> type, Source source, JsonObject document) {
-        type.discovery.read(new JsonInput(document, source.path), (section, name, value) -> {
-            if (section.equals(type.section)) add(name, source, () -> type.decoder.decode(value, source.path + "/" + name));
+        type.discovery.read(new JsonInput(document, source.path), new ResourceDocument.Sink() {
+            @Override
+            public void add(String section, String name, JsonObject value) {
+                if (section.equals(type.section))
+                    ResourceIndex.this.add(name, source, () -> type.decoder.decode(value, source.path + "/" + name));
+            }
+
+            @Override
+            public void invalid(JsonInput entry) {
+                report.accept(new PackResources.Problem(source.layer.name(), source.path, entry.expected("object")));
+            }
         });
     }
 
