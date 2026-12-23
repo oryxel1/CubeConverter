@@ -7,6 +7,7 @@ import net.pistonmaster.cubeconverter.animation.AnimationController;
 import net.pistonmaster.cubeconverter.animation.BoneTrackReader;
 import net.pistonmaster.cubeconverter.animation.Expression;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
+import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
 import net.pistonmaster.cubeconverter.particle.ParticleComponents;
 import net.pistonmaster.cubeconverter.resource.ClientItem;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
@@ -180,5 +181,14 @@ class CodecTest {
         edited.remove("extra");
         assertTrue(codec.encode(saved).getAsJsonObject().has("extra"));
         assertEquals("old", saved.value().name());
+    }
+
+    @Test void skippedModelShapesDoNotShiftTransformDiagnostics() {
+        var document = json("""
+                {"minecraft:geometry":[false,{"description":{"identifier":"geometry.bad"},
+                  "item_display_transforms":{"gui":{"scale":[1,2]}}}]}
+                """);
+        var error = assertThrows(CodecException.class, () -> BedrockGeometryParser.parse(document));
+        assertEquals("$.minecraft:geometry[1].item_display_transforms.gui.scale", error.diagnostic().path());
     }
 }

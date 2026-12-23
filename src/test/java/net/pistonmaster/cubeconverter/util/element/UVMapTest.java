@@ -53,4 +53,16 @@ class UVMapTest {
             }
         }
     }
+
+    @Test
+    void omittedFaceSizesUseTheTwoAxesOfEachSide() {
+        var map = UVMap.fromPerfaceUV(JsonParser.parseString("""
+                {"size":[2,3,5],"uv":{"up":{"uv":[1,2]},"east":{"uv":[1,2]},"north":{"uv":[1,2]},
+                 "south":{"uv":[1,2],"uv_size":[-6,7]},"extension":false}}
+                """).getAsJsonObject());
+        assertArrayEquals(new Float[]{1F, 2F, 3F, 7F}, map.getUvMap().get(Direction.UP));
+        assertArrayEquals(new Float[]{1F, 2F, 6F, 5F}, map.getUvMap().get(Direction.EAST));
+        assertArrayEquals(new Float[]{1F, 2F, 3F, 5F}, map.getUvMap().get(Direction.NORTH));
+        assertArrayEquals(new Float[]{1F, 2F, -5F, 9F}, map.getUvMap().get(Direction.SOUTH));
+    }
 }

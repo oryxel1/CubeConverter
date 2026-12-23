@@ -21,9 +21,10 @@
 
 package net.pistonmaster.cubeconverter.parser.bedrock.controller;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
+import net.pistonmaster.cubeconverter.animation.MolangCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.render.RenderArrays;
 
 import java.util.ArrayList;
@@ -59,52 +60,48 @@ public final class RenderVisibility<P, B> {
         this.controllers = List.copyOf(controllers);
     }
 
+    public record Reference(String name, String condition) {}
+    public record Description(Map<String, String> geometries, List<Reference> references) {}
+
+    public static final JsonDecoder<Description> DESCRIPTION = JsonDecoder.recordOf(
+            in -> in.raw("geometry") instanceof JsonObject ? in.members("geometry", JsonCodecs.TEXT) : Map.of(),
+            MolangCodecs.reference(Reference::new).list().defaulted("render_controllers", List.of()), Description::new);
+
     public static <P, B, E extends Exception> RenderVisibility<P, B> read(
             JsonObject description, Function<String, JsonObject> lookup, Compiler<P, E> compiler,
             Function<String, B> pattern) throws E {
-        var geometries = new LinkedHashMap<String, String>();
-        if (description.get("geometry") instanceof JsonObject aliases)
-            aliases.entrySet().forEach(entry -> geometries.put(entry.getKey(), entry.getValue().getAsString()));
-        var controllers = new ArrayList<Controller<P, B>>();
-        if (description.has("render_controllers")) for (var reference : description.getAsJsonArray("render_controllers")) {
-            String name;
-            JsonElement condition = null;
-            if (reference.isJsonPrimitive() && reference.getAsJsonPrimitive().isString()) {
-                name = reference.getAsString();
-            } else {
-                var object = reference.getAsJsonObject();
-                if (object.size() != 1) throw new IllegalArgumentException("Invalid render controller reference");
-                var entry = object.entrySet().iterator().next();
-                name = entry.getKey();
-                condition = entry.getValue();
-            }
+        return compile(DESCRIPTION.decode(description), name -> {
             var definition = lookup.apply(name);
-            if (definition == null) continue;
-            var arrays = new LinkedHashMap<String, List<String>>();
-            var programs = new LinkedHashMap<String, P>();
-            if (definition.get("arrays") instanceof JsonObject bindings) {
-                for (var array : BedrockRenderController.Array.parse(bindings.getAsJsonObject("geometries"))) {
-                    arrays.put(RenderArrays.key(array.name()), array.values());
-                    for (String source : array.values())
-                        if (!programs.containsKey(source)) programs.put(source, compiler.compile(source));
-                }
-            }
-            var rules = new ArrayList<Rule<P, B>>();
-            if (definition.has("part_visibility")) for (var group : definition.getAsJsonArray("part_visibility")) {
-                for (var entry : group.getAsJsonObject().entrySet())
-                    rules.add(new Rule<>(pattern.apply(entry.getKey()), compiler.compile(expression(entry.getValue()))));
-            }
-            controllers.add(new Controller<>(name, compiler.compile(expression(condition)),
-                    definition.has("geometry") ? compiler.compile(expression(definition.get("geometry"))) : null,
-                    arrays, programs, rules));
-        }
-        return new RenderVisibility<>(geometries, controllers);
+            return definition == null ? null : BedrockControllerParser.VISIBILITY_FIELDS.decode(definition, name);
+        }, compiler, pattern);
     }
 
-    private static String expression(JsonElement value) {
-        if (value == null || value.isJsonNull()) return "1";
-        var primitive = value.getAsJsonPrimitive();
-        return primitive.isBoolean() ? (primitive.getAsBoolean() ? "1" : "0") : primitive.getAsString();
+    public static <P, B, E extends Exception> RenderVisibility<P, B> compile(
+            Description description, Function<String, BedrockControllerParser.Visibility> lookup,
+            Compiler<P, E> compiler, Function<String, B> pattern) throws E {
+        var controllers = new ArrayList<Controller<P, B>>();
+        for (var reference : description.references()) {
+            var definition = lookup.apply(reference.name());
+            if (definition != null) controllers.add(bind(reference, definition, compiler, pattern));
+        }
+        return new RenderVisibility<>(description.geometries(), controllers);
+    }
+
+    private static <P, B, E extends Exception> Controller<P, B> bind(
+            Reference reference, BedrockControllerParser.Visibility definition, Compiler<P, E> compiler,
+            Function<String, B> pattern) throws E {
+        var arrays = new LinkedHashMap<String, List<String>>();
+        var programs = new LinkedHashMap<String, P>();
+        for (var array : definition.arrays()) {
+            arrays.put(RenderArrays.key(array.name()), array.values());
+            for (String source : array.values())
+                if (!programs.containsKey(source)) programs.put(source, compiler.compile(source));
+        }
+        var rules = new ArrayList<Rule<P, B>>();
+        for (var rule : definition.rules())
+            rules.add(new Rule<>(pattern.apply(rule.pattern()), compiler.compile(rule.expression())));
+        return new Controller<>(reference.name(), compiler.compile(reference.condition()),
+                definition.geometry() == null ? null : compiler.compile(definition.geometry()), arrays, programs, rules);
     }
 
     public boolean isEmpty() { return controllers.isEmpty(); }

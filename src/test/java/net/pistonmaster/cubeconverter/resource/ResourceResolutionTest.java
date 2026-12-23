@@ -2,7 +2,9 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.parser.bedrock.controller.BedrockControllerParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.controller.RenderVisibility;
+import net.pistonmaster.cubeconverter.parser.bedrock.data.BedrockDataParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
 import net.pistonmaster.cubeconverter.render.RenderArrays;
 import org.junit.jupiter.api.Test;
@@ -153,5 +155,49 @@ class ResourceResolutionTest {
         assertEquals("textures/items/apple", library.itemIcon("minecraft:apple", "default").orElseThrow().choices(0).get(0).path());
         var language = LanguageFile.parse(Files.readAllBytes(pack.resolve("texts/en_US.lang")));
         assertEquals("Apple", language.translations().get("item.apple.name"));
+    }
+
+    @Test void soundDefaultsSurviveIgnoredSamplesAndDoNotLeakIntoAnotherDefinition() {
+        var first = SoundDefinition.read(json("""
+                {"category":"ui","sounds":[{"name":"a","is3D":true,"volume":null,"weight":false},
+                3,null,{"name":"b","is3D":null,"pitch":true},"c"]}
+                """));
+        assertEquals(3, first.samples().size());
+        assertEquals(0, first.samples().get(0).weight());
+        assertEquals(1F, first.samples().get(0).volume());
+        assertTrue(first.samples().stream().allMatch(SoundDefinition.Sample::positional));
+        assertEquals(1F, first.samples().get(1).pitch());
+        var second = SoundDefinition.read(json("""
+                {"category":"ui","sounds":["next"]}
+                """));
+        assertFalse(second.samples().get(0).positional());
+    }
+
+    @Test void visibilityCompilesOnlyReferencedGeometryAndMasksInDeclarationOrder() {
+        var description = RenderVisibility.DESCRIPTION.decode(json("""
+                {"render_controllers":["missing",{"controller.render.test":true}]}
+                """));
+        var definition = BedrockControllerParser.VISIBILITY_FIELDS.decode(json("""
+                {"geometry":"geometry.default","materials":false,"part_visibility":[{"arm":false},{"*":null}]}
+                """));
+        var visibility = RenderVisibility.compile(description, name -> name.equals("missing") ? null : definition,
+                source -> source, name -> name);
+        var layers = visibility.sample(new RenderVisibility.Scope<>() {
+            public void bind(String name, Map<String, ?> values) {}
+            public boolean test(String program) { return program.equals("1"); }
+            public String value(String program) { return program; }
+        }, true);
+        assertEquals(List.of(new RenderVisibility.Layer<>("controller.render.test", "geometry.default", true,
+                List.of(new RenderVisibility.Part<>("arm", false), new RenderVisibility.Part<>("*", true)))), layers);
+    }
+
+    @Test void actorBindingsAcceptMultipleNamesButVisibilityRequiresOnePerReference() {
+        var document = json("""
+                {"minecraft:client_entity":{"description":{"identifier":"demo:actor",
+                 "render_controllers":[{"first":"q.a","second":"q.b"}]}}}
+                """);
+        assertEquals(2, BedrockDataParser.parseEntity(document).controllers().size());
+        var actor = document.getAsJsonObject("minecraft:client_entity").getAsJsonObject("description");
+        assertThrows(IllegalArgumentException.class, () -> RenderVisibility.DESCRIPTION.decode(actor));
     }
 }

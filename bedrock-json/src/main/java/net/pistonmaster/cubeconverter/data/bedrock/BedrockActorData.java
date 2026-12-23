@@ -6,20 +6,17 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import lombok.Builder;
 import lombok.Singular;
+import net.pistonmaster.cubeconverter.animation.MolangCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
-import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.BiFunction;
 import java.util.function.Function;
-
-import static net.pistonmaster.cubeconverter.util.GsonUtil.*;
 
 public abstract sealed class BedrockActorData permits BedrockEntityData, BedrockAttachableData {
     private final String identifier;
@@ -146,12 +143,6 @@ public abstract sealed class BedrockActorData permits BedrockEntityData, Bedrock
         return value instanceof JsonPrimitive primitive && primitive.isString();
     }
 
-    private static <T> JsonDecoder<List<T>> bindings(BiFunction<String, String, T> create, boolean primitivesOnly) {
-        var entries = JsonCodecs.TEXT.entries(value -> !primitivesOnly || value.isJsonPrimitive(), create);
-        return JsonDecoder.flatten(entries.when(JsonElement::isJsonObject,
-                in -> List.of(create.apply(JsonCodecs.TEXT.decode(in), ""))));
-    }
-
     public record AnimationController(String alias, String identifier) {
         public static final JsonDecoder<List<AnimationController>> DECODER = JsonDecoder.flatten(
                 JsonCodecs.STRING.entries(BedrockActorData::string, AnimationController::new)
@@ -163,7 +154,7 @@ public abstract sealed class BedrockActorData permits BedrockEntityData, Bedrock
     }
 
     public record RenderController(String identifier, String condition) {
-        public static final JsonDecoder<List<RenderController>> DECODER = bindings(RenderController::new, true);
+        public static final JsonDecoder<List<RenderController>> DECODER = MolangCodecs.bindings(RenderController::new, true);
 
         public static List<RenderController> parse(JsonArray array) {
             return array == null ? List.of() : DECODER.decode(array);
@@ -192,34 +183,25 @@ public abstract sealed class BedrockActorData permits BedrockEntityData, Bedrock
         }
 
         public record Scale(String scale, String scaleX, String scaleY, String scaleZ) {
-            private static final JsonCodec<String> EXPRESSION = JsonCodec.of(JsonCodecs.STRING::encode, JsonCodecs.TEXT);
             public static final JsonCodec<Scale> CODEC = JsonCodec.object(
-                    EXPRESSION.fieldOf("scale", Scale::scale).defaulted("1"),
-                    EXPRESSION.fieldOf("scaleX", Scale::scaleX).aliases("scalex").defaulted("1"),
-                    EXPRESSION.fieldOf("scaleY", Scale::scaleY).aliases("scaley").defaulted("1"),
-                    EXPRESSION.fieldOf("scaleZ", Scale::scaleZ).aliases("scalez").defaulted("1"), Scale::new);
+                    MolangCodecs.EXPRESSION.fieldOf("scale", Scale::scale).defaulted("1"),
+                    MolangCodecs.EXPRESSION.fieldOf("scaleX", Scale::scaleX).aliases("scalex").defaulted("1"),
+                    MolangCodecs.EXPRESSION.fieldOf("scaleY", Scale::scaleY).aliases("scaley").defaulted("1"),
+                    MolangCodecs.EXPRESSION.fieldOf("scaleZ", Scale::scaleZ).aliases("scalez").defaulted("1"), Scale::new);
         }
 
         public record Animate(String name, String expression) {
-            private static final JsonDecoder<List<Animate>> DECODER = bindings(Animate::new, false);
+            private static final JsonDecoder<List<Animate>> DECODER = MolangCodecs.bindings(Animate::new, false);
         }
 
-        public static Scripts parse(final JsonObject object) {
-            final JsonElement setup = object.get("initialize");
-            final List<String> initialize = setup instanceof JsonArray lines ? arrayToList(lines) : expressions(setup);
-            final List<String> preAnimation = expressions(object.get("pre_animation"));
-            final Scale scale = Scale.CODEC.decode(object);
-            final List<Animate> animates = JsonInput.root(object).get("animate", Animate.DECODER, List.of());
-            return new Scripts(initialize, preAnimation, scale, animates, expressions(object.get("parent_setup")),
-                    BedrockEntityOptions.entries(object.get("variables")), BedrockEntityOptions.value(object, "hide_held_items"),
-                    BedrockEntityOptions.value(object, "should_update_bones_and_effects_offscreen"),
-                    BedrockEntityOptions.value(object, "should_update_effects_offscreen"));
-        }
+        public static final JsonDecoder<Scripts> DECODER = JsonDecoder.object(in -> new Scripts(
+                in.get("initialize", MolangCodecs.INITIALIZE, List.of()),
+                in.get("pre_animation", MolangCodecs.SCRIPT, List.of()), Scale.CODEC.decode(in),
+                in.get("animate", Animate.DECODER, List.of()), in.get("parent_setup", MolangCodecs.SCRIPT, List.of()),
+                in.get("variables", BedrockEntityOptions.ENTRIES, Map.of()), in.get("hide_held_items", BedrockEntityOptions.VALUE, null),
+                in.get("should_update_bones_and_effects_offscreen", BedrockEntityOptions.VALUE, null),
+                in.get("should_update_effects_offscreen", BedrockEntityOptions.VALUE, null)));
 
-        private static List<String> expressions(JsonElement element) {
-            if (string(element)) return List.of(element.getAsString());
-            if (!(element instanceof JsonArray lines)) return List.of();
-            return lines.asList().stream().filter(BedrockActorData::string).map(JsonElement::getAsString).toList();
-        }
+        public static Scripts parse(JsonObject object) { return DECODER.decode(object); }
     }
 }

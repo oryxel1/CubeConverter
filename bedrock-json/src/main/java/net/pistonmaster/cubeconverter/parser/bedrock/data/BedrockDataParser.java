@@ -45,7 +45,7 @@ public final class BedrockDataParser {
                 .animations(description.members("animations", JsonCodecs.TEXT))
                 .controllers(description.get("render_controllers", BedrockActorData.RenderController.DECODER, List.of()))
                 .animationControllers(description.get("animation_controllers", BedrockActorData.AnimationController.DECODER, List.of()))
-                .scripts(description.get("scripts", in -> BedrockActorData.Scripts.parse(in.object()), BedrockActorData.Scripts.EMPTY))
-                .options(BedrockEntityOptions.parse(description.object())).build();
+                .scripts(description.get("scripts", BedrockActorData.Scripts.DECODER, BedrockActorData.Scripts.EMPTY))
+                .options(BedrockEntityOptions.DECODER.decode(description)).build();
     }
 }

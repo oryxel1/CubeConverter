@@ -179,4 +179,22 @@ class ModelEditingTest {
         nested.add("children", JsonParser.parseString("[{}]"));
         assertThrows(IllegalArgumentException.class, () -> JavaItemModel.fromJson(input));
     }
+
+    @Test void customDisplayContextsAndFaceExtensionsStayDetachedAcrossEdits() {
+        var source = JsonParser.parseString("""
+                {"display":{"mod:pose":{"scale":[0.123456789,2,3]}},"elements":[{"faces":{
+                 "up":{"uv":[0,0,1,1],"texture":"#top","custom":{"key":"value"}}}}]}
+                """).getAsJsonObject();
+        var model = JavaItemModel.fromJson(source);
+        var uv = model.bones().get(0).getCubes().get(0).getUvMap();
+        uv.getUvRotation().put(Direction.UP, 90F);
+        var output = model.toJson();
+        assertEquals(source.get("display"), output.get("display"));
+        var face = output.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces").getAsJsonObject("up");
+        assertEquals(90, face.get("rotation").getAsInt());
+        assertEquals("#top", face.get("texture").getAsString());
+        face.getAsJsonObject("custom").remove("key");
+        assertEquals("value", model.toJson().getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("faces").getAsJsonObject("up").getAsJsonObject("custom").get("key").getAsString());
+    }
 }

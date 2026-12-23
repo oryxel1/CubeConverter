@@ -158,10 +158,16 @@ public record ParticleComponents(JsonObject components) {
                             JsonElement flipbook) {}
     public record Flipbook(JsonElement base, JsonElement size, JsonElement step, JsonElement maxFrame,
                            JsonElement framesPerSecond, JsonElement stretch, JsonElement loop) {
-        public static Flipbook read(JsonObject value) {
-            return new Flipbook(value.get("base_UV"), value.get("size_UV"), value.get("step_UV"),
-                    value.get("max_frame"), value.get("frames_per_second"), value.get("stretch_to_lifetime"), value.get("loop"));
-        }
+        public static final JsonCodec<Flipbook> CODEC = JsonCodec.object(
+                JSON.optionalFieldOf("base_UV", Flipbook::base),
+                JSON.optionalFieldOf("size_UV", Flipbook::size),
+                JSON.optionalFieldOf("step_UV", Flipbook::step),
+                JSON.optionalFieldOf("max_frame", Flipbook::maxFrame),
+                JSON.optionalFieldOf("frames_per_second", Flipbook::framesPerSecond),
+                JSON.optionalFieldOf("stretch_to_lifetime", Flipbook::stretch),
+                JSON.optionalFieldOf("loop", Flipbook::loop), Flipbook::new);
+
+        public static Flipbook read(JsonObject value) { return CODEC.decode(value); }
     }
 
     public record Stop(float time, JsonElement color) {}

@@ -1,6 +1,7 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.FormatVersion;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
@@ -8,6 +9,7 @@ import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -56,6 +58,13 @@ public final class BedrockCodecs {
 
     public static final JsonCodec<Identifier> IDENTIFIER = STRING.xmap(Identifier::parse, Identifier::toString);
     public static final JsonCodec<ResourcePath> RESOURCE_PATH = STRING.xmap(ResourcePath::new, ResourcePath::value);
+    public static final int DEFAULT_TEXTURE_SIZE = 64;
+    public static final JsonDecoder<Integer> TEXTURE_DIMENSION = JsonDecoder.of(in -> {
+        int size = in.value().isJsonNull() ? 0 : in.value().getAsInt();
+        return size > 0 ? size : DEFAULT_TEXTURE_SIZE;
+    });
+    public static final JsonCodec<String> ROTATION_AXIS = STRING.validate(
+            axis -> axis.length() == 1 && "xyz".contains(axis), "Expected x, y or z rotation");
     public static final JsonCodec<Direction> DIRECTION = JsonCodecs.lowerCaseEnum(Direction.class);
     public static final JsonDecoder<Float> WEIGHT = NUMBER.validate(weight -> weight >= 0, "Negative weight");
     public static final JsonCodec<Float> FLOAT_KEY = STRING.xmap(Float::parseFloat, value -> Float.toString(value))
@@ -89,4 +98,63 @@ public final class BedrockCodecs {
         }
         return version;
     };
+
+    /** Sound catalogs have their own legacy conversions. Null uses the field's default. */
+    public static final JsonDecoder<String> SOUND_STRING = in -> string(in.value());
+    public static final JsonDecoder<Float> SOUND_FLOAT = JsonDecoder.of(in -> scalar(in.value()));
+    public static final JsonDecoder<Integer> SOUND_INTEGER = JsonDecoder.of(in -> integer(in.value()));
+    public static final JsonDecoder<Boolean> SOUND_BOOLEAN = JsonDecoder.of(in -> bool(in.value()));
+    public static final Comparator<String> UTF8_ORDER = BedrockCodecs::compareKeys;
+
+    // UTF-8 byte order is Unicode code point order. UTF-16 puts surrogate pairs before U+E000.
+    private static int compareKeys(String left, String right) {
+        int i = 0;
+        while (i < left.length() && i < right.length()) {
+            int a = left.codePointAt(i);
+            int b = right.codePointAt(i);
+            if (a != b) return Integer.compare(a, b);
+            i += Character.charCount(a);
+        }
+        return Integer.compare(left.length(), right.length());
+    }
+
+    private static String string(final JsonElement value) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
+            return "";
+        return value.getAsString();
+    }
+
+    private static float scalar(JsonElement value) {
+        if (value == null || value.isJsonNull()) return 0;
+        if (!value.isJsonPrimitive()) return 0;
+        final var primitive = value.getAsJsonPrimitive();
+        if (primitive.isBoolean()) return primitive.getAsBoolean() ? 1 : 0;
+        if (!primitive.isNumber()) return 0;
+        final float number = primitive.getAsFloat();
+        if (!Float.isFinite(number)) throw new IllegalArgumentException("Non-finite Bedrock sound parameter");
+        return number;
+    }
+
+    private static int integer(JsonElement value) {
+        if (value == null || value.isJsonNull()) return 1;
+        if (!value.isJsonPrimitive()) return 0;
+        final var primitive = value.getAsJsonPrimitive();
+        if (primitive.isBoolean()) return primitive.getAsBoolean() ? 1 : 0;
+        if (!primitive.isNumber()) return 0;
+        final double number = primitive.getAsDouble();
+        if (!Double.isFinite(number) || number < Integer.MIN_VALUE || number > Integer.MAX_VALUE)
+            throw new IllegalArgumentException("Bedrock sound weight exceeds the limit");
+        return (int) number;
+    }
+
+    private static boolean bool(JsonElement value) {
+        if (value == null || value.isJsonNull()) return false;
+        if (value.isJsonArray()) return !value.getAsJsonArray().isEmpty();
+        if (value.isJsonObject()) return !value.getAsJsonObject().isEmpty();
+        final var primitive = value.getAsJsonPrimitive();
+        if (primitive.isBoolean()) return primitive.getAsBoolean();
+        if (primitive.isNumber()) return primitive.getAsDouble() != 0;
+        return !primitive.getAsString().isEmpty();
+    }
+
 }
