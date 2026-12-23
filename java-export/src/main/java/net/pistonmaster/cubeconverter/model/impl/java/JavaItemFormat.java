@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.ContextualCodec;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodec.Preserved;
@@ -69,23 +70,21 @@ final class JavaItemFormat {
     static final JsonCodec<Vec3> PIVOT = GeometryCodecs.VEC3.xmap(v -> v.add(-8, 0, -8), Vec3::withJavaOffset);
 
     /** Java faces use a 16-unit square, while the editable model uses texture pixels. */
-    static JsonCodec<Float[]> uvCoordinates(Vec2 size) {
-        return JsonCodec.of((out, uv) -> {
-            var array = new JsonArray(4);
-            for (int i = 0; i < 4; i++) {
-                float dimension = i % 2 == 0 ? size.getX() : size.getY();
-                float value = (float) (uv[i] * 16D / dimension);
-                // Extreme box expansions can overflow. Leave finite out-of-range values intact.
-                array.add(finiteEdge(value));
-            }
-            out.write(array);
-        }, in -> {
-            if (in.array().size() < 4) throw in.expected("four UV coordinates");
-            var uv = new Float[4];
-            for (int i = 0; i < 4; i++) uv[i] = in.index(i).value().getAsFloat();
-            return pixels(uv, size);
-        });
-    }
+    static final ContextualCodec<Vec2, Float[]> UV = size -> JsonCodec.of((out, uv) -> {
+        var array = new JsonArray(4);
+        for (int i = 0; i < 4; i++) {
+            float dimension = i % 2 == 0 ? size.getX() : size.getY();
+            float value = (float) (uv[i] * 16D / dimension);
+            // Extreme box expansions can overflow. Leave finite out-of-range values intact.
+            array.add(finiteEdge(value));
+        }
+        out.write(array);
+    }, in -> {
+        if (in.array().size() < 4) throw in.expected("four UV coordinates");
+        var uv = new Float[4];
+        for (int i = 0; i < 4; i++) uv[i] = in.index(i).value().getAsFloat();
+        return pixels(uv, size);
+    });
 
     static float finiteEdge(float value) {
         return Float.isFinite(value) ? value : value > 0 ? 16F : 0F;
@@ -114,22 +113,29 @@ final class JavaItemFormat {
             return in.get(axis, JsonCodecs.NUMBER, 0F);
         }
 
-        static final JsonCodec<Pose> CODEC = JsonCodec.of((out, pose) -> {
-            var angles = pose.angles;
+        private record Rotation(Vec3 angles, String axis) {}
+
+        private static final JsonCodec<Rotation> ROTATION = JsonCodec.<Rotation>of((out, rotation) -> {
+            var angles = rotation.angles;
             var value = JsonOutput.object();
-            if (pose.axis == null) {
+            if (rotation.axis == null) {
                 value.put("x", JsonCodecs.FLOAT, angles.getX()).put("y", JsonCodecs.FLOAT, angles.getY())
                         .put("z", JsonCodecs.FLOAT, angles.getZ());
             } else {
                 float angle = angles.getX() != 0 ? angles.getX() : angles.getY() != 0 ? angles.getY() : angles.getZ();
-                value.put("angle", JsonCodecs.FLOAT, angle).put("axis", JsonCodecs.STRING, pose.axis);
+                value.put("angle", JsonCodecs.FLOAT, angle).put("axis", JsonCodecs.STRING, rotation.axis);
             }
-            out.write(value.put("origin", PIVOT, pose.pivot).build());
-        }, in -> new Pose(JavaItemFormat.pivot(in),
-                new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")));
+            out.write(value.build());
+        }, in -> new Rotation(new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")))
+                .owning("angle", "axis", "x", "y", "z");
+
+        static final JsonCodec<Pose> CODEC = JsonCodec.object(
+                PIVOT.fieldOf("origin", Pose::pivot).defaultFrom(() -> new Vec3(0, 8, 0)),
+                ROTATION.inlineOf(pose -> new Rotation(pose.angles, pose.axis)),
+                (pivot, rotation) -> new Pose(pivot, rotation.angles, rotation.axis));
     }
 
-    static final JsonCodec<Preserved<Bounds>> ELEMENT = BOUNDS.preserving("from", "to");
+    static final JsonCodec<Preserved<Bounds>> ELEMENT = BOUNDS.preservingUnknown();
 
     record Element(Preserved<Bounds> bounds, Pose pose, Map<Direction, Face> faces) {}
 

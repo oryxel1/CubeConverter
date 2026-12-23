@@ -2,6 +2,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.DecodeContext;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
@@ -65,10 +66,12 @@ public final class ResourceLibrary {
             "skins.json", ResourceDocument.whole("document", "skins.json"),
             "manifest.json", ResourceDocument.whole("document", "manifest.json"));
 
+    private static final List<ResourceDocument> ACTORS = List.of(
+            ResourceDocument.actor("minecraft:client_entity"), ResourceDocument.actor("minecraft:attachable"));
+
     private static final List<ResourceDocument> SECTIONS = List.of(
             ResourceDocument.named("animations"), ResourceDocument.named("animation_controllers"),
-            ResourceDocument.named("render_controllers"), ResourceDocument.actor("minecraft:client_entity"),
-            ResourceDocument.actor("minecraft:attachable"), ResourceDocument::geometries);
+            ResourceDocument.named("render_controllers"), ResourceDocument::geometries);
 
     private record Key(String section, String name) {}
 
@@ -78,6 +81,75 @@ public final class ResourceLibrary {
         for (var file : ResourceStack.visible(packs)) {
             index(new Definition(file.pack(), file.path(), file.value()));
         }
+    }
+
+    private record Selected(JsonObject value, JsonInput source) {}
+
+    /** Already layered documents must keep their input order, including repeated identifiers. */
+    public static LibraryResult resolve(LibraryInput input, int[] targetVersion) {
+        var actors = resolveActors(input.actors(), targetVersion);
+        var selected = new LinkedHashMap<Key, Selected>();
+        for (int i = 0; i < input.files().size(); i++) {
+            var root = new JsonInput(input.files().get(i), "$.files[" + i + "]");
+            for (var section : SECTIONS) section.read(root, (kind, id, value) ->
+                    selected.put(new Key(kind, id), new Selected(value, root)));
+        }
+        var geometry = new LinkedHashMap<String, JsonObject>();
+        var clips = new LinkedHashMap<String, JsonObject>();
+        var controllers = new LinkedHashMap<String, JsonObject>();
+        var renders = new LinkedHashMap<String, JsonObject>();
+        var versions = new LinkedHashMap<String, String>();
+        selected.forEach((key, entry) -> {
+            if (key.section.equals("geometry")) geometry.put(key.name, entry.value);
+            if (input.references().isEmpty() && key.section.equals("animations"))
+                clips.put(key.name, entry.value.deepCopy());
+        });
+        for (String id : input.references().orElse(List.of())) {
+            var clip = selected.get(new Key("animations", id));
+            if (clip != null) clips.put(id, clip.value.deepCopy());
+            var render = selected.get(new Key("render_controllers", id));
+            if (render != null) renders.put(id, render.value.deepCopy());
+            var controller = selected.get(new Key("animation_controllers", id));
+            if (controller != null) {
+                controllers.put(id, controller.value.deepCopy());
+                versions.put(id, controller.source.get("format_version", JsonCodecs.TEXT, "1.10.0"));
+            }
+        }
+        return new LibraryResult(actors, resolvedGeometry(geometry), clips, controllers, renders, versions);
+    }
+
+    private static Map<String, LibraryResult.Geometry> resolvedGeometry(Map<String, JsonObject> documents) {
+        var result = new LinkedHashMap<String, LibraryResult.Geometry>();
+        documents.forEach((id, doc) -> {
+            if (doc.has("minecraft:geometry") || doc.has(id))
+                result.put(id, new LibraryResult.Geometry(doc.deepCopy(), false));
+            else BedrockGeometryParser.parse(doc, documents::get).stream().filter(model -> id.equals(model.identifier()))
+                    .findFirst().ifPresent(model -> result.put(id, new LibraryResult.Geometry(model.toJson(), true)));
+        });
+        return result;
+    }
+
+    private static List<JsonObject> resolveActors(List<List<JsonObject>> groups, int[] targetVersion) {
+        var layers = new LinkedHashMap<Key, EntityLayers>();
+        for (var group : groups) {
+            var candidates = new LinkedHashMap<Key, List<JsonObject>>();
+            ResourceDocument.Sink collect = (kind, id, actor) ->
+                    candidates.computeIfAbsent(new Key(kind, id), ignored -> new ArrayList<>()).add(actor);
+            for (var doc : group) {
+                var root = JsonInput.root(doc);
+                for (var section : ACTORS) section.read(root, collect);
+            }
+            candidates.forEach((key, values) -> layers.computeIfAbsent(key, ignored -> new EntityLayers(targetVersion)).add(values));
+        }
+        var result = new ArrayList<JsonObject>();
+        layers.forEach((key, layer) -> {
+            var value = layer.result();
+            if (value == null) return;
+            var document = new JsonObject();
+            document.add(key.section, value);
+            result.add(document);
+        });
+        return result;
     }
 
     /** Read metadata without forcing sample decoding. Invalid samples remain isolated to their event. */
@@ -131,7 +203,10 @@ public final class ResourceLibrary {
         for (var single : SINGLE) single.read(input, sink);
         var document = input.has(SOUNDS.section) ? SOUND_CATALOG : FILES.get(file.path);
         if (document != null) document.read(input, sink);
-        else for (var section : SECTIONS) section.read(input, sink);
+        else {
+            for (var section : SECTIONS) section.read(input, sink);
+            for (var section : ACTORS) section.read(input, sink);
+        }
     }
 
     private void put(Definition file, String section, String name, JsonObject value) {

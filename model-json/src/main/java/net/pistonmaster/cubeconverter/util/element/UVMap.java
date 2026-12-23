@@ -4,7 +4,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.AccessLevel;
 import lombok.Getter;
+import net.pistonmaster.cubeconverter.codec.ContextualCodec;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonEncoder;
@@ -165,6 +167,10 @@ public final class UVMap {
         return faces;
     }
 
+    private record FaceContext(Direction side, Vec3 size) {}
+    private static final ContextualCodec<FaceContext, Face> FACE_CODEC = context ->
+            JsonCodec.of(FACE, Face.decoder(context.side, context.size));
+
     private record Face(Vec2 origin, Vec2 size, String material, Float rotation) {
         Float[] bounds() {
             return new Float[]{origin.getX(), origin.getY(), origin.getX() + size.getX(), origin.getY() + size.getY()};
@@ -188,7 +194,7 @@ public final class UVMap {
 
     public static JsonDecoder<UVMap> perFace(Vec3 size) {
         return JsonDecoder.dependentMap(Direction.class, side -> side.name().toLowerCase(Locale.ROOT),
-                side -> Face.decoder(side, size)).defaulted("uv", Map.of()).map(UVMap::faces);
+                side -> FACE_CODEC.bind(new FaceContext(side, size))).defaulted("uv", Map.of()).map(UVMap::faces);
     }
 
     private static UVMap faces(Map<Direction, Face> faces) {

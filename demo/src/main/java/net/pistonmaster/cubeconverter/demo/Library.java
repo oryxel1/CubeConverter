@@ -1,89 +1,30 @@
 package net.pistonmaster.cubeconverter.demo;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.pistonmaster.cubeconverter.resource.EntityLayers;
-import net.pistonmaster.cubeconverter.resource.PackManifest;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonEncoder;
+import net.pistonmaster.cubeconverter.resource.LibraryInput;
+import net.pistonmaster.cubeconverter.resource.LibraryResult;
 import net.pistonmaster.cubeconverter.resource.ResourceLibrary;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
-
-/** Inputs are already in dependency order, with shadowed paths removed by ResourceStack. */
 final class Library {
     private Library() {}
 
+    private static final JsonEncoder<JsonObject> DOCUMENT = (out, value) -> out.write(value);
+    private static final JsonEncoder<LibraryResult.Geometry> GEOMETRY = JsonEncoder.object(
+            DOCUMENT.inline(LibraryResult.Geometry::document),
+            JsonCodecs.BOOLEAN.defaultField("studio:legacy", LibraryResult.Geometry::inherited, false));
+    private static final JsonEncoder<LibraryResult> OUTPUT = JsonEncoder.object(
+            DOCUMENT.elements().field("actors", LibraryResult::actors),
+            GEOMETRY.map().field("geometry", LibraryResult::geometry),
+            DOCUMENT.map().field("clips", LibraryResult::clips),
+            DOCUMENT.map().field("controllers", LibraryResult::controllers),
+            DOCUMENT.map().field("render_controllers", LibraryResult::renderControllers),
+            JsonCodecs.STRING.map().field("versions", LibraryResult::versions));
+
     static JsonObject resolve(String input) {
-        var documents = JsonParser.parseString(input).getAsJsonObject();
-        var result = new JsonObject();
-        var actors = new LinkedHashMap<String, EntityLayers>();
-        for (var group : documents.getAsJsonArray("actors")) {
-            var candidates = new LinkedHashMap<String, List<JsonObject>>();
-            for (var doc : group.getAsJsonArray()) {
-                for (String kind : List.of("minecraft:client_entity", "minecraft:attachable")) {
-                    var value = doc.getAsJsonObject().getAsJsonObject(kind);
-                    if (value == null) continue;
-                    String key = kind + "/" + ResourceLibrary.identifier(doc.getAsJsonObject(), kind);
-                    candidates.computeIfAbsent(key, k -> new ArrayList<>()).add(value);
-                }
-            }
-            candidates.forEach((id, values) -> actors.computeIfAbsent(id,
-                    k -> new EntityLayers(new int[]{1, 26, 70})).add(values));
-        }
-        var entities = new JsonArray();
-        actors.forEach((key, layers) -> {
-            var doc = new JsonObject();
-            if (layers.result() != null) {
-                doc.add(key.substring(0, key.indexOf('/')), layers.result());
-                entities.add(doc);
-            }
-        });
-        result.add("actors", entities);
-        var files = new LinkedHashMap<String, JsonObject>();
-        for (var file : documents.getAsJsonArray("files")) {
-            var doc = file.getAsJsonObject();
-            // ResourceStack sorts paths lexically. Preserve the order of the already layered documents.
-            files.put(String.format(Locale.ROOT, "%08d", files.size()), doc);
-        }
-        var manifest = new PackManifest(new PackManifest.Id(UUID.fromString("00000000-0000-0000-0000-000000000000"), "1"), List.of());
-        var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, files)));
-        var resolved = new JsonObject();
-        for (var id : library.names("geometry")) {
-            var doc = library.find("geometry", id).orElseThrow().value();
-            if (doc.has("minecraft:geometry") || doc.has(id)) resolved.add(id, doc);
-            else library.geometry(id).ifPresent(model -> {
-                var compiled = model.toJson();
-                compiled.addProperty("studio:legacy", true);
-                resolved.add(id, compiled);
-            });
-        }
-        result.add("geometry", resolved);
-        var animations = new JsonObject();
-        var controllers = new JsonObject();
-        var renders = new JsonObject();
-        var versions = new JsonObject();
-        var clips = new ArrayList<String>();
-        if (documents.get("references") instanceof JsonArray references) {
-            for (var reference : references) {
-                String id = reference.getAsString();
-                clips.add(id);
-                library.find("render_controllers", id).ifPresent(def -> renders.add(id, def.value()));
-                library.find("animation_controllers", id).ifPresent(def -> {
-                    controllers.add(id, def.value());
-                    var doc = files.get(def.path());
-                    versions.addProperty(id, doc.has("format_version") ? doc.get("format_version").getAsString() : "1.10.0");
-                });
-            }
-        } else clips.addAll(library.names("animations"));
-        for (var id : clips) library.find("animations", id).ifPresent(def -> animations.add(id, def.value()));
-        result.add("clips", animations);
-        result.add("controllers", controllers);
-        result.add("render_controllers", renders);
-        result.add("versions", versions);
-        return result;
+        var documents = LibraryInput.DECODER.decode(JsonParser.parseString(input));
+        return OUTPUT.encode(ResourceLibrary.resolve(documents, new int[]{1, 26, 70})).getAsJsonObject();
     }
 }

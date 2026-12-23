@@ -69,7 +69,7 @@ public final class BedrockGeometryModel extends Model implements ExportGeometry 
             VEC3.field("pivot", Bone::getPivot),
             VEC3.field("rotation", Bone::getRotation),
             CUBE.elements().<Bone>field("cubes", bone -> bone.getCubes().values())
-                    .when(bone -> !bone.getCubes().isEmpty()));
+                    .omitIf(bone -> bone.getCubes().isEmpty()));
 
     private static final JsonEncoder<BedrockGeometryModel> DESCRIPTION = JsonEncoder.object(
             JSON.inline(model -> model.visibleBounds.deepCopy()),

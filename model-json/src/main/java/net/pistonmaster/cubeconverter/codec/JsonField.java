@@ -3,6 +3,7 @@ package net.pistonmaster.cubeconverter.codec;
 import com.google.gson.JsonObject;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -56,6 +57,14 @@ public final class JsonField<T, V> implements JsonEncoder.Field<T> {
     public JsonField<T, V> lenient() {
         if (fallback == null) throw new IllegalStateException("Lenient fields require a default");
         return new JsonField<>(name, codec, getter, fallback, omitDefault, aliases, true);
+    }
+
+    void collectNames(Set<String> names) {
+        if (name == null) names.addAll(codec.ownedFields());
+        else {
+            names.add(name);
+            names.addAll(aliases);
+        }
     }
 
     V read(JsonInput input) {

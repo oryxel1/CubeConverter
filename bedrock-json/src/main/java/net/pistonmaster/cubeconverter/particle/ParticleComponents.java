@@ -21,7 +21,6 @@
 
 package net.pistonmaster.cubeconverter.particle;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
@@ -30,7 +29,6 @@ import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -172,20 +170,18 @@ public record ParticleComponents(JsonObject components) {
 
     public record Stop(float time, JsonElement color) {}
     public record Tint(List<Stop> stops, JsonElement interpolant) {
-        public static Tint read(JsonElement color) {
-            if (!(color instanceof JsonObject object)) return new Tint(List.of(new Stop(0, color)), null);
-            var stops = new ArrayList<Stop>();
-            var gradient = object.get("gradient");
-            if (gradient instanceof JsonArray values) {
-                int span = Math.max(1, values.size() - 1);
-                stops.addAll(JSON.indexedList((i, value) -> new Stop((float) i / span, value)).decode(values));
-            } else if (gradient instanceof JsonObject values) {
-                stops.addAll(Timeline.ordered(BedrockCodecs.FLOAT_KEY, JSON, (key, time, value) -> new Stop(time, value))
-                        .decode(values));
-            }
-            if (stops.isEmpty()) throw new IllegalArgumentException("Missing tint gradient");
-            return new Tint(List.copyOf(stops), object.get("interpolant"));
-        }
+        private static final JsonDecoder<List<Stop>> GRADIENT = Timeline.ordered(
+                BedrockCodecs.FLOAT_KEY, JSON, (key, time, value) -> new Stop(time, value))
+                .when(JsonElement::isJsonObject, in -> {
+                    int span = Math.max(1, in.array().size() - 1);
+                    return JSON.indexedList((i, value) -> new Stop((float) i / span, value)).decode(in);
+                }).validate(stops -> !stops.isEmpty(), "Missing tint gradient");
+
+        public static final JsonDecoder<Tint> DECODER = JsonDecoder.recordOf(
+                GRADIENT.required("gradient"), JSON.optional("interpolant"), Tint::new)
+                .when(JsonElement::isJsonObject, in -> new Tint(List.of(new Stop(0, in.value())), null));
+
+        public static Tint read(JsonElement color) { return DECODER.decode(color); }
     }
 
     private static final JsonDecoder<Shape> SHAPE = shapes();
@@ -194,31 +190,35 @@ public record ParticleComponents(JsonObject components) {
         var cases = new LinkedHashMap<String, JsonDecoder<Shape>>();
         for (var kind : ShapeKind.values()) {
             String name = "minecraft:emitter_shape_" + kind.name().toLowerCase(Locale.ROOT);
-            cases.put(name, in -> shape(kind, in.object()));
+            cases.put(name, shapeDecoder(kind));
         }
-        return JsonDecoder.exclusive(cases, () -> shape(ShapeKind.POINT, new JsonObject()));
+        return JsonDecoder.exclusive(cases, () -> new Shape(ShapeKind.POINT, null, null, null, null, Direction.CUSTOM, null, false));
     }
 
     public Shape shape() {
         return SHAPE.decode(input());
     }
 
-    private static Shape shape(ShapeKind kind, JsonObject value) {
-        var direction = value.get("direction");
+    private record Emission(Direction mode, JsonElement vector) {}
+
+    private static JsonDecoder<Shape> shapeDecoder(ShapeKind kind) {
         boolean point = kind == ShapeKind.POINT || kind == ShapeKind.CUSTOM;
-        Direction mode;
-        if (direction == null) mode = point ? Direction.CUSTOM : Direction.OUTWARDS;
-        else if (direction.isJsonArray()) mode = Direction.CUSTOM;
-        else if (!point && direction.isJsonPrimitive()) mode = switch (direction.getAsString()) {
-            case "inwards" -> Direction.INWARDS;
-            case "outwards" -> Direction.OUTWARDS;
-            default -> throw new IllegalArgumentException("Invalid emitter direction");
-        };
-        else throw new IllegalArgumentException("Invalid emitter direction");
-        if (kind == ShapeKind.BOX && !value.has("half_dimensions"))
-            throw new IllegalArgumentException("Missing box half dimensions");
-        return new Shape(kind, value.get("offset"), value.get("half_dimensions"), value.get("radius"),
-                value.get("plane_normal"), mode, mode == Direction.CUSTOM ? direction : null, JsonInput.root(value).flag("surface_only"));
+        var fallback = new Emission(point ? Direction.CUSTOM : Direction.OUTWARDS, null);
+        var direction = JSON.map(value -> new Emission(Direction.CUSTOM, value)).when(JsonElement::isJsonArray,
+                in -> {
+                    if (point) throw in.expected("direction vector");
+                    return switch (STRING.decode(in)) {
+                        case "inwards" -> new Emission(Direction.INWARDS, null);
+                        case "outwards" -> new Emission(Direction.OUTWARDS, null);
+                        default -> throw in.expected("inwards or outwards");
+                    };
+                });
+        var dimensions = kind == ShapeKind.BOX ? JSON.required("half_dimensions") : JSON.optional("half_dimensions");
+        return JsonDecoder.object(in -> {
+            var emission = in.get("direction", direction, fallback);
+            return new Shape(kind, in.raw("offset"), dimensions.decode(in), in.raw("radius"),
+                    in.raw("plane_normal"), emission.mode, emission.vector, in.flag("surface_only"));
+        });
     }
 
     private record Interval(Duration kind, JsonElement active, JsonElement sleep) {
@@ -232,17 +232,21 @@ public record ParticleComponents(JsonObject components) {
             "minecraft:emitter_lifetime_looping", Interval.decoder(Duration.LOOPING)),
             () -> new Interval(Duration.DEFAULT, null, null));
 
-    public EmitterLifetime emitterLifetime() {
-        var duration = INTERVAL.decode(input());
-        var expression = components.getAsJsonObject("minecraft:emitter_lifetime_expression");
-        return new EmitterLifetime(duration.kind(), expression != null, duration.active(), duration.sleep(),
-                expression == null ? null : expression.get("activation_expression"),
-                expression == null ? null : expression.get("expiration_expression"));
-    }
+    private record LifetimeExpressions(JsonElement activation, JsonElement expiration) {}
+
+    private static final JsonDecoder<LifetimeExpressions> EXPRESSIONS = JsonDecoder.recordOf(
+            JSON.optional("activation_expression"), JSON.optional("expiration_expression"), LifetimeExpressions::new);
+    public static final JsonDecoder<EmitterLifetime> EMITTER_LIFETIME = JsonDecoder.recordOf(INTERVAL,
+            EXPRESSIONS.optional("minecraft:emitter_lifetime_expression"), (duration, expressions) ->
+                    new EmitterLifetime(duration.kind, expressions != null, duration.active, duration.sleep,
+                            expressions == null ? null : expressions.activation, expressions == null ? null : expressions.expiration));
+    public static final JsonDecoder<ParticleLifetime> PARTICLE_LIFETIME = JsonDecoder.recordOf(
+            JSON.optional("max_lifetime"), JSON.optional("expiration_expression"), ParticleLifetime::new);
+
+    public EmitterLifetime emitterLifetime() { return EMITTER_LIFETIME.decode(input()); }
 
     public ParticleLifetime particleLifetime() {
-        var in = input().objectOrEmpty("minecraft:particle_lifetime_expression");
-        return new ParticleLifetime(in.raw("max_lifetime"), in.raw("expiration_expression"));
+        return PARTICLE_LIFETIME.decode(input().objectOrEmpty("minecraft:particle_lifetime_expression"));
     }
 
     public LocalSpace localSpace() {

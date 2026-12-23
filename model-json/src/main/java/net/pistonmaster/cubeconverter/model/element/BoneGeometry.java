@@ -3,7 +3,10 @@ package net.pistonmaster.cubeconverter.model.element;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.ContextualCodec;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonEncoder;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -59,6 +62,18 @@ public final class BoneGeometry {
 
     public Map<String, Locator> locators() { return new LinkedHashMap<>(locators.get()); }
 
+    private static final JsonEncoder<TextureMesh> MESH_FIELDS = JsonEncoder.object(
+            JsonCodecs.STRING.field("texture", TextureMesh::texture),
+            GeometryCodecs.VEC3.field("position", TextureMesh::position),
+            GeometryCodecs.VEC3.field("rotation", TextureMesh::rotation),
+            GeometryCodecs.VEC3.field("scale", TextureMesh::scale),
+            GeometryCodecs.VEC3.field("local_pivot", TextureMesh::localPivot),
+            JsonCodecs.BOOLEAN.field("use_pixel_depth", TextureMesh::usePixelDepth));
+
+    /** Expand shorthand with the caller's pixel-depth default and always write explicit values. */
+    public static final ContextualCodec<Boolean, TextureMesh> TEXTURE_MESH =
+            pixelDepth -> JsonCodec.of(MESH_FIELDS, textureMesh(pixelDepth));
+
     private static JsonDecoder<TextureMesh> textureMesh(boolean pixelDepth) {
         return JsonCodecs.STRING.map(name -> new TextureMesh(name, Vec3.zero(), Vec3.zero(),
                 new Vec3(1, 1, 1), Vec3.zero(), pixelDepth)).when(
@@ -77,7 +92,7 @@ public final class BoneGeometry {
 
     public List<TextureMesh> textureMeshes(boolean defaultPixelDepth) {
         if (!(fields.get("texture_meshes") instanceof JsonArray)) return new ArrayList<>();
-        return new ArrayList<>(input.list("texture_meshes", textureMesh(defaultPixelDepth)));
+        return new ArrayList<>(input.list("texture_meshes", TEXTURE_MESH.bind(defaultPixelDepth)));
     }
 
     private static Vec3 vector(JsonInput in, String key) {
@@ -91,6 +106,7 @@ public final class BoneGeometry {
 
     public List<List<Vertex>> polygons(float width, float height, int maxVertices, int maxFaces) {
         if (!(fields.get("poly_mesh") instanceof JsonObject)) return List.of();
-        return input.get("poly_mesh", PolygonMesh.decoder(width, height, maxVertices, maxFaces)).polygons();
+        return input.get("poly_mesh", PolygonMesh.CODEC.bind(
+                new PolygonMesh.Context(width, height, maxVertices, maxFaces))).polygons();
     }
 }

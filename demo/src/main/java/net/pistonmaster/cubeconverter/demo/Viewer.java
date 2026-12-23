@@ -117,7 +117,7 @@ public final class Viewer {
         var source = JsonParser.parseString(document).getAsJsonObject();
         if (source.has("studio:java")) {
             imported = JavaItemModel.fromJson(source.getAsJsonObject("studio:java"));
-            return JavaPreview.geometry(source.get("name").getAsString(), imported, source.getAsJsonObject("studio:java"));
+            return JavaPreview.geometry(source.get("name").getAsString(), imported);
         }
         var geometry = BedrockGeometryModel.fromJson(source).get(index);
         if (!source.has("minecraft:geometry") || source.has("studio:legacy"))

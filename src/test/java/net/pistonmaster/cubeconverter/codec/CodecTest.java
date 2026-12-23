@@ -219,4 +219,35 @@ class CodecTest {
         assertThrows(CodecException.class, () -> AnimationEvents.read(input, false, 3, 2));
         assertThrows(CodecException.class, () -> AnimationEvents.read(input, false, 4, 1));
     }
+
+    @Test
+    void switchingTaggedVariantsRetiresOldAliasesAndKeepsExtensions() {
+        record Action(String type, String value) {}
+        var sound = JsonCodec.object(STRING.fieldOf("sound", Action::value).aliases("old_sound"),
+                name -> new Action("play", name));
+        var log = JsonCodec.object(STRING.fieldOf("message", Action::value), text -> new Action("log", text));
+        var action = JsonCodec.dispatchedBy("type", Action::type, Map.of("play", sound, "log", log)).preservingUnknown();
+        var original = json("""
+                {"type":"play","old_sound":"pop","custom":{"color":12}}
+                """);
+        var saved = action.decode(original);
+        assertEquals(original, action.encode(saved));
+        assertEquals(json("""
+                {"type":"log","message":"done","custom":{"color":12}}
+                """), action.encode(saved.withValue(new Action("log", "done"))));
+    }
+
+    @Test
+    void indexedDocumentsKeepSourcePathsForDuplicateAndInvalidValues() {
+        var input = JsonParser.parseString("""
+                [{"id":"a","value":2},{"id":"a","value":4}]
+                """);
+        var id = STRING.required("id");
+        var unique = INPUT.keyedBy(id::decode, JsonDecoder.Duplicate.REJECT);
+        assertEquals("$[1]", assertThrows(CodecException.class, () -> unique.decode(input)).diagnostic().path());
+        var mapped = INT.mapValues((key, value) -> Integer.parseInt(key) * value);
+        assertEquals("$.bad", assertThrows(CodecException.class, () -> mapped.decode(json("""
+                {"bad":2}
+                """))).diagnostic().path());
+    }
 }

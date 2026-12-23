@@ -3,6 +3,7 @@ package net.pistonmaster.cubeconverter;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
+import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -142,5 +143,24 @@ class GeometryInheritanceTest {
         var display = out.getAsJsonObject("item_display_transforms");
         assertFalse(display.getAsJsonObject("gui").get("fit_to_frame").getAsBoolean());
         assertFalse(display.getAsJsonObject("ground").has("fit_to_frame"));
+    }
+
+    @Test
+    void skinMigrationKeepsMeshesAcrossAnIntermediateLayerAndLeavesThePackUntouched() {
+        var document = JsonParser.parseString("""
+                {"geometry.base":{"texturewidth":32,"visible_bounds_height":3,"bones":[
+                  {"name":"BODY","poly_mesh":{"positions":[[0,0,0],[1,0,0],[1,1,0]],
+                  "normals":[[0,0,1],[0,0,1],[0,0,1]],"uvs":[[16,0],[0,1],[1,1]],"polys":"tri_list"}}]},
+                 "geometry.middle:geometry.base":{"bones":[{"name":"Body","pivot":[1,2,3]}]},
+                 "geometry.skin:geometry.middle":{"texturewidth":64,"bones":[
+                  {"name":"body","mirror":true,"cubes":[{"size":[1,1,1]}]}]}}
+                """).getAsJsonObject();
+        var original = document.deepCopy();
+        var skin = LegacyGeometry.resolveSkin(document, "geometry.skin", name -> fail());
+        var bone = skin.getAsJsonArray("bones").get(0).getAsJsonObject();
+        assertEquals(.5, bone.getAsJsonObject("poly_mesh").getAsJsonArray("uvs").get(0).getAsJsonArray().get(0).getAsDouble());
+        assertTrue(bone.getAsJsonArray("cubes").get(0).getAsJsonObject().get("mirror").getAsBoolean());
+        assertEquals(3, skin.getAsJsonObject("description").get("visible_bounds_height").getAsInt());
+        assertEquals(original, document);
     }
 }

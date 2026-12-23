@@ -2,6 +2,7 @@ package net.pistonmaster.cubeconverter.model.element;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.ContextualCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonEncoder;
@@ -59,11 +60,18 @@ public final class PolygonMesh {
         this.faces = faces;
     }
 
+    public record Context(float width, float height, int maxVertices, int maxFaces) {}
+
+    public static final ContextualCodec<Context, PolygonMesh> CODEC = context -> JsonCodec.of(MESH,
+            decoder(context.width, context.height, context.maxVertices, context.maxFaces))
+            .validate(mesh -> mesh.positions.size() <= context.maxVertices && mesh.normals.size() <= context.maxVertices
+                    && mesh.uvs.size() <= context.maxVertices && mesh.faces.size() <= context.maxFaces, "Mesh exceeds limits");
+
     public static PolygonMesh read(JsonObject source, float width, float height, int maxVertices, int maxFaces) {
-        return decoder(width, height, maxVertices, maxFaces).decode(source);
+        return CODEC.bind(new Context(width, height, maxVertices, maxFaces)).decode(source);
     }
 
-    static JsonDecoder<PolygonMesh> decoder(float width, float height, int maxVertices, int maxFaces) {
+    private static JsonDecoder<PolygonMesh> decoder(float width, float height, int maxVertices, int maxFaces) {
         return in -> {
             boolean normalized = in.flag("normalized_uvs");
             if (!normalized && (!(width > 0 && height > 0) || !Float.isFinite(width) || !Float.isFinite(height)))

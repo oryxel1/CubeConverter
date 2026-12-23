@@ -19,6 +19,19 @@ import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 public final class BedrockCodecs {
     private BedrockCodecs() {}
 
+    public record GeometryKey(String name, String parent) {
+        public static GeometryKey parse(String key) {
+            if (!key.startsWith("geometry.")) throw new IllegalArgumentException("Expected geometry key");
+            int split = key.indexOf(":geometry.");
+            return split < 0 ? new GeometryKey(key, null)
+                    : new GeometryKey(key.substring(0, split), key.substring(split + 1));
+        }
+
+        public String wire() { return parent == null ? name : name + ":" + parent; }
+    }
+
+    public static final JsonCodec<GeometryKey> GEOMETRY_KEY = STRING.xmap(GeometryKey::parse, GeometryKey::wire);
+
     public record Identifier(String namespace, String name) {
         public Identifier {
             if (namespace.isEmpty() || name.isEmpty() || namespace.contains(":") || name.contains(":"))

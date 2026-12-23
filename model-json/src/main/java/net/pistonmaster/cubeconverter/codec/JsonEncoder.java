@@ -25,6 +25,10 @@ public interface JsonEncoder<T> extends Encoder<JsonOutput, T> {
     interface Field<O> {
         void write(JsonObject target, String path, O owner);
 
+        default Field<O> omitIf(Predicate<O> omit) {
+            return when(omit.negate());
+        }
+
         default Field<O> when(Predicate<O> include) {
             return (target, path, owner) -> {
                 if (include.test(owner)) write(target, path, owner);
