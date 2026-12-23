@@ -2,10 +2,12 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 import net.pistonmaster.cubeconverter.converter.BlockExporter;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -38,9 +40,26 @@ class AuthoredResourceTest {
         assertFalse(strip.fits(16, 32));
         assertEquals(List.of(0, 1, 2, 1), strip.frames());
         assertFalse(strip.blend());
-        assertThrows(ArithmeticException.class, () -> Flipbook.read(json("""
+        assertEquals("$.frames", assertThrows(CodecException.class, () -> Flipbook.read(json("""
                 {"atlas_tile":"fire","flipbook_texture":"fire","frames":2.5}
-                """)));
+                """))).diagnostic().path());
+    }
+
+    @Test void countedFramesEmitOnlyThePrefixWhileOmittedFramesUseTheWholeStrip() {
+        var tile = json("""
+                {"atlas_tile":"fire","flipbook_texture":"fire"}
+                """);
+        var order = new ArrayList<Integer>();
+        Flipbook.read(tile).sequence().forEach(order::add);
+        assertTrue(order.isEmpty());
+        assertEquals(tile, Flipbook.CODEC.encode(Flipbook.read(tile)));
+        tile.add("frames", JsonParser.parseString("[]"));
+        assertEquals(tile, Flipbook.CODEC.encode(Flipbook.read(tile)));
+        tile.addProperty("frames", "3");
+        var counted = Flipbook.read(tile);
+        counted.sequence().forEach(order::add);
+        assertEquals(List.of(0, 1, 2), order);
+        assertFalse(counted.fits(16, 32));
     }
 
     @Test void cullingMatchesTheSourceFaceIndependentlyOfNeighborDirection() {

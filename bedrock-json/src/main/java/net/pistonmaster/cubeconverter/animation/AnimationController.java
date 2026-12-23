@@ -3,10 +3,8 @@ package net.pistonmaster.cubeconverter.animation;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
-import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -31,11 +29,19 @@ public record AnimationController(String initial, Map<String, State> states) imp
     }
 
     public record State(List<Reference> animations, List<Transition> transitions, Map<String, Variable> variables,
-                        List<String> entry, List<String> exit, float blend, boolean shortestPath) implements ControllerPlayback.State {}
+                        List<String> entry, List<String> exit, float blend, boolean shortestPath,
+                        AnimationEvents events) implements ControllerPlayback.State {}
+
+    /** State and per-state reference limits. Each event category has its own budget. */
+    public record Limits(int states, int references, int events, float seconds) {
+        public Limits {
+            if (states < 1 || references < 0 || events < 0 || !(seconds >= 0))
+                throw new IllegalArgumentException("Invalid controller limits");
+        }
+    }
 
     private static final JsonDecoder<List<String>> SCRIPTS = JsonCodecs.STRING.singleOrList();
     private static final JsonDecoder<Float> BLEND = JsonCodecs.FLOAT.nonNegative();
-    private static final JsonDecoder<List<Reference>> WEIGHTS = ExpressionReader.CODEC.entries(Reference::new);
     private static final JsonDecoder<Map<Float, Float>> CURVE = JsonCodecs.NUMBER.sortedKeys(
             BedrockCodecs.FLOAT_KEY.normalized(key -> key == 0 ? 0F : key), JsonDecoder.Duplicate.REJECT);
     private static final JsonDecoder<Variable> VARIABLE = in -> {
@@ -49,36 +55,27 @@ public record AnimationController(String initial, Map<String, State> states) imp
     }
 
     public static JsonDecoder<AnimationController> decoder(int maxStates, int maxReferences) {
+        return decoder(new Limits(maxStates, maxReferences, Integer.MAX_VALUE, Float.POSITIVE_INFINITY));
+    }
+
+    public static JsonDecoder<AnimationController> decoder(Limits limits) {
+        var blend = BLEND.validate(seconds -> seconds <= limits.seconds, "duration within host limit");
+        var events = AnimationEvents.decoder(true, limits.events, limits.seconds);
+        var references = JsonDecoder.<Reference>flattenedList(0, limits.references, remaining ->
+                ExpressionReader.CODEC.singleOrMap(key -> new Expression.Constant(1), remaining)
+                        .map(group -> group.entrySet().stream().map(e -> new Reference(e.getKey(), e.getValue())).toList()));
         return in -> {
             var definitions = in.field("states").object();
             JsonDecoder<Transition> transition = ExpressionReader.CODEC.singletonEntry(Transition::new)
-                    .validate(t -> definitions.has(t.target()), "known transition target");
-            JsonDecoder<State> stateDecoder = state -> new State(references(state, maxReferences),
+                    .validateWithContext(definitions, (ctx, t) -> ctx.parameters().has(t.target()), "known transition target");
+            JsonDecoder<State> stateDecoder = state -> new State(state.get("animations", references, List.of()),
                     state.list("transitions", transition), state.members("variables", VARIABLE),
                     state.get("on_entry", SCRIPTS, List.of()), state.get("on_exit", SCRIPTS, List.of()),
-                    state.get("blend_transition", BLEND, 0F), state.flag("blend_via_shortest_path"));
-            var states = in.get("states", stateDecoder.members(1, maxStates));
+                    state.get("blend_transition", blend, 0F), state.flag("blend_via_shortest_path"),
+                    events.decode(state));
+            var states = in.get("states", stateDecoder.nonEmptyMap(limits.states));
             String initial = in.get("initial_state", JsonCodecs.TEXT, "default");
             return new AnimationController(states.containsKey(initial) ? initial : Collections.min(states.keySet()), states);
         };
-    }
-
-    private static List<Reference> references(JsonInput state, int limit) {
-        if (!state.has("animations")) return List.of();
-        var animations = state.field("animations");
-        var result = new ArrayList<Reference>();
-        int count = animations.array().size();
-        for (int i = 0; i < count; i++) {
-            var item = animations.index(i);
-            if (result.size() >= limit) throw item.expected("fewer animation references");
-            if (item.value().isJsonPrimitive() && item.value().getAsJsonPrimitive().isString()) {
-                result.add(new Reference(JsonCodecs.STRING.decode(item), new Expression.Constant(1)));
-            } else {
-                if (item.object().size() == 0 || item.object().size() > limit - result.size())
-                    throw item.expected("valid animation references");
-                result.addAll(WEIGHTS.decode(item));
-            }
-        }
-        return List.copyOf(result);
     }
 }

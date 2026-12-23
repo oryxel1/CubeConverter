@@ -27,7 +27,7 @@ import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
-import net.pistonmaster.cubeconverter.codec.JsonMerge;
+import net.pistonmaster.cubeconverter.codec.MergeSchema;
 import net.pistonmaster.cubeconverter.codec.JsonMigration;
 import net.pistonmaster.cubeconverter.model.element.PolygonMesh;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
@@ -161,26 +161,22 @@ public final class LegacyGeometry {
     }
 
     private JsonObject merge(JsonObject parent, Definition definition, Map<String, PolygonMesh> meshes) {
-        var child = definition.model();
-        var merged = JsonMerge.replace(parent, child, "bones");
-        var bones = JsonMerge.byKey(parent.getAsJsonArray("bones"), child.getAsJsonArray("bones"),
-                LegacyGeometry::boneName, limits.bones(),
-                (base, bone) -> mergeBone(merged, base, bone, meshes));
-        JsonArray array = new JsonArray();
+        return MergeSchema.keyed("bones", LegacyGeometry::boneName, limits.bones(),
+                (model, base, bone) -> mergeBone(model, base, bone, meshes), LegacyGeometry::resolveParents)
+                .merge(parent, definition.model());
+    }
+
+    private static void resolveParents(Map<String, JsonObject> bones) {
         for (var bone : bones.values()) {
             if (bone.has("parent") && bone.get("parent").isJsonPrimitive()) {
                 var owner = bones.get(BedrockNames.lowercase(bone.get("parent").getAsString()));
                 if (owner != null) bone.add("parent", owner.get("name"));
             }
-            array.add(bone);
         }
-        merged.add("bones", array);
-        return merged;
     }
 
     private void mergeBone(JsonObject model, JsonObject base, JsonObject bone, Map<String, PolygonMesh> meshes) {
-        boolean reset = base != null && base.has("cubes") && JsonInput.root(bone).flag("reset");
-        JsonMerge.append(base, bone, "cubes", reset, limits.cubesPerBone(),
+        MergeSchema.append(base, bone, "cubes", "reset", limits.cubesPerBone(),
                 cube -> inheritCube(cube.getAsJsonObject(), base, bone));
         // Normalize each source against its own atlas, then retain typed buffers until the final layer.
         if (bone.has("poly_mesh")) {

@@ -21,6 +21,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.MergeSchema;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -56,19 +57,9 @@ public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> name
         var entities = root.objectOrEmpty("entity_sounds");
         var defaults = entities.objectOrEmpty("defaults");
         return new Groups(events(defaults, interactive), entities.members("entities", in -> {
-            var entity = in.object().deepCopy();
-            inherit(entity, defaults.object());
+            var entity = MergeSchema.inherit(defaults.object(), in.object());
             return events(in.withValue(entity), interactive);
         }), root.members("block_sounds", in -> events(in, false)));
-    }
-
-    private static void inherit(JsonObject target, JsonObject defaults) {
-        for (var entry : defaults.entrySet()) {
-            var current = target.get(entry.getKey());
-            if (current == null) target.add(entry.getKey(), entry.getValue());
-            else if (current instanceof JsonObject child && entry.getValue() instanceof JsonObject parent)
-                inherit(child, parent);
-        }
     }
 
     private static Map<String, Event> events(JsonInput group, boolean interactive) {

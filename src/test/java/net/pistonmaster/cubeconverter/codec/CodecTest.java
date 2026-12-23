@@ -32,6 +32,17 @@ class CodecTest {
         return JsonParser.parseString(value).getAsJsonObject();
     }
 
+    @Test void reportsBothInvalidCollectionsAtTheirOriginalPaths() {
+        var document = json("""
+                {"names":["a","A"],"sizes":[2,-1]}
+                """);
+        var names = STRING.distinctBy(String::toLowerCase).required("names").tryDecode(document);
+        var sizes = INT.positive().list().required("sizes").tryDecode(document);
+        var result = names.combine(sizes, (keys, values) -> Map.entry(keys, values));
+        assertNull(result.value());
+        assertEquals(List.of("$.names[1]", "$.sizes[1]"), result.errors().stream().map(Diagnostic::path).toList());
+    }
+
     @Test void adaptsDifferentReaderAndWriterTypesInBothDirections() {
         Codec<ByteBuffer, StringBuilder, Integer> number = Codec.of(StringBuilder::append, ByteBuffer::getInt);
         var hex = number.xmap(Integer::toHexString, value -> Integer.parseInt(value, 16));

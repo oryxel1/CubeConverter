@@ -1,11 +1,41 @@
 package net.pistonmaster.cubeconverter.animation;
 
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AnimationControllerTest {
+    @Test
+    void groupsShareTheReferenceBudgetAndEventsHaveIndependentLimits() {
+        var source = JsonParser.parseString("""
+                {"states":{"idle":{"animations":["base",{"walk":1,"look":0}],
+                  "sound_effects":[{"effect":"step"}],"particle_effects":[{"effect":"dust"}]}}}
+                """);
+        var controller = AnimationController.decoder(new AnimationController.Limits(1, 3, 1, 60)).decode(source);
+        var state = controller.states().get("idle");
+        assertEquals("look", state.animations().get(2).name());
+        assertEquals("step", state.events().sounds().get(0).effect());
+        assertEquals("dust", state.events().particles().get(0).effect());
+        var shortList = AnimationController.decoder(new AnimationController.Limits(1, 2, 1, 60));
+        assertEquals("$.states.idle.animations[1]",
+                assertThrows(CodecException.class, () -> shortList.decode(source)).diagnostic().path());
+        var noEvents = AnimationController.decoder(new AnimationController.Limits(1, 3, 0, 60));
+        assertEquals("$.states.idle.sound_effects",
+                assertThrows(CodecException.class, () -> noEvents.decode(source)).diagnostic().path());
+    }
+
+    @Test
+    void reportsAnExcessiveBlendOnItsState() {
+        var source = JsonParser.parseString("""
+                {"states":{"idle":{"blend_transition":601}}}
+                """);
+        var decoder = AnimationController.decoder(new AnimationController.Limits(1, 0, 0, 600));
+        assertEquals("$.states.idle.blend_transition",
+                assertThrows(CodecException.class, () -> decoder.decode(source)).diagnostic().path());
+    }
+
     @Test
     void keepsTransitionPriorityAndSortsNumericRemapPoints() {
         var json = JsonParser.parseString("""

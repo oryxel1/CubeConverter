@@ -113,16 +113,23 @@ public final class Viewer {
     private int parts;
     private JavaItemModel imported;
 
-    private BedrockGeometryModel read(String document, int index) {
-        var source = JsonParser.parseString(document).getAsJsonObject();
-        if (source.has("studio:java")) {
-            imported = JavaItemModel.fromJson(source.getAsJsonObject("studio:java"));
-            return JavaPreview.geometry(source.get("name").getAsString(), imported);
+    private record ModelInput(BedrockGeometryModel geometry, JavaItemModel item, boolean legacy) {
+        static JsonDecoder<ModelInput> decoder(int index) {
+            JsonDecoder<ModelInput> java = in -> {
+                var item = JavaItemModel.fromJson(in.field("studio:java").object());
+                return new ModelInput(JavaPreview.geometry(in.text("name"), item), item, false);
+            };
+            return java.when(value -> value instanceof JsonObject model && model.has("studio:java"),
+                    in -> new ModelInput(BedrockGeometryModel.fromJson(in.object()).get(index), null,
+                            !in.has("minecraft:geometry") || in.has("studio:legacy")));
         }
-        var geometry = BedrockGeometryModel.fromJson(source).get(index);
-        if (!source.has("minecraft:geometry") || source.has("studio:legacy"))
-            legacy.add(geometry.identifier());
-        return geometry;
+    }
+
+    private BedrockGeometryModel read(String document, int index) {
+        var input = ModelInput.decoder(index).decode(JsonParser.parseString(document));
+        if (input.item != null) imported = input.item;
+        if (input.legacy) legacy.add(input.geometry.identifier());
+        return input.geometry;
     }
 
     @JSExport
@@ -137,7 +144,7 @@ public final class Viewer {
         return geometry == null ? List.of() : geometry.bones().stream().map(Bone::getName).toList();
     }
 
-    void surfaces(BedrockActorData data, JsonObject resources) {
+    void surfaces(BedrockActorData data, Actor.Resources resources) {
         surfaces = new Surfaces(this, scope, data, resources);
         options = data.options();
         hideHeldItems = data.scripts().hideHeldItems();
@@ -163,8 +170,7 @@ public final class Viewer {
 
     @JSExport
     public void equip(String scripts) {
-        var values = new ArrayList<String>();
-        for (var script : JsonParser.parseString(scripts).getAsJsonArray()) values.add(script.getAsString());
+        var values = JsonCodecs.TEXT.list().decode(JsonParser.parseString(scripts));
         if (!values.equals(equippedSetup)) {
             equippedSetup = List.copyOf(values);
             previous = Float.POSITIVE_INFINITY;
@@ -201,8 +207,8 @@ public final class Viewer {
         context.set("is_first_person", Value.of(firstPerson));
         context.set("item_slot", Value.of(slot));
         for (var bone : model.bones()) {
-            var fields = bone.getGeometry().toJson();
-            if (fields.has("binding")) return name(fields.get("binding").getAsString());
+            var binding = bone.getGeometry().binding();
+            if (binding != null) return name(binding);
         }
         return "";
     }

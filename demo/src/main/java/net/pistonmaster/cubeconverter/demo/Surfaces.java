@@ -1,6 +1,5 @@
 package net.pistonmaster.cubeconverter.demo;
 
-import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.ModelBindings;
@@ -8,7 +7,6 @@ import net.pistonmaster.cubeconverter.data.bedrock.controller.RenderEvaluation;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
-import net.pistonmaster.cubeconverter.parser.bedrock.controller.BedrockControllerParser;
 import net.pistonmaster.cubeconverter.resource.ActorMaterials;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
 
@@ -27,17 +25,16 @@ final class Surfaces {
     private final Scope scope;
     private final ActorMaterials materials = new ActorMaterials();
 
-    Surfaces(Viewer viewer, Scope scope, BedrockActorData entity, JsonObject resources) {
+    Surfaces(Viewer viewer, Scope scope, BedrockActorData entity, Actor.Resources resources) {
         this.viewer = viewer;
         this.scope = scope;
         this.entity = entity;
         bind("geometry", entity.resources().geometries());
         bind("texture", entity.resources().textures());
         bind("material", entity.resources().materials());
-        for (var controller : BedrockControllerParser.parse(resources))
+        for (var controller : resources.render())
             definitions.put(controller.identifier(), controller);
-        if (resources.has("materials"))
-            for (var doc : resources.getAsJsonArray("materials")) materials.add(doc.getAsJsonObject());
+        resources.materials().forEach(materials::add);
     }
 
     private void bind(String name, Map<String, ?> values) {

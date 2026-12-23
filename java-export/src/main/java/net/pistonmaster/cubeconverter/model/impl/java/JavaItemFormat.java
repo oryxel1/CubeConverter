@@ -12,6 +12,7 @@ import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.codec.JsonOutput;
+import net.pistonmaster.cubeconverter.codec.ObjectCodec;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
@@ -39,7 +40,7 @@ final class JavaItemFormat {
     record Face(JsonElement uv, JsonElement texture, Float rotation) {}
 
     private static final JsonCodec<Float> ROTATION = JsonCodec.of(JsonCodecs.FLOAT::encode, in -> in.value().getAsFloat());
-    static final JsonCodec<Face> FACE = JsonCodec.object(
+    static final ObjectCodec<Face> FACE = JsonCodec.object(
             JsonCodecs.JSON.optionalFieldOf("uv", Face::uv),
             JsonCodecs.JSON.optionalFieldOf("texture", Face::texture),
             ROTATION.optionalFieldOf("rotation", Face::rotation), Face::new);
@@ -103,7 +104,7 @@ final class JavaItemFormat {
         Vec3 size() { return to.subtract(from); }
     }
 
-    static final JsonCodec<Bounds> BOUNDS = JsonCodec.object(
+    static final ObjectCodec<Bounds> BOUNDS = JsonCodec.object(
             GeometryCodecs.VEC3.fieldOf("from", Bounds::from).defaultFrom(Vec3::zero),
             GeometryCodecs.VEC3.fieldOf("to", Bounds::to).defaultFrom(Vec3::zero), Bounds::new);
 
@@ -115,7 +116,7 @@ final class JavaItemFormat {
 
         private record Rotation(Vec3 angles, String axis) {}
 
-        private static final JsonCodec<Rotation> ROTATION = JsonCodec.<Rotation>of((out, rotation) -> {
+        private static final ObjectCodec<Rotation> ROTATION = JsonCodec.<Rotation>of((out, rotation) -> {
             var angles = rotation.angles;
             var value = JsonOutput.object();
             if (rotation.axis == null) {
@@ -129,7 +130,7 @@ final class JavaItemFormat {
         }, in -> new Rotation(new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")))
                 .owning("angle", "axis", "x", "y", "z");
 
-        static final JsonCodec<Pose> CODEC = JsonCodec.object(
+        static final ObjectCodec<Pose> CODEC = JsonCodec.object(
                 PIVOT.fieldOf("origin", Pose::pivot).defaultFrom(() -> new Vec3(0, 8, 0)),
                 ROTATION.inlineOf(pose -> new Rotation(pose.angles, pose.axis)),
                 (pivot, rotation) -> new Pose(pivot, rotation.angles, rotation.axis));

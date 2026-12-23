@@ -109,7 +109,7 @@ final class JavaItemReader {
         return groups;
     }
 
-    JsonObject element(Cube cube, int index) {
+    JsonObject element(Cube cube) {
         var authored = elements.get(cube);
         var from = cube.getPosition().asJavaPosition(cube.getSize());
         var bounds = new Bounds(from, from.add(cube.getSize()));
@@ -126,7 +126,6 @@ final class JavaItemReader {
             }
             result = ELEMENT.encode(saved).getAsJsonObject();
         }
-        if (!result.has("name")) result.addProperty("name", index);
         var pose = new Pose(cube.getPivot(), cube.getRotation(), cube.isThereOneAngleOnly() ? cube.getAxis() : null);
         var rotation = result.get("rotation") instanceof JsonObject old ? old : null;
         result.add("rotation", Pose.CODEC.edit(rotation, pose));

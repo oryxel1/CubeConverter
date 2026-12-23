@@ -19,39 +19,74 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.ObjectCodec;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /** A vertical atlas animation. An omitted frame list uses the whole strip. */
-public record Flipbook(String tile, int atlasIndex, int variant, String path, int ticks, boolean blend,
-                       List<Integer> frames, int count) {
+public record Flipbook(String tile, int atlasIndex, int variant, String path, int ticks, boolean blend, Frames sequence) {
+    public sealed interface Frames {
+        /** Emit explicit metadata indices. An empty order leaves the strip in natural order. */
+        void forEach(IntConsumer emit);
+        boolean fits(int available);
+
+        record All() implements Frames {
+            public void forEach(IntConsumer emit) {}
+            public boolean fits(int available) { return true; }
+        }
+
+        record Count(int count) implements Frames {
+            public Count {
+                if (count < 0) throw new IllegalArgumentException("Negative frame count");
+            }
+            public void forEach(IntConsumer emit) {
+                for (int i = 0; i < count; i++) emit.accept(i);
+            }
+            public boolean fits(int available) { return count <= available; }
+        }
+
+        record Indices(List<Integer> indices) implements Frames {
+            public Indices {
+                indices = List.copyOf(indices);
+                if (indices.stream().anyMatch(i -> i < 0)) throw new IllegalArgumentException("Negative frame");
+            }
+            public void forEach(IntConsumer emit) { indices.forEach(emit::accept); }
+            public boolean fits(int available) { return indices.stream().allMatch(i -> i < available); }
+        }
+    }
+
+    private static final JsonCodec<Integer> INTEGER = JsonCodec.of(JsonCodecs.INT::encode, BedrockCodecs.EXACT_INT);
+    private static final JsonCodec<Integer> INDEX = INTEGER.validate(i -> i >= 0, "nonnegative index");
+    private static final JsonCodec<String> NAME = JsonCodec.of(JsonCodecs.STRING::encode, JsonCodecs.TEXT)
+            .validate(name -> !name.isBlank(), "nonblank name");
+    private static final JsonCodec<Boolean> BLEND = JsonCodec.of(JsonCodecs.BOOLEAN::encode,
+            in -> in.required().getAsBoolean());
+    // All is represented by the absence of the field. Explicit zero and empty arrays retain their shape.
+    private static final JsonCodec<Frames> FRAMES = JsonCodec.either(JsonArray.class::isInstance,
+            Frames.Indices.class, INDEX.list().xmap(Frames.Indices::new, Frames.Indices::indices),
+            Frames.Count.class, INDEX.xmap(Frames.Count::new, Frames.Count::count));
+    public static final ObjectCodec<Flipbook> CODEC = JsonCodec.object(
+            NAME.fieldOf("atlas_tile", Flipbook::tile),
+            INDEX.fieldOf("atlas_index", Flipbook::atlasIndex).defaulted(0),
+            INDEX.fieldOf("atlas_tile_variant", Flipbook::variant).defaulted(0),
+            NAME.fieldOf("flipbook_texture", Flipbook::path),
+            INTEGER.validate(i -> i > 0, "positive duration").fieldOf("ticks_per_frame", Flipbook::ticks).defaulted(1),
+            BLEND.fieldOf("blend_frames", Flipbook::blend).defaulted(true),
+            FRAMES.fieldOf("frames", Flipbook::sequence).defaulted(new Frames.All()), Flipbook::new);
+
     public Flipbook {
-        frames = List.copyOf(frames);
-        if (tile.isBlank() || path.isBlank() || ticks <= 0 || count < 0 || atlasIndex < 0 || variant < 0
-                || frames.stream().anyMatch(i -> i < 0) || count > 0 && !frames.isEmpty())
+        if (tile.isBlank() || path.isBlank() || ticks <= 0 || atlasIndex < 0 || variant < 0 || sequence == null)
             throw new IllegalArgumentException("Invalid flipbook");
     }
 
-    public static Flipbook read(JsonObject tile) {
-        var frames = new ArrayList<Integer>();
-        int count = 0;
-        if (tile.get("frames") instanceof JsonArray indices) {
-            for (var index : indices) frames.add(index.getAsBigDecimal().intValueExact());
-        } else count = number(tile, "frames", 0);
-        return new Flipbook(tile.get("atlas_tile").getAsString(), number(tile, "atlas_index", 0),
-                number(tile, "atlas_tile_variant", 0), tile.get("flipbook_texture").getAsString(),
-                number(tile, "ticks_per_frame", 1), !tile.has("blend_frames") || tile.get("blend_frames").getAsBoolean(),
-                frames, count);
-    }
-
-    private static int number(JsonObject tile, String name, int fallback) {
-        return tile.has(name) ? tile.get(name).getAsBigDecimal().intValueExact() : fallback;
-    }
+    public static Flipbook read(JsonObject tile) { return CODEC.decode(tile); }
+    public List<Integer> frames() { return sequence instanceof Frames.Indices list ? list.indices() : List.of(); }
+    public int count() { return sequence instanceof Frames.Count count ? count.count() : 0; }
 
     public boolean fits(int width, int height) {
-        if (width <= 0 || height <= width || height % width != 0) return false;
-        int available = height / width;
-        return count <= available && frames.stream().allMatch(index -> index < available);
+        return width > 0 && height > width && height % width == 0 && sequence.fits(height / width);
     }
 }

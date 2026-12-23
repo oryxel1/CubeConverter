@@ -25,6 +25,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.UnionCodec;
 import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
@@ -127,16 +128,18 @@ public final class ParticleCurves<C> {
     private static final JsonDecoder<Parameter> RANGE = parameter(1).defaulted("horizontal_range", new Parameter(null, 1));
     private static final JsonDecoder<SimpleNodes> SIMPLE = JsonDecoder.recordOf(
             INPUT.list().required("nodes"), RANGE, SimpleNodes::new);
-    private static final JsonDecoder<Nodes> NODES = JsonDecoder.dispatch("type", Map.of(
+    private static final Map<String, JsonDecoder<? extends Nodes>> NODES = Map.of(
             "linear", SIMPLE, "catmull_rom", SIMPLE,
             "bezier", JsonDecoder.recordOf(INPUT.listOfSize(4).required("nodes"), RANGE, SimpleNodes::new),
-            "bezier_chain", POINTS.required("nodes").map(ChainNodes::new)));
+            "bezier_chain", POINTS.required("nodes").map(ChainNodes::new));
 
     private static final JsonDecoder<String> VARIABLE = JsonCodecs.STRING.normalized(name -> name.toLowerCase(Locale.ROOT))
             .validate(Pattern.compile("(?:variable|v)\\.[a-z_][a-z0-9_]*").asMatchPredicate(), "Invalid particle curve variable")
             .map(name -> name.substring(name.indexOf('.') + 1));
+    private record TaggedNodes(String type, Nodes nodes) {}
     private static final JsonDecoder<Definition> DEFINITION = JsonDecoder.recordOf(
-            JsonCodecs.STRING.required("type"), INPUT.defaulted("input", new Parameter(null, 0)), NODES, Definition::new);
+            INPUT.defaulted("input", new Parameter(null, 0)), UnionCodec.dispatchedBy("type", NODES, TaggedNodes::new),
+            (input, tagged) -> new Definition(tagged.type, input, tagged.nodes));
 
     public static final JsonDecoder<Definitions> DECODER = DEFINITION.mapKeys(VARIABLE, JsonDecoder.Duplicate.REJECT)
             .map(Definitions::new).when(value -> value != null, in -> new Definitions(Map.of()));
