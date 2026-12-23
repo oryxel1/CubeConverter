@@ -78,7 +78,7 @@ public class BedrockGeometryParser {
         String id = description.get("identifier", JsonCodecs.TEXT, name);
         var model = new BedrockGeometryModel(id, new Vec2(description.get(width, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE),
                 description.get(height, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE)));
-        for (String field : List.of("visible_bounds_width", "visible_bounds_height", "visible_bounds_offset")) {
+        for (String field : LegacyGeometry.VISIBLE_BOUNDS) {
             if (description.has(field)) model.visibleBounds().add(field, description.raw(field).deepCopy());
         }
         if (root.has("cape")) model.cape(root.text("cape"));

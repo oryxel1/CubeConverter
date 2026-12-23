@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodec.Preserved;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
-import net.pistonmaster.cubeconverter.codec.JsonOutput;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
@@ -18,7 +17,6 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,7 +24,8 @@ import static net.pistonmaster.cubeconverter.model.impl.java.JavaItemFormat.*;
 
 final class JavaItemReader {
     JsonObject properties = new JsonObject();
-    private record ImportedElement(Preserved<Bounds> bounds, Set<Direction> materials) {}
+    private record ImportedElement(Preserved<Bounds> bounds, Set<Direction> materials,
+                                   Map<Direction, TextureReference> textures) {}
     private final Map<Cube, ImportedElement> elements = new IdentityHashMap<>();
 
     private final Map<Cube, Map<Direction, Float[]>> implicitUvs = new IdentityHashMap<>();
@@ -59,7 +58,7 @@ final class JavaItemReader {
         if (item.imported.properties.get("textures") instanceof JsonObject bindings) {
             // Only unmanaged aliases belong to the uneditable source metadata.
             header.textures().keySet().forEach(side -> bindings.remove(side.name()));
-            item.materialTextures().keySet().forEach(name -> bindings.remove("material_" + name));
+            item.materialTextures().keySet().forEach(name -> bindings.remove(new TextureReference.Material(name).key()));
         }
         return item;
     }
@@ -126,16 +125,11 @@ final class JavaItemReader {
                 saved = saved.withValue(bounds);
             }
             result = ELEMENT.encode(saved).getAsJsonObject();
-            // Editable bindings must not reappear after removal from the material map.
-            for (var side : authored.materials()) {
-                result.getAsJsonObject("faces").getAsJsonObject(side.name().toLowerCase(Locale.ROOT)).remove("texture");
-            }
         }
         if (!result.has("name")) result.addProperty("name", index);
         var pose = new Pose(cube.getPivot(), cube.getRotation(), cube.isThereOneAngleOnly() ? cube.getAxis() : null);
-        var rotation = result.get("rotation") instanceof JsonObject old ? JsonOutput.edit(old) : JsonOutput.object();
-        result.add("rotation", rotation.replace(Pose.CODEC.encode(pose).getAsJsonObject(),
-                "origin", "angle", "axis", "x", "y", "z").build());
+        var rotation = result.get("rotation") instanceof JsonObject old ? old : null;
+        result.add("rotation", Pose.CODEC.edit(rotation, pose));
         return result;
     }
 
@@ -150,9 +144,18 @@ final class JavaItemReader {
         final UVMap map = UVMap.fromPerfaceUV(new JsonObject());
         final Map<Direction, Float[]> implicit = new EnumMap<>(Direction.class);
         var textures = item.imported.properties.getAsJsonObject("textures");
+        var references = new EnumMap<Direction, TextureReference>(Direction.class);
         definition.faces().forEach((direction, face) -> {
             if (face == null) return;
-            bindMaterial(item, map, direction, textures, face);
+            if (face.texture() instanceof JsonPrimitive texture && texture.isString()) {
+                var reference = TextureReference.CODEC.decode(texture);
+                references.put(direction, reference);
+                if (reference instanceof TextureReference.Material material && textures != null
+                        && textures.get(material.key()) instanceof JsonPrimitive binding) {
+                    item.materialTextures().put(material.name(), binding.getAsString());
+                    map.getMaterialInstances().put(direction, material.name());
+                }
+            }
             var uv = face.uv() instanceof JsonArray explicit ? item.uvCoordinates.decode(explicit)
                     : pixels(defaultUv(direction, from, to), item.textureSize());
             map.getUvMap().put(direction, uv);
@@ -163,17 +166,14 @@ final class JavaItemReader {
         if (!implicit.isEmpty()) item.imported.implicitUvs.put(cube, implicit);
         cube.setParent(parent.getName());
         parent.getCubes().put(index, cube);
-        item.imported.elements.put(cube, new ImportedElement(saved, Set.copyOf(map.getMaterialInstances().keySet())));
+        item.imported.elements.put(cube, new ImportedElement(saved, Set.copyOf(map.getMaterialInstances().keySet()), references));
     }
 
-    private static void bindMaterial(JavaItemModel item, UVMap map, Direction side, JsonObject textures, Face face) {
-        if (textures == null || !(face.texture() instanceof JsonPrimitive texture)) return;
-        String alias = texture.getAsString();
-        if (!alias.startsWith("#material_") || alias.length() == "#material_".length()) return;
-        if (!(textures.get(alias.substring(1)) instanceof JsonPrimitive binding)) return;
-        String material = alias.substring("#material_".length());
-        item.materialTextures().put(material, binding.getAsString());
-        map.getMaterialInstances().put(side, material);
+    TextureReference reference(Cube cube, Direction side) {
+        var element = elements.get(cube);
+        // Removing an editable material restores the directional fallback, never its original binding.
+        if (element == null || element.materials.contains(side)) return new TextureReference.Alias(side.name());
+        return element.textures.get(side);
     }
 
     // A caller can replace or edit the exposed array. Only untouched defaults follow the bounds.

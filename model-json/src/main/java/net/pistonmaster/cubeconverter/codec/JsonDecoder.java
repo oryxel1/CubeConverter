@@ -316,21 +316,21 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     default JsonDecoder<Map<String, T>> members() { return members(key -> true); }
 
     default JsonDecoder<Map<String, T>> members(Predicate<String> include) {
-        return members(include, false);
+        return mapValues(include, false, (key, value) -> value);
     }
 
     /** Only independent entries may be skipped. Report every rejected value through the context. */
     default JsonDecoder<Map<String, T>> recoveringMembers(Predicate<String> include) {
-        return members(include, true);
+        return mapValues(include, true, (key, value) -> value);
     }
 
-    private JsonDecoder<Map<String, T>> members(Predicate<String> include, boolean recover) {
+    private <U> JsonDecoder<Map<String, U>> mapValues(Predicate<String> include, boolean recover, BiFunction<String, T, U> convert) {
         return in -> {
-            var values = new LinkedHashMap<String, T>();
+            var values = new LinkedHashMap<String, U>();
             for (String key : in.object().keySet()) {
                 if (!include.test(key)) continue;
                 try {
-                    values.put(key, at(in.field(key), this::decode));
+                    values.put(key, at(in.field(key), child -> convert.apply(key, decode(child))));
                 } catch (CodecException failure) {
                     if (!recover) throw failure;
                     in.context().diagnostics().accept(failure.diagnostic());
@@ -346,6 +346,28 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
         return in -> {
             bounds.check(in.object().size(), in.path());
             return reader.decode(in);
+        };
+    }
+
+    default <U> JsonDecoder<Map<String, U>> mapValues(BiFunction<String, T, U> convert) {
+        return mapValues(key -> true, false, convert);
+    }
+
+    default <K> JsonDecoder<Map<K, T>> keyedBy(Function<T, K> key, Duplicate duplicate) {
+        return in -> {
+            var values = new LinkedHashMap<K, T>();
+            int size = in.array().size();
+            for (int i = 0; i < size; i++) {
+                var child = in.index(i);
+                T value = decode(child);
+                K name = at(child, ignored -> key.apply(value));
+                if (values.containsKey(name)) {
+                    if (duplicate == Duplicate.REJECT) throw child.expected("unique key " + name);
+                    if (duplicate == Duplicate.FIRST) continue;
+                }
+                values.put(name, value);
+            }
+            return Collections.unmodifiableMap(values);
         };
     }
 

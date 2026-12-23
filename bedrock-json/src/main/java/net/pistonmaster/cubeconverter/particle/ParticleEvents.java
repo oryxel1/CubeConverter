@@ -25,8 +25,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
-import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.List;
@@ -37,19 +37,25 @@ public final class ParticleEvents {
     private ParticleEvents() {}
 
     public record Spawn(String effect, String type, JsonElement initialization) {}
+    public record Leaf(Spawn spawn, String sound, JsonElement expression, String log) {}
+
+    private static final JsonDecoder<String> NAME = JsonCodecs.STRING.nonEmpty();
+    private static final JsonDecoder<Spawn> SPAWN = JsonDecoder.recordOf(
+            JsonCodecs.TEXT.required("effect"), JsonCodecs.TEXT.required("type"),
+            JsonCodecs.JSON.optional("pre_effect_expression"), Spawn::new);
+    private static final JsonDecoder<String> SOUND = NAME.required("event_name");
+    public static final JsonDecoder<Leaf> LEAF = JsonDecoder.recordOf(
+            SPAWN.optional("particle_effect"), SOUND.optional("sound_effect"),
+            JsonCodecs.JSON.optional("expression"), JsonCodecs.TEXT.defaulted("log", ""), Leaf::new);
+
     public record Weighted(float weight, Event event) {}
     public record Event(List<Event> sequence, List<Weighted> randomize, float totalWeight, JsonObject actions) {
-        public Spawn spawn() {
-            if (!actions.has("particle_effect")) return null;
-            var effect = actions.getAsJsonObject("particle_effect");
-            return new Spawn(effect.get("effect").getAsString(), effect.get("type").getAsString(),
-                    effect.get("pre_effect_expression"));
-        }
+        /** Presence matters even when the authored sequence or random choice is empty. */
+        public boolean composite() { return actions.has("sequence") || actions.has("randomize"); }
 
-        public String sound() {
-            return actions.has("sound_effect") ? JsonInput.root(actions).field("sound_effect").get("event_name", NAME) : null;
-        }
-
+        public Leaf leaf() { return LEAF.decode(actions); }
+        public Spawn spawn() { return SPAWN.optional("particle_effect").decode(actions); }
+        public String sound() { return SOUND.optional("sound_effect").decode(actions); }
         public JsonElement expression() { return actions.get("expression"); }
 
         /** Choose from the weighted children using a draw in [0,1). */
@@ -94,7 +100,6 @@ public final class ParticleEvents {
     public record Timed(String key, float seconds, List<String> names) {}
     public record Lifetime(List<String> creation, List<String> expiration, List<Timed> timeline) {}
 
-    private static final JsonDecoder<String> NAME = JsonCodecs.STRING.nonEmpty();
     private static final JsonDecoder<List<String>> NAMES = NAME.singleOrList();
     private static final JsonDecoder<List<Timed>> TIMELINE = Timeline.ordered(BedrockCodecs.TIME, NAMES, Timed::new);
 

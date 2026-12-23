@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 /** Discover definitions without decoding their contents or deciding pack precedence. */
@@ -55,19 +56,17 @@ interface ResourceDocument {
 
     static void geometries(JsonInput root, Sink sink) {
         String section = "minecraft:geometry";
-        if (root.raw(section) instanceof JsonArray values) {
-            var models = root.field(section);
-            for (int i = 0; i < values.size(); i++) {
-                var model = models.index(i);
+        if (root.raw(section) instanceof JsonArray) {
+            var models = JsonCodecs.INPUT.keyedBy(ResourceDocument::identifier, JsonDecoder.Duplicate.LAST);
+            root.get(section, models).forEach((id, model) -> {
                 var array = new JsonArray(1);
                 array.add(model.value());
-                sink.add("geometry", identifier(model), versioned(root, section, array));
-            }
+                sink.add("geometry", id, versioned(root, section, array));
+            });
         }
         for (String key : root.object().keySet()) {
             if (!key.startsWith("geometry.")) continue;
-            int separator = key.indexOf(":geometry.");
-            String name = separator < 0 ? key : key.substring(0, separator);
+            String name = root.key(key, BedrockCodecs.GEOMETRY_KEY).name();
             sink.add("geometry", name, versioned(root, key, root.raw(key)));
         }
     }

@@ -2,7 +2,6 @@ package net.pistonmaster.cubeconverter.model.impl.java;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
@@ -44,7 +43,7 @@ public final class JavaItemModel extends Model {
 
     private JavaItemModel(Vec2 size) {
         super(size.clone());
-        uvCoordinates = JavaItemFormat.uvCoordinates(textureSize);
+        uvCoordinates = JavaItemFormat.UV.bind(textureSize);
     }
 
     public static JavaItemModel withTextures(Map<Direction, String> textures, Vec2 size) {
@@ -109,8 +108,29 @@ public final class JavaItemModel extends Model {
         for (Map.Entry<Direction, String> direction : this.textures.entrySet()) {
             textures.addProperty(direction.getKey().name(), direction.getValue());
         }
-        materialTextures.forEach((material, texture) -> textures.addProperty("material_" + material, texture));
+        materialTextures.forEach((material, texture) -> textures.addProperty(new TextureReference.Material(material).key(), texture));
         return textures;
+    }
+
+    public String resolvedTexture(Cube cube, Direction side) {
+        var reference = textureReference(cube, side);
+        if (reference == null) return null;
+        if (!imported.properties.has("textures") && textures.isEmpty() && materialTextures.isEmpty()) return reference.wire();
+        return reference.resolve(this::binding);
+    }
+
+    private String binding(String key) {
+        for (var entry : textures.entrySet()) if (entry.getKey().name().equals(key)) return entry.getValue();
+        if (TextureReference.fromKey(key) instanceof TextureReference.Material material
+                && materialTextures.containsKey(material.name())) return materialTextures.get(material.name());
+        var bindings = imported.properties.getAsJsonObject("textures");
+        return bindings != null && bindings.has(key) ? bindings.get(key).getAsString() : null;
+    }
+
+    private TextureReference textureReference(Cube cube, Direction side) {
+        String material = cube.getUvMap().getMaterialInstances().get(side);
+        if (material != null && materialTextures.containsKey(material)) return new TextureReference.Material(material);
+        return imported.reference(cube, side);
     }
 
     private JsonObject compileUV(Cube element, JsonObject original) {
@@ -124,15 +144,14 @@ public final class JavaItemModel extends Model {
             var side = entry.getKey();
             String key = side.name().toLowerCase(Locale.ROOT);
             var authored = original == null ? null : original.getAsJsonObject(key);
-            var fields = authored == null ? JsonOutput.object() : JsonOutput.edit(authored);
             var automatic = imported.automaticUv(element, side, entry.getValue());
             var texture = authored == null ? null : authored.get("texture");
-            String material = element.getUvMap().getMaterialInstances().get(side);
-            if (material != null && materialTextures.containsKey(material)) texture = new JsonPrimitive("#material_" + material);
-            else if (texture == null) texture = new JsonPrimitive("#" + side.name());
+            var reference = textureReference(element, side);
+            if (reference != null || texture == null)
+                texture = TextureReference.CODEC.encode(reference == null ? new TextureReference.Alias(side.name()) : reference);
             var face = new JavaItemFormat.Face(automatic == null ? uvCoordinates.encode(entry.getValue()) : automatic,
                     texture, element.getUvMap().getUvRotation().get(side));
-            faces.add(key, fields.replace(JavaItemFormat.FACE.encode(face).getAsJsonObject(), "rotation").build());
+            faces.add(key, JavaItemFormat.FACE.edit(authored, face));
         }
 
         return faces;

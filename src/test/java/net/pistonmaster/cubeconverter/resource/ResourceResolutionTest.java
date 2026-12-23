@@ -200,4 +200,20 @@ class ResourceResolutionTest {
         var actor = document.getAsJsonObject("minecraft:client_entity").getAsJsonObject("description");
         assertThrows(IllegalArgumentException.class, () -> RenderVisibility.DESCRIPTION.decode(actor));
     }
+
+    @Test void orderedDocumentsRetainTheWinningControllerVersionAndDistinguishEmptyReferences() {
+        var documents = json("""
+                {"actors":[],"files":[
+                  {"format_version":"1.10.0","animation_controllers":{"walk":{}},"animations":{"idle":{}}},
+                  {"format_version":"1.20.0","animation_controllers":{"walk":{"initial_state":"go"}}}]}
+                """);
+        int[] target = {1, 26, 70};
+        assertTrue(ResourceLibrary.resolve(LibraryInput.DECODER.decode(documents), target).clips().containsKey("idle"));
+        documents.add("references", JsonParser.parseString("[]"));
+        assertTrue(ResourceLibrary.resolve(LibraryInput.DECODER.decode(documents), target).clips().isEmpty());
+        documents.getAsJsonArray("references").add("walk");
+        var selection = ResourceLibrary.resolve(LibraryInput.DECODER.decode(documents), target);
+        assertEquals("1.20.0", selection.versions().get("walk"));
+        assertEquals("go", selection.controllers().get("walk").get("initial_state").getAsString());
+    }
 }

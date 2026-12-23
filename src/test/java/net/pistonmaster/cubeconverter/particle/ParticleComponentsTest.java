@@ -73,4 +73,18 @@ class ParticleComponentsTest {
         assertTrue(failure.getMessage().contains("emitter_lifetime_looping"));
         assertTrue(failure.getMessage().contains("emitter_lifetime_once"));
     }
+
+    @Test void emptyGroupsSuppressMalformedLeafActionsAndValidLeavesRetainScripts() {
+        var events = ParticleEvents.read(json("""
+                {"group":{"sequence":[],"particle_effect":false},"child":{"log":"start",
+                "particle_effect":{"effect":"test:spark","type":"emitter","pre_effect_expression":"v.x=1;"},
+                "sound_effect":{"event_name":"pop"},"expression":"v.y=2;"}}
+                """));
+        assertTrue(events.get("group").composite());
+        var leaf = events.get("child").leaf();
+        assertEquals("v.x=1;", leaf.spawn().initialization().getAsString());
+        assertEquals("v.y=2;", leaf.expression().getAsString());
+        assertEquals("pop", leaf.sound());
+        assertEquals("start", leaf.log());
+    }
 }

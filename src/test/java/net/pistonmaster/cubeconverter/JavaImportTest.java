@@ -83,4 +83,38 @@ class JavaImportTest {
         assertEquals(JsonParser.parseString("[1,3,4,6]"), second.getAsJsonObject("faces").getAsJsonObject("up").get("uv"));
         assertEquals(out, JavaItemModel.fromJson(out).toJson());
     }
+
+    @Test
+    void previewFollowsEditedMaterialsWithoutFlatteningAuthoredAliases() {
+        var input = JsonParser.parseString("""
+                {"textures":{"layer0":"#material_trim","material_trim":"test:gold","a":"#b","b":"#a"},
+                 "elements":[{"faces":{"up":{"texture":"#layer0"},"north":{"texture":"#material_trim"},
+                 "west":{"texture":"#a"},"east":{"texture":"#missing"}}}]}
+                """).getAsJsonObject();
+        var model = JavaItemModel.fromJson(input);
+        var cube = model.bones().get(0).getCubes().get(0);
+        model.materialTextures().put("trim", "test:silver");
+        assertEquals("test:silver", model.resolvedTexture(cube, Direction.UP));
+        assertEquals("test:silver", model.resolvedTexture(cube, Direction.NORTH));
+        assertEquals("#a", model.resolvedTexture(cube, Direction.WEST));
+        assertEquals("missing", model.resolvedTexture(cube, Direction.EAST));
+        var exported = model.toJson();
+        assertEquals("#layer0", exported.getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("faces").getAsJsonObject("up").get("texture").getAsString());
+        assertEquals("test:gold", input.getAsJsonObject("textures").get("material_trim").getAsString());
+    }
+
+    @Test
+    void switchingRotationRepresentationRemovesOnlyOwnedFields() {
+        var input = JsonParser.parseString("""
+                {"elements":[{"rotation":{"axis":"y","angle":30,"rescale":true},"faces":{"north":{"texture":"#x"}}}]}
+                """).getAsJsonObject();
+        var model = JavaItemModel.fromJson(input);
+        model.bones().get(0).getCubes().get(0).getRotation().setX(12);
+        var rotation = model.toJson().getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("rotation");
+        assertFalse(rotation.has("axis"));
+        assertFalse(rotation.has("angle"));
+        assertTrue(rotation.get("rescale").getAsBoolean());
+        assertEquals(12F, rotation.get("x").getAsFloat());
+    }
 }
