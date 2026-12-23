@@ -1,6 +1,5 @@
 package net.pistonmaster.cubeconverter.resource;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -12,14 +11,14 @@ public record LanguageTable(Map<String, String> entries) {
     public LanguageTable { entries = Map.copyOf(entries); }
 
     public String translate(String key, List<String> arguments) {
-        byte[] translated = LanguageTranslations.translate(key.getBytes(StandardCharsets.UTF_8),
-                arguments.stream().map(value -> value.getBytes(StandardCharsets.UTF_8)).toList(), raw -> {
-                    String name = new String(raw, StandardCharsets.UTF_8);
+        byte[] translated = LanguageTranslations.translate(LanguageFile.encode(key),
+                arguments.stream().map(LanguageFile::encode).toList(), raw -> {
+                    String name = LanguageFile.decode(raw);
                     String value = entries.get(name);
                     if (value == null) value = entries.get(LanguageFile.key(name));
-                    return value == null ? null : value.getBytes(StandardCharsets.UTF_8);
+                    return value == null ? null : LanguageFile.encode(value);
                 });
-        return new String(translated, StandardCharsets.UTF_8);
+        return LanguageFile.decode(translated);
     }
 
     /** Single-pass literal substitution including legacy doubled percent slots. For language files use translate. */

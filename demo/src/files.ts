@@ -29,6 +29,8 @@ export async function read(files: File[], selected: string[] = []) {
   }
   const layers = new Map<number, unknown[]>();
   const geometry: unknown[] = [];
+  const preferred = new Map<string, { group: number; rank: number }>();
+  let archiveGroup = -2;
   async function add(label: string, bytes: Uint8Array, group = -1) {
     if (/\.(ogg|wav|mp3)$/i.test(label)) {
       (pack.sounds ??= {})[label.replace(/\.\w+$/, "")] = URL.createObjectURL(
@@ -63,8 +65,15 @@ export async function read(files: File[], selected: string[] = []) {
       const paths = (pack.paths ??= {});
       const dot = label.lastIndexOf(".");
       const base = label.slice(0, dot);
-      paths[base] = url;
-      paths[base + label.slice(dot).toLowerCase()] = url;
+      const extension = label.slice(dot).toLowerCase();
+      paths[base + extension] = url;
+      // Layers arrive bottom to top. Format priority only breaks ties within a layer.
+      const rank = [".tga", ".png", ".jpg", ".jpeg"].indexOf(extension);
+      const current = preferred.get(base);
+      if (!current || current.group !== group || rank <= current.rank) {
+        paths[base] = url;
+        preferred.set(base, { group, rank });
+      }
       if (group === -1) (pack.looseTextures ??= new Set()).add(url);
       pack.textures.push({
         label,
@@ -73,9 +82,15 @@ export async function read(files: File[], selected: string[] = []) {
       return;
     }
     const compiled = bytes[0] === 0x7f && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
-    const source = compiled
-      ? Viewer.compiledParticle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length))
-      : decoder.decode(bytes);
+    let source: string;
+    if (compiled) {
+      try {
+        source = Viewer.compiledParticle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length));
+      } catch {
+        // Ignore an invalid particle just as we ignore a malformed JSON document.
+        return;
+      }
+    } else source = decoder.decode(bytes);
     const errors: ParseError[] = [];
     const json = parse(source, errors, { allowTrailingComma: true });
     if (errors.length) return;
@@ -133,7 +148,10 @@ export async function read(files: File[], selected: string[] = []) {
             entries: root,
             manifest: decoder.decode(root[manifest.slice(prefix.length)]),
           });
-        else for (const [name, data] of Object.entries(root)) await add(name, data, -2);
+        else {
+          const group = archiveGroup--;
+          for (const [name, data] of Object.entries(root)) await add(name, data, group);
+        }
       } else if (include(file.name, file.size)) await add(file.name, bytes);
     }
     if (archives.length) {

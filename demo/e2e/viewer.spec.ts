@@ -19,6 +19,30 @@ test("flat texture fallback honors explicit PNG and TGA references", () => {
   expect(textureURL(pack, "textures/foo")).toBeUndefined();
 });
 
+test("a broken MCB entry leaves sibling models and layer-aware textures usable", async () => {
+  const model = strToU8(JSON.stringify({ elements: [{ from: [0, 0, 0], to: [1, 1, 1], faces: {} }] }));
+  const archive = (entries: Record<string, Uint8Array>) => new File([zipSync(entries).slice()], "test.zip");
+  const png = { "textures/a.png": new Uint8Array([137]) };
+  const jpg = { "textures/a.jpg": new Uint8Array([255]) };
+  const files = { "particles/bad.json": new Uint8Array([127, 77, 67, 66]), "model.json": model };
+  for (const entries of [{ ...png, ...jpg }, { ...jpg, ...png }]) {
+    const pack = await read([archive({ ...files, ...entries })]);
+    try {
+      expect(pack.models).toHaveLength(1);
+      expect(textureURL(pack, "textures/a")).toBe(textureURL(pack, "textures/a.png"));
+      expect(textureURL(pack, "textures/a")).not.toBe(textureURL(pack, "textures/a.jpg"));
+    } finally {
+      release(pack);
+    }
+  }
+  const layered = await read([archive({ ...files, ...png }), archive(jpg)]);
+  try {
+    expect(textureURL(layered, "textures/a")).toBe(textureURL(layered, "textures/a.jpg"));
+  } finally {
+    release(layered);
+  }
+});
+
 test("pack textures resolve JPEG extensions without guessing another directory", async () => {
   const archive = zipSync({
     "test.json": strToU8(JSON.stringify({ elements: [{ from: [0, 0, 0], to: [1, 1, 1], faces: {} }] })),

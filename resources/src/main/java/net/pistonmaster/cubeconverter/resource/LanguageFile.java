@@ -124,7 +124,25 @@ public final class LanguageFile {
         return new Result(Map.copyOf(translations), special, List.copyOf(missingSeparators));
     }
 
-    private static String decode(final byte[] bytes) {
+    // The parser escapes each malformed byte as a low surrogate. Only unpaired
+    // escapes denote bytes, since supplementary characters can use the same range.
+    static byte[] encode(String text) {
+        ByteArrayOutputStream bytes = null;
+        int start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 0xDC80 || ch > 0xDCFF || i > 0 && Character.isHighSurrogate(text.charAt(i - 1))) continue;
+            if (bytes == null) bytes = new ByteArrayOutputStream(text.length());
+            bytes.writeBytes(text.substring(start, i).getBytes(StandardCharsets.UTF_8));
+            bytes.write(ch);
+            start = i + 1;
+        }
+        if (bytes == null) return text.getBytes(StandardCharsets.UTF_8);
+        bytes.writeBytes(text.substring(start).getBytes(StandardCharsets.UTF_8));
+        return bytes.toByteArray();
+    }
+
+    static String decode(final byte[] bytes) {
         final var input = ByteBuffer.wrap(bytes);
         final var output = CharBuffer.allocate(bytes.length);
         final var decoder = StandardCharsets.UTF_8.newDecoder();

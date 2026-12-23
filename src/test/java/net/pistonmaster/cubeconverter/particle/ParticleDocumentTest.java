@@ -23,7 +23,7 @@ package net.pistonmaster.cubeconverter.particle;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -34,6 +34,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 final class ParticleDocumentTest {
+    @Test
+    void expiresOnlyWhenChangingSidesOfTheKillPlane() {
+        var plane = new ParticleComponents.Plane(0, 1, 0, 4);
+        var below = new Vector3f(0, -5, 0);
+        var on = new Vector3f(0, -4, 0);
+        var above = new Vector3f(0, -3, 0);
+        assertTrue(plane.crossed(on, above));
+        assertTrue(plane.crossed(above, on));
+        assertTrue(plane.crossed(below, above));
+        assertFalse(plane.crossed(below, on));
+        assertFalse(plane.crossed(on, below));
+        assertFalse(plane.crossed(above, above));
+    }
+
     @Test
     void clampsOnlyAfterTheRoundedFrameReachesTheMolangCount() {
         assertEquals(2F, ParticleMath.frame(1, 2, 2.5F, 2, false, false));

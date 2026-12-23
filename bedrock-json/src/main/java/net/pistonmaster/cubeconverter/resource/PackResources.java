@@ -310,7 +310,7 @@ public final class PackResources {
     public <T> T texture(String name, BiFunction<Layer, String, T> reader) {
         for (int i = layers.size() - 1; i >= 0; i--) {
             var layer = layers.get(i);
-            String path = layer.files.resolvePath(name, "png", "jpg", "tga");
+            String path = layer.files.resolveTexture(name);
             if (path == null) continue;
             T result = reader.apply(layer, path);
             if (result != null) return result;

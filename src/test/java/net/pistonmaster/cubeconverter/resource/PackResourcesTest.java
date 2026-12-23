@@ -250,6 +250,16 @@ class PackResourcesTest {
     }
 
     @Test
+    void resolvesTexturesByLayerThenBedrockExtensionPriority() {
+        var base = PackFiles.of(Map.of("a.png", bytes("png"), "a.tga", bytes("tga"), "a.jpg", bytes("jpg")));
+        assertEquals("a.tga", resources(base).texture("a").path());
+        assertEquals("a.png", resources(base).texture("a.png").path());
+        var top = PackFiles.of(Map.of("a.jpeg", bytes("jpeg"), "b.jpg", bytes("short"), "b.jpeg", bytes("long")));
+        assertEquals("a.jpeg", resources(base, top).texture("a").path());
+        assertEquals("b.jpg", resources(top).texture("b").path());
+    }
+
+    @Test
     void selectsFilesByLayerBeforeFormatAndPreservesTheOriginalPath() {
         var packs = resources(PackFiles.of(Map.of("sounds/test.fsb", bytes("base"), "font/glyph_AF.png", bytes("old"))),
                 PackFiles.of(Map.of("sounds/test.ogg", bytes("top"), "font/glyph_af.png", bytes("new"))));
@@ -301,6 +311,12 @@ class PackResourcesTest {
         assertEquals(List.of("animation.a", "animation.b"), List.copyOf(packs.animations().clips().values().keySet()));
         assertEquals(1, problems.size());
         assertTrue(problems.get(0).cause().getMessage().contains("bad"));
+    }
+
+    @Test
+    void translatesEscapedLanguageBytesWithoutCorruptingSupplementaryCharacters() {
+        var table = new LanguageTable(LanguageFile.parse(new byte[]{(byte) 0xFE, '=', (byte) 0xFF, '%', 's'}).translations());
+        assertEquals("\uDCFF\uD800\uDC80\uDC81", table.translate("\uDCFE", List.of("\uD800\uDC80\uDC81")));
     }
 
     @Test

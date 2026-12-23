@@ -9,6 +9,9 @@ import java.util.Objects;
  * Values are shared by reference. Replace a value with put instead of mutating it in place.
  */
 public interface PackFiles<T> {
+    /** Bedrock short-name lookup order within one pack, including actor texture references. */
+    List<String> TEXTURE_EXTENSIONS = List.of("tga", "png", "jpg", "jpeg");
+
     T get(String path);
     boolean contains(String path);
     List<String> files();
@@ -24,6 +27,10 @@ public interface PackFiles<T> {
 
     default List<String> shallowFiles(String prefix, String extension) {
         return files(prefix, extension).stream().filter(path -> path.indexOf('/', prefix.length()) < 0).toList();
+    }
+
+    default String resolveTexture(String name) {
+        return resolvePath(name, TEXTURE_EXTENSIONS.toArray(String[]::new));
     }
 
     /** Prefer an exact match, then try the supplied extensions in order. */

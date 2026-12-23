@@ -30,6 +30,7 @@ import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
+import org.joml.Vector3fc;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,7 +52,18 @@ public record ParticleComponents(JsonObject components) {
     public record Parametric(List<Expression> position, List<Expression> direction, Expression rotation) {
         public static Parametric read(JsonObject value) { return PARAMETRIC.decoder().decode(value); }
     }
-    public record Plane(float a, float b, float c, float d) {}
+    public record Plane(float a, float b, float c, float d) {
+        /** Bedrock assigns points on the plane to the nonpositive side. */
+        public boolean crossed(Vector3fc previous, Vector3fc current) {
+            float before = evaluate(previous);
+            float after = evaluate(current);
+            return before <= 0 && after > 0 || before > 0 && after <= 0;
+        }
+
+        private float evaluate(Vector3fc point) {
+            return a * point.x() + b * point.y() + c * point.z() + d;
+        }
+    }
     public record Trigger(String event, float minimumSpeed) {}
     public record Collision(Expression enabled, float drag, float restitution, float radius,
                             boolean expireOnContact, List<Trigger> events) {
