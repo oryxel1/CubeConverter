@@ -38,8 +38,7 @@ public interface PackFiles<T> {
 
     /** Expose a directory as a pack. Writes stay local to the new view. */
     default PackFiles<T> rootedAt(String prefix) {
-        if (prefix.isEmpty()) return this;
-        if (!prefix.endsWith("/")) throw new IllegalArgumentException("Expected a directory prefix");
+        if (!prefix.isEmpty() && !prefix.endsWith("/")) throw new IllegalArgumentException("Expected a directory prefix");
         return new PackOverlay<>(this, prefix);
     }
 

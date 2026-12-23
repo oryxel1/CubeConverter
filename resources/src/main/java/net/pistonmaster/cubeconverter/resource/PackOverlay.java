@@ -50,8 +50,4 @@ final class PackOverlay<T> implements PackFiles<T> {
         edits.put(path, value);
         return existed;
     }
-
-    PackFiles<T> effectiveSource() {
-        return edits.isEmpty() && prefix.isEmpty() ? base : this;
-    }
 }

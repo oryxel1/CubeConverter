@@ -13,7 +13,7 @@ public final class PackView<T> implements PackFiles<T> {
     }
 
     @Override public String selectedSubpack() { return layout.folder(); }
-    @Override public PackFiles<T> source() { return overlay.effectiveSource(); }
+    @Override public PackFiles<T> source() { return overlay; }
     @Override public T get(String path) { return layout.get(path, overlay::get); }
 
     @Override public boolean contains(String path) {

@@ -29,6 +29,7 @@ public final class BedrockResourcePack<T> {
 
     public PackFiles<T> files() { return files; }
     public PackManifestReader.Document manifest() { return manifest; }
+    public PackManifest graph() { return graph; }
     public PackManifest.Id id() { return graph.id(); }
     public List<PackManifest.Id> dependencies() { return graph.dependencies(); }
     public Map<String, String> subpacks() { return subpacks; }

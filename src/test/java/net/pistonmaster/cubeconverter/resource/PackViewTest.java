@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +17,19 @@ class PackViewTest {
              "dependencies":[{"uuid":"00000000-0000-0000-0000-000000000002","version":[2,0,0]}],
              "subpacks":[{"folder_name":"high","name":"High"}]}
             """;
+
+    @Test void rootAndVariantWritesStayLocalAndExportsRemainLive() {
+        var files = new HashMap<>(Map.of("manifest.json", MANIFEST, "a", "base"));
+        var pack = BedrockResourcePack.open(PackFiles.of(files), text -> JsonParser.parseString(text).getAsJsonObject());
+        pack.files().put("a", "decoded");
+        assertEquals("base", files.get("a"));
+        var view = pack.select("high");
+        var export = view.source();
+        assertEquals("decoded", view.get("a"));
+        view.put("a", "edited");
+        assertEquals("edited", export.get("subpacks/high/a"));
+        assertFalse(pack.files().contains("subpacks/high/a"));
+    }
 
     @Test void wrappedPackOnlyReadsTheManifestUntilAnAssetIsRequested() {
         var entries = Map.of("dir/pack_manifest.json", MANIFEST, "outside", "ignore",

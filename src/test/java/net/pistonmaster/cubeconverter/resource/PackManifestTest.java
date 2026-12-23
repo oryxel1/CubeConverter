@@ -10,6 +10,21 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PackManifestTest {
+    @Test void serverOrderKeepsPriorityAndOnlyRequiresNegotiatedDependencies() {
+        var a = new PackManifest.Id(new UUID(0, 1), "1");
+        var b = new PackManifest.Id(new UUID(0, 2), "1");
+        var c = new PackManifest.Id(new UUID(0, 3), "1");
+        var base = new PackManifest(a, List.of());
+        var child = new PackManifest(b, List.of(a, a, b, new PackManifest.Id(c.uuid(), "2")));
+        var unrelated = new PackManifest(c, List.of());
+        assertEquals(List.of(child, base, unrelated),
+                PackManifest.orderTopToBottom(List.of(base, child, unrelated), pack -> pack));
+        assertEquals(List.of(unrelated, child),
+                PackManifest.orderTopToBottom(List.of(unrelated, child), pack -> pack));
+        assertThrows(IllegalStateException.class, () -> PackManifest.orderTopToBottom(
+                List.of(new PackManifest(a, List.of(b)), child), pack -> pack));
+    }
+
     @Test void ordersLongDependencyChainsWithoutARecursionLimit() {
         var packs = new ArrayList<PackManifest>();
         List<PackManifest.Id> dependencies = List.of();
