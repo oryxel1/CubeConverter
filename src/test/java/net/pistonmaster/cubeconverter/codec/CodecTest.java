@@ -36,9 +36,9 @@ class CodecTest {
         var document = json("""
                 {"names":["a","A"],"sizes":[2,-1]}
                 """);
-        var names = STRING.distinctBy(String::toLowerCase).required("names").tryDecode(document);
-        var sizes = INT.positive().list().required("sizes").tryDecode(document);
-        var result = names.combine(sizes, (keys, values) -> Map.entry(keys, values));
+        var names = STRING.distinctBy(String::toLowerCase).required("names");
+        var sizes = INT.positive().list().required("sizes");
+        var result = JsonDecoder.accumulating(names, sizes, Map::entry).decode(document);
         assertNull(result.value());
         assertEquals(List.of("$.names[1]", "$.sizes[1]"), result.errors().stream().map(Diagnostic::path).toList());
     }

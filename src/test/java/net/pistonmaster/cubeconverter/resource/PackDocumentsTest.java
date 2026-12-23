@@ -3,6 +3,7 @@ package net.pistonmaster.cubeconverter.resource;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.animation.Expression;
 import net.pistonmaster.cubeconverter.particle.ParticleComponents;
 import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 import org.junit.jupiter.api.Test;
@@ -12,12 +13,23 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PackDocumentsTest {
     private static JsonObject json(String value) {
         return JsonParser.parseString(value).getAsJsonObject();
+    }
+
+    @Test void skippedSkinEntriesRetainTheirOriginalSlotsAndCapeBasenames() {
+        var pack = SkinPack.read(json("""
+                {"localization_name":"pack","skins":[false,{"localization_name":"one","cape":"folder/cape.png"}]}
+                """), Map.of("skin.pack.one", "First"));
+        var skin = pack.skins().get(0);
+        assertEquals(1, skin.index());
+        assertEquals("First", skin.name());
+        assertEquals("cape.png", skin.cape());
     }
 
     @Test void modulesDoNotBecomePackDependencies() {
@@ -77,9 +89,9 @@ class PackDocumentsTest {
                  "minecraft:particle_motion_parametric":{"relative_position":[0,"v.height",0]},
                  "minecraft:particle_kill_plane":[0,1,0,-1],"minecraft:particle_expire_if_in_blocks":["water"]}
                 """));
-        assertEquals("v.rate", components.rates().get(0).spawnRate().getAsString());
-        assertEquals(17, components.rates().get(1).count().getAsInt());
-        assertEquals("v.height", components.parametric().position().getAsJsonArray().get(1).getAsString());
+        assertEquals(new Expression.Script("v.rate"), components.rates().get(0).spawnRate());
+        assertEquals(new Expression.Constant(17), components.rates().get(1).count());
+        assertEquals(new Expression.Script("v.height"), components.parametric().position().get(1));
         assertEquals(-1, components.killPlane().d());
         assertEquals(List.of("water"), components.expireInBlocks());
     }
@@ -123,7 +135,7 @@ class PackDocumentsTest {
         }
         var smoke = ParticleDefinition.read(sample(pack, "particles/campfire_smoke.json")).parsedComponents();
         assertEquals(.25F, smoke.collision().radius());
-        assertEquals(3, smoke.dynamic().acceleration().getAsJsonArray().size());
+        assertEquals(3, smoke.dynamic().acceleration().size());
         var biomeDoc = sample(pack, "biomes/plains.client_biome.json");
         var biome = ClientBiome.read(biomeDoc);
         var version = biomeDoc.get("format_version").getAsString();

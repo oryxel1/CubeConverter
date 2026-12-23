@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodec.Preserved;
-import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
@@ -38,21 +37,20 @@ final class JavaItemReader {
     private final Map<Bone, JsonObject> metadata = new IdentityHashMap<>();
 
     static JavaItemModel read(final JsonObject source) {
-        var header = HEADER.decode(source);
+        var document = DOCUMENT.decode(source);
+        var header = document.header();
         var item = JavaItemModel.withTextures(header.textures(), header.size());
         header.display().forEach(item.display()::add);
-        item.imported.omitEmptyElements = !source.has("elements");
-        item.imported.omitEmptyGroups = !source.has("groups");
-        var input = JsonInput.root(source);
-        item.imported.properties = input.raw("display") instanceof JsonObject
-                ? input.remainder("elements", "groups", "display") : input.remainder("elements", "groups");
-        final JsonArray elements = source.has("elements") ? source.getAsJsonArray("elements") : new JsonArray();
+        item.imported.omitEmptyElements = document.omitElements();
+        item.imported.omitEmptyGroups = document.omitGroups();
+        item.imported.properties = document.properties();
+        var elements = document.elements();
         final Set<Integer> grouped = new HashSet<>();
-        for (var group : input.get("groups", GROUPS, List.of()))
+        for (var group : document.groups())
             item.imported.attach(item, group, elements, grouped, null);
         final Bone root = new Bone("root", Vec3.zero(), Vec3.zero());
         for (int i = 0; i < elements.size(); i++) {
-            if (!grouped.contains(i)) add(item, root, i, elements.get(i).getAsJsonObject());
+            if (!grouped.contains(i)) add(item, root, i, elements.get(i));
         }
         if (!root.getCubes().isEmpty()) item.bones().add(root);
         if (item.imported.properties.get("textures") instanceof JsonObject bindings) {
@@ -63,7 +61,7 @@ final class JavaItemReader {
         return item;
     }
 
-    private Bone attach(JavaItemModel item, Group group, JsonArray elements, Set<Integer> grouped, Bone owner) {
+    private Bone attach(JavaItemModel item, Group group, List<Element> elements, Set<Integer> grouped, Bone owner) {
         Bone parent = new Bone(group.name(), group.origin(), Vec3.zero());
         if (owner != null) parent.setParent(owner.getName());
         item.bones().add(parent);
@@ -75,7 +73,7 @@ final class JavaItemReader {
                 nested.computeIfAbsent(parent, key -> new ArrayList<>()).add(new Child(bone, i));
             } else if (child instanceof Reference ref && ref.index() >= 0 && ref.index() < elements.size()
                     && grouped.add(ref.index())) {
-                add(item, parent, ref.index(), elements.get(ref.index()).getAsJsonObject());
+                add(item, parent, ref.index(), elements.get(ref.index()));
                 slots.put(parent.getCubes().get(ref.index()), i);
             }
         }
@@ -132,8 +130,7 @@ final class JavaItemReader {
         return result;
     }
 
-    private static void add(JavaItemModel item, Bone parent, int index, JsonObject element) {
-        var definition = DEFINITION.decode(element, "elements[" + index + "]");
+    private static void add(JavaItemModel item, Bone parent, int index, Element definition) {
         var saved = definition.bounds();
         var bounds = saved.value();
         var from = bounds.from();
@@ -146,8 +143,8 @@ final class JavaItemReader {
         var references = new EnumMap<Direction, TextureReference>(Direction.class);
         definition.faces().forEach((direction, face) -> {
             if (face == null) return;
-            if (face.texture() instanceof JsonPrimitive texture && texture.isString()) {
-                var reference = TextureReference.CODEC.decode(texture);
+            var reference = face.texture();
+            if (reference != null) {
                 references.put(direction, reference);
                 if (reference instanceof TextureReference.Material material && textures != null
                         && textures.get(material.key()) instanceof JsonPrimitive binding) {
@@ -155,10 +152,10 @@ final class JavaItemReader {
                     map.getMaterialInstances().put(direction, material.name());
                 }
             }
-            var uv = face.uv() instanceof JsonArray explicit ? item.uvCoordinates.decode(explicit)
+            var uv = face.uv() != null ? face.uv()
                     : pixels(defaultUv(direction, from, to), item.textureSize());
             map.getUvMap().put(direction, uv);
-            if (face.uv() == null) implicit.put(direction, uv.clone());
+            if (face.implicit()) implicit.put(direction, uv.clone());
             if (face.rotation() != null) map.getUvRotation().put(direction, face.rotation());
         });
         final Cube cube = new Cube(pose.pivot(), from.asBedrockPosition(size), size, pose.angles(), false, map);

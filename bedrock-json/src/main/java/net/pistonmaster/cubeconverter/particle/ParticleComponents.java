@@ -23,6 +23,8 @@ package net.pistonmaster.cubeconverter.particle;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.animation.Expression;
+import net.pistonmaster.cubeconverter.animation.ExpressionCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -34,22 +36,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static net.pistonmaster.cubeconverter.animation.ExpressionCodec.SCALAR;
+import static net.pistonmaster.cubeconverter.animation.ExpressionCodec.VEC3;
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
-/** Views of authored components. Expressions stay in the source tree until bound to a MoLang host. */
+/** Views of authored components. The host compiles scripts and supplies evaluation defaults. */
 public record ParticleComponents(JsonObject components) {
     public enum RateKind { INSTANT, STEADY, MANUAL }
-    public record Rate(RateKind kind, JsonElement count, JsonElement spawnRate, JsonElement maximum) {}
-    public record Initialization(JsonElement creation, JsonElement update, JsonElement render) {}
-    public record Spin(JsonElement rotation, JsonElement rotationRate) {}
-    public record Dynamic(JsonElement acceleration, JsonElement drag, JsonElement rotationAcceleration,
-                          JsonElement rotationDrag) {}
-    public record Parametric(JsonElement position, JsonElement direction, JsonElement rotation) {
+    public record Rate(RateKind kind, Expression count, Expression spawnRate, Expression maximum) {}
+    public record Initialization(Expression creation, Expression update, Expression render) {}
+    public record Spin(Expression rotation, Expression rotationRate) {}
+    public record Dynamic(List<Expression> acceleration, Expression drag, Expression rotationAcceleration,
+                          Expression rotationDrag) {}
+    public record Parametric(List<Expression> position, List<Expression> direction, Expression rotation) {
         public static Parametric read(JsonObject value) { return PARAMETRIC.decoder().decode(value); }
     }
     public record Plane(float a, float b, float c, float d) {}
     public record Trigger(String event, float minimumSpeed) {}
-    public record Collision(JsonElement enabled, float drag, float restitution, float radius,
+    public record Collision(Expression enabled, float drag, float restitution, float radius,
                             boolean expireOnContact, List<Trigger> events) {
         public static Collision read(JsonObject value) { return COLLISION.decoder().decode(value); }
     }
@@ -63,7 +67,7 @@ public record ParticleComponents(JsonObject components) {
 
     public static final ComponentType<Collision> COLLISION = new ComponentType<>("minecraft:particle_motion_collision",
             JsonCodec.object(
-                    JSON.optionalFieldOf("enabled", Collision::enabled),
+                    ExpressionCodec.FLAG.optionalFieldOf("enabled", Collision::enabled),
                     FLOAT.fieldOf("collision_drag", Collision::drag).defaulted(0F),
                     FLOAT.fieldOf("coefficient_of_restitution", Collision::restitution).defaulted(0F),
                     FLOAT.clamped(0F, .5F).fieldOf("collision_radius", Collision::radius).defaulted(0F),
@@ -73,26 +77,26 @@ public record ParticleComponents(JsonObject components) {
 
     public static final ComponentType<Dynamic> DYNAMIC = new ComponentType<>("minecraft:particle_motion_dynamic",
             JsonCodec.object(
-                    JSON.optionalFieldOf("linear_acceleration", Dynamic::acceleration),
-                    JSON.optionalFieldOf("linear_drag_coefficient", Dynamic::drag),
-                    JSON.optionalFieldOf("rotation_acceleration", Dynamic::rotationAcceleration),
-                    JSON.optionalFieldOf("rotation_drag_coefficient", Dynamic::rotationDrag),
+                    VEC3.optionalFieldOf("linear_acceleration", Dynamic::acceleration),
+                    SCALAR.optionalFieldOf("linear_drag_coefficient", Dynamic::drag),
+                    SCALAR.optionalFieldOf("rotation_acceleration", Dynamic::rotationAcceleration),
+                    SCALAR.optionalFieldOf("rotation_drag_coefficient", Dynamic::rotationDrag),
                     Dynamic::new));
 
     public static final ComponentType<Parametric> PARAMETRIC = new ComponentType<>("minecraft:particle_motion_parametric",
             JsonCodec.object(
-                    JSON.optionalFieldOf("relative_position", Parametric::position),
-                    JSON.optionalFieldOf("direction", Parametric::direction),
-                    JSON.optionalFieldOf("rotation", Parametric::rotation),
+                    VEC3.optionalFieldOf("relative_position", Parametric::position),
+                    VEC3.optionalFieldOf("direction", Parametric::direction),
+                    SCALAR.optionalFieldOf("rotation", Parametric::rotation),
                     Parametric::new));
 
     public static final ComponentType<Plane> KILL_PLANE = new ComponentType<>("minecraft:particle_kill_plane",
             JsonCodec.tuple(FLOAT, Plane::a, FLOAT, Plane::b, FLOAT, Plane::c, FLOAT, Plane::d, Plane::new));
 
     private static final JsonCodec<Initialization> INITIALIZATION = JsonCodec.object(
-            JSON.optionalFieldOf("creation_expression", Initialization::creation),
-            JSON.optionalFieldOf("per_update_expression", Initialization::update),
-            JSON.optionalFieldOf("per_render_expression", Initialization::render),
+            SCALAR.optionalFieldOf("creation_expression", Initialization::creation),
+            SCALAR.optionalFieldOf("per_update_expression", Initialization::update),
+            SCALAR.optionalFieldOf("per_render_expression", Initialization::render),
             Initialization::new);
 
     public static final ComponentType<Initialization> EMITTER_INITIALIZATION =
@@ -100,17 +104,17 @@ public record ParticleComponents(JsonObject components) {
     public static final ComponentType<Initialization> PARTICLE_INITIALIZATION =
             new ComponentType<>("minecraft:particle_initialization", INITIALIZATION);
     public static final ComponentType<Spin> SPIN = new ComponentType<>("minecraft:particle_initial_spin",
-            JsonCodec.object(JSON.optionalFieldOf("rotation", Spin::rotation),
-                    JSON.optionalFieldOf("rotation_rate", Spin::rotationRate), Spin::new));
+            JsonCodec.object(SCALAR.optionalFieldOf("rotation", Spin::rotation),
+                    SCALAR.optionalFieldOf("rotation_rate", Spin::rotationRate), Spin::new));
 
     private JsonInput input() { return new JsonInput(components, "$.particle_effect.components"); }
 
     public <T> T get(ComponentType<T> type) { return input().get(type.name(), type.decoder(), null); }
 
     private static final JsonDecoder<List<Rate>> RATES = JsonDecoder.variants(Map.of(
-            "minecraft:emitter_rate_instant", in -> new Rate(RateKind.INSTANT, in.raw("num_particles"), null, null),
-            "minecraft:emitter_rate_steady", in -> new Rate(RateKind.STEADY, null, in.raw("spawn_rate"), in.raw("max_particles")),
-            "minecraft:emitter_rate_manual", in -> new Rate(RateKind.MANUAL, null, null, in.raw("max_particles"))));
+            "minecraft:emitter_rate_instant", in -> new Rate(RateKind.INSTANT, in.get("num_particles", SCALAR, null), null, null),
+            "minecraft:emitter_rate_steady", in -> new Rate(RateKind.STEADY, null, in.get("spawn_rate", SCALAR, null), in.get("max_particles", SCALAR, null)),
+            "minecraft:emitter_rate_manual", in -> new Rate(RateKind.MANUAL, null, null, in.get("max_particles", SCALAR, null))));
 
     public List<Rate> rates() { return RATES.decode(input()); }
 
@@ -122,7 +126,11 @@ public record ParticleComponents(JsonObject components) {
         return value == null ? new Initialization(null, null, null) : value;
     }
 
-    public JsonElement initialSpeed() { return components.get("minecraft:particle_initial_speed"); }
+    public record Speed(List<Expression> values, boolean vector) {}
+    private static final JsonDecoder<Speed> SPEED = VEC3.map(values -> new Speed(values, true))
+            .when(JsonElement::isJsonArray, SCALAR.map(value -> new Speed(List.of(value), false)));
+
+    public Speed initialSpeed() { return input().get("minecraft:particle_initial_speed", SPEED, null); }
 
     public Spin spin() {
         var value = get(SPIN);
@@ -145,41 +153,24 @@ public record ParticleComponents(JsonObject components) {
     public enum Direction { CUSTOM, INWARDS, OUTWARDS }
     public enum Duration { ONCE, LOOPING, DEFAULT }
 
-    public record Shape(ShapeKind kind, JsonElement offset, JsonElement halfDimensions, JsonElement radius,
-                        JsonElement planeNormal, Direction direction, JsonElement vector, boolean surfaceOnly) {}
-    public record EmitterLifetime(Duration kind, boolean hasExpression, JsonElement activeTime, JsonElement sleepTime,
-                           JsonElement activation, JsonElement expiration) {}
-    public record ParticleLifetime(JsonElement maximum, JsonElement expiration) {}
+    public record Shape(ShapeKind kind, List<Expression> offset, List<Expression> halfDimensions, Expression radius,
+                        List<Expression> planeNormal, Direction direction, List<Expression> vector, boolean surfaceOnly) {}
+    public record EmitterLifetime(Duration kind, boolean hasExpression, Expression activeTime, Expression sleepTime,
+                           Expression activation, Expression expiration) {}
+    public record ParticleLifetime(Expression maximum, Expression expiration) {}
     public record LocalSpace(boolean position, boolean rotation, boolean velocity) {}
-    public record Billboard(JsonElement size, String facing, JsonElement direction, JsonElement uv,
-                            JsonElement uvSize, JsonElement textureWidth, JsonElement textureHeight,
-                            JsonElement flipbook) {}
-    public record Flipbook(JsonElement base, JsonElement size, JsonElement step, JsonElement maxFrame,
-                           JsonElement framesPerSecond, JsonElement stretch, JsonElement loop) {
-        public static final JsonCodec<Flipbook> CODEC = JsonCodec.object(
-                JSON.optionalFieldOf("base_UV", Flipbook::base),
-                JSON.optionalFieldOf("size_UV", Flipbook::size),
-                JSON.optionalFieldOf("step_UV", Flipbook::step),
-                JSON.optionalFieldOf("max_frame", Flipbook::maxFrame),
-                JSON.optionalFieldOf("frames_per_second", Flipbook::framesPerSecond),
-                JSON.optionalFieldOf("stretch_to_lifetime", Flipbook::stretch),
-                JSON.optionalFieldOf("loop", Flipbook::loop), Flipbook::new);
-
-        public static Flipbook read(JsonObject value) { return CODEC.decode(value); }
-    }
-
-    public record Stop(float time, JsonElement color) {}
-    public record Tint(List<Stop> stops, JsonElement interpolant) {
+    public record Stop(float time, List<Expression> color) {}
+    public record Tint(List<Stop> stops, Expression interpolant) {
         private static final JsonDecoder<List<Stop>> GRADIENT = Timeline.ordered(
-                BedrockCodecs.FLOAT_KEY, JSON, (key, time, value) -> new Stop(time, value))
+                BedrockCodecs.FLOAT_KEY, ExpressionCodec.COLOR, (key, time, value) -> new Stop(time, value))
                 .when(JsonElement::isJsonObject, in -> {
                     int span = Math.max(1, in.array().size() - 1);
-                    return JSON.indexedList((i, value) -> new Stop((float) i / span, value)).decode(in);
+                    return ExpressionCodec.COLOR.indexedList((i, value) -> new Stop((float) i / span, value)).decode(in);
                 }).validate(stops -> !stops.isEmpty(), "Missing tint gradient");
 
         public static final JsonDecoder<Tint> DECODER = JsonDecoder.recordOf(
-                GRADIENT.required("gradient"), JSON.optional("interpolant"), Tint::new)
-                .when(JsonElement::isJsonObject, in -> new Tint(List.of(new Stop(0, in.value())), null));
+                GRADIENT.required("gradient"), SCALAR.optional("interpolant"), Tint::new)
+                .when(JsonElement::isJsonObject, in -> new Tint(List.of(new Stop(0, ExpressionCodec.COLOR.decode(in))), null));
 
         public static Tint read(JsonElement color) { return DECODER.decode(color); }
     }
@@ -199,12 +190,12 @@ public record ParticleComponents(JsonObject components) {
         return SHAPE.decode(input());
     }
 
-    private record Emission(Direction mode, JsonElement vector) {}
+    private record Emission(Direction mode, List<Expression> vector) {}
 
     private static JsonDecoder<Shape> shapeDecoder(ShapeKind kind) {
         boolean point = kind == ShapeKind.POINT || kind == ShapeKind.CUSTOM;
         var fallback = new Emission(point ? Direction.CUSTOM : Direction.OUTWARDS, null);
-        var direction = JSON.map(value -> new Emission(Direction.CUSTOM, value)).when(JsonElement::isJsonArray,
+        var direction = VEC3.map(value -> new Emission(Direction.CUSTOM, value)).when(JsonElement::isJsonArray,
                 in -> {
                     if (point) throw in.expected("direction vector");
                     return switch (STRING.decode(in)) {
@@ -213,17 +204,17 @@ public record ParticleComponents(JsonObject components) {
                         default -> throw in.expected("inwards or outwards");
                     };
                 });
-        var dimensions = kind == ShapeKind.BOX ? JSON.required("half_dimensions") : JSON.optional("half_dimensions");
+        var dimensions = kind == ShapeKind.BOX ? VEC3.required("half_dimensions") : VEC3.optional("half_dimensions");
         return JsonDecoder.object(in -> {
             var emission = in.get("direction", direction, fallback);
-            return new Shape(kind, in.raw("offset"), dimensions.decode(in), in.raw("radius"),
-                    in.raw("plane_normal"), emission.mode, emission.vector, in.flag("surface_only"));
+            return new Shape(kind, in.get("offset", VEC3, null), dimensions.decode(in), in.get("radius", SCALAR, null),
+                    in.get("plane_normal", ExpressionCodec.NORMAL, null), emission.mode, emission.vector, in.flag("surface_only"));
         });
     }
 
-    private record Interval(Duration kind, JsonElement active, JsonElement sleep) {
+    private record Interval(Duration kind, Expression active, Expression sleep) {
         static JsonDecoder<Interval> decoder(Duration kind) {
-            return in -> new Interval(kind, in.raw("active_time"), in.raw("sleep_time"));
+            return in -> new Interval(kind, in.get("active_time", SCALAR, null), in.get("sleep_time", SCALAR, null));
         }
     }
 
@@ -232,16 +223,16 @@ public record ParticleComponents(JsonObject components) {
             "minecraft:emitter_lifetime_looping", Interval.decoder(Duration.LOOPING)),
             () -> new Interval(Duration.DEFAULT, null, null));
 
-    private record LifetimeExpressions(JsonElement activation, JsonElement expiration) {}
+    private record LifetimeExpressions(Expression activation, Expression expiration) {}
 
     private static final JsonDecoder<LifetimeExpressions> EXPRESSIONS = JsonDecoder.recordOf(
-            JSON.optional("activation_expression"), JSON.optional("expiration_expression"), LifetimeExpressions::new);
+            SCALAR.optional("activation_expression"), SCALAR.optional("expiration_expression"), LifetimeExpressions::new);
     public static final JsonDecoder<EmitterLifetime> EMITTER_LIFETIME = JsonDecoder.recordOf(INTERVAL,
             EXPRESSIONS.optional("minecraft:emitter_lifetime_expression"), (duration, expressions) ->
                     new EmitterLifetime(duration.kind, expressions != null, duration.active, duration.sleep,
                             expressions == null ? null : expressions.activation, expressions == null ? null : expressions.expiration));
     public static final JsonDecoder<ParticleLifetime> PARTICLE_LIFETIME = JsonDecoder.recordOf(
-            JSON.optional("max_lifetime"), JSON.optional("expiration_expression"), ParticleLifetime::new);
+            SCALAR.optional("max_lifetime"), SCALAR.optional("expiration_expression"), ParticleLifetime::new);
 
     public EmitterLifetime emitterLifetime() { return EMITTER_LIFETIME.decode(input()); }
 
@@ -254,11 +245,7 @@ public record ParticleComponents(JsonObject components) {
         return new LocalSpace(in.flag("position"), in.flag("rotation"), in.flag("velocity"));
     }
 
-    public static final JsonDecoder<Billboard> BILLBOARD = JsonDecoder.object(in -> {
-        var uv = in.objectOrEmpty("uv");
-        return new Billboard(in.raw("size"), in.text("facing_camera_mode"), in.raw("direction"),
-                uv.raw("uv"), uv.raw("uv_size"), uv.raw("texture_width"), uv.raw("texture_height"), uv.raw("flipbook"));
-    });
-
-    public static Billboard billboard(JsonObject value) { return BILLBOARD.decode(value); }
+    public ParticleBillboard billboard() {
+        return ParticleBillboard.DECODER.decode(input().objectOrEmpty("minecraft:particle_appearance_billboard"));
+    }
 }

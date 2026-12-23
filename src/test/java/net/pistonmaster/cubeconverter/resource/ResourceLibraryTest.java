@@ -2,6 +2,9 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.animation.AnimationController;
+import net.pistonmaster.cubeconverter.codec.CodecException;
+import net.pistonmaster.cubeconverter.codec.FormatVersion;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,6 +16,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class ResourceLibraryTest {
     private static JsonObject json(String source) {
         return JsonParser.parseString(source).getAsJsonObject();
+    }
+
+    @Test void namedReadersRetainDocumentVersionsAndIgnoreUnselectedBrokenControllers() {
+        var manifest = new PackManifest(new PackManifest.Id(new UUID(0, 1), "1"), List.of());
+        var document = json("""
+                {"format_version":"1.18.10","custom":{"entry":{}},
+                 "animation_controllers":{"good":{"states":{"idle":{}}},"bad":{"states":{}}}}
+                """);
+        var version = ResourceLibrary.ResourceSchema.named("custom", in -> in.context().formatVersion());
+        var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, Map.of("actors.json", document))),
+                List.of(version));
+        document.addProperty("format_version", "1.0.0");
+        assertEquals(new FormatVersion(1, 18, 10), library.get(version, "entry").orElseThrow());
+        var reader = ResourceLibrary.controllers(new AnimationController.Limits(1, 0, 0, 0));
+        assertEquals("idle", library.get(reader, "good").orElseThrow().initial());
+        assertEquals("actors.json.states", assertThrows(CodecException.class,
+                () -> library.get(reader, "bad")).diagnostic().path());
     }
 
     @Test void overlaysByFileBeforeResolvingGeometryAndDetachesLookups() {

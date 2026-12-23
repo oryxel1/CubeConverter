@@ -4,14 +4,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.Builder;
 import lombok.Singular;
+import net.pistonmaster.cubeconverter.animation.MolangCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.render.SurfaceRules;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-
-import static net.pistonmaster.cubeconverter.util.GsonUtil.*;
 
 @Builder(builderMethodName = "")
 public record BedrockRenderController(String identifier,
@@ -68,7 +67,7 @@ public record BedrockRenderController(String identifier,
             values = List.copyOf(values);
         }
 
-        public static final JsonDecoder<List<Array>> DECODER = JsonDecoder.of(in -> arrayToList(in.array()))
+        public static final JsonDecoder<List<Array>> DECODER = MolangCodecs.SEQUENCE
                 .entries(JsonElement::isJsonArray, Array::new);
 
         public static List<Array> parse(JsonObject object) {

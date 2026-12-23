@@ -8,12 +8,11 @@ import net.pistonmaster.cubeconverter.animation.BoneTrack.Frame;
 import net.pistonmaster.cubeconverter.animation.BoneTrack.Rotations;
 import net.pistonmaster.cubeconverter.animation.BoneTrack.Step;
 import net.pistonmaster.cubeconverter.animation.BoneTrack.Value;
-import net.pistonmaster.cubeconverter.codec.CodecException;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
-import net.pistonmaster.cubeconverter.codec.Timeline;
+import net.pistonmaster.cubeconverter.codec.KeyframeCodec;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.List;
@@ -32,35 +31,22 @@ public final class BoneTrackReader {
     }
 
     private static BoneTrack parse(JsonInput bone, int maxKeys, float maxTime) {
-        var relative = bone.object().getAsJsonObject("relative_to");
-        if (relative != null && (relative.size() != 1 || !relative.has("rotation")
-                || !"entity".equals(relative.get("rotation").getAsString())))
-            throw new IllegalArgumentException("Invalid relative rotation");
+        var relative = bone.get("relative_to", JsonCodecs.TEXT.singletonEntry(
+                (key, value) -> key.equals("rotation") && value.equals("entity"))
+                .validate(Boolean::booleanValue, "Invalid relative rotation"), false);
         return new BoneTrack(channel(bone.field("position"), 0, false, maxKeys, maxTime),
                 channel(bone.field("rotation"), 0, true, maxKeys, maxTime),
-                channel(bone.field("scale"), 1, false, maxKeys, maxTime), relative != null);
+                channel(bone.field("scale"), 1, false, maxKeys, maxTime), relative);
     }
 
     private static Channel channel(JsonInput source, int fallback, boolean rotation, int limit, float maxTime) {
         if (limit < 1 || !(maxTime >= 0)) throw new IllegalArgumentException("Invalid channel limits");
-        if (!(source.value() instanceof JsonObject)) {
-            var constant = value(source, fallback, rotation);
-            return new Channel(List.of(new Frame(0, constant, constant, false)));
-        }
-        return new Channel(Timeline.<Frame>frames(BedrockCodecs.TIME,
-                time -> item -> frame(item, time, fallback, rotation), limit, maxTime).decode(source));
-    }
-
-    private static Frame frame(JsonInput item, float time, float fallback, boolean rotation) {
-        if (!(item.value() instanceof JsonObject key)) {
-            var value = value(item, fallback, rotation);
-            return new Frame(time, value, value, false);
-        }
-        if (!key.has("pre") && !key.has("post")) throw new CodecException(item.path(), "Empty keyframe");
-        var pre = value(item.field(key.has("pre") ? "pre" : "post"), fallback, rotation);
-        var post = key.has("pre") && key.has("post") ? value(item.field("post"), fallback, rotation) : pre;
-        String mode = item.get("lerp_mode", BedrockCodecs.INTERPOLATION, "linear");
-        return new Frame(time, pre, post, mode.equals("catmullrom"));
+        var frames = new KeyframeCodec<Value, String>(input -> value(input, fallback, rotation),
+                BedrockCodecs.INTERPOLATION, "linear");
+        KeyframeCodec.Factory<Value, String, Frame> make = (time, pre, post, mode) ->
+                new Frame(time, pre, post, mode.equals("catmullrom"));
+        if (!(source.value() instanceof JsonObject)) return new Channel(List.of(frames.frame(0, make).decode(source)));
+        return new Channel(frames.timeline(BedrockCodecs.TIME, limit, maxTime, make).decode(source));
     }
 
     private static final JsonDecoder<Step> STEP = ExpressionReader.CODEC.singletonEntry(

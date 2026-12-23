@@ -7,7 +7,6 @@ import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
-import net.pistonmaster.cubeconverter.util.GsonUtil;
 
 import java.util.List;
 import java.util.function.BiFunction;
@@ -27,14 +26,17 @@ public final class MolangCodecs {
         return value instanceof JsonPrimitive primitive && primitive.isString();
     }
 
-    public static final JsonDecoder<List<String>> SCRIPT = in -> {
-        if (string(in.value())) return List.of(in.value().getAsString());
-        if (!(in.value() instanceof JsonArray)) return List.of();
-        return JsonCodecs.STRING.listWhere(MolangCodecs::string).decode(in);
-    };
+    public static final JsonDecoder<List<String>> SCRIPT = JsonCodecs.STRING.map(List::of)
+            .when(MolangCodecs::string, JsonCodecs.STRING.listWhere(MolangCodecs::string)
+                    .when(JsonArray.class::isInstance, in -> List.of()));
 
-    public static final JsonDecoder<List<String>> INITIALIZE = in ->
-            in.value() instanceof JsonArray array ? GsonUtil.arrayToList(array) : SCRIPT.decode(in);
+    public static final JsonDecoder<List<String>> SEQUENCE = EXPRESSION.listWhere(value -> !value.isJsonObject());
+    public static final JsonDecoder<List<String>> INITIALIZE = SEQUENCE.when(JsonArray.class::isInstance, SCRIPT);
+
+    public static <T> JsonDecoder<List<T>> assignments(BiFunction<String, String, T> make, boolean primitivesOnly) {
+        return JsonDecoder.flatten(EXPRESSION.entries(value -> !primitivesOnly || value.isJsonPrimitive(), make)
+                .when(JsonElement::isJsonObject, in -> List.of()));
+    }
 
     public static <T> JsonDecoder<List<T>> bindings(BiFunction<String, String, T> create, boolean primitivesOnly) {
         var entries = EXPRESSION.entries(value -> !primitivesOnly || value.isJsonPrimitive(), create);

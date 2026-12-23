@@ -45,10 +45,6 @@ final class JavaItemFormat {
             JsonCodecs.JSON.optionalFieldOf("texture", Face::texture),
             ROTATION.optionalFieldOf("rotation", Face::rotation), Face::new);
 
-    private static final JsonDecoder<Map<Direction, Face>> FACES = FACE
-            .when(JsonElement::isJsonObject, in -> null)
-            .enumMap(Direction.class, side -> side.name().toLowerCase(Locale.ROOT));
-
     sealed interface Member permits Group, Reference {}
     record Reference(int index) implements Member {}
     record Group(String name, Vec3 origin, JsonObject fields, List<Member> children) implements Member {}
@@ -130,17 +126,39 @@ final class JavaItemFormat {
         }, in -> new Rotation(new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")))
                 .owning("angle", "axis", "x", "y", "z");
 
-        static final ObjectCodec<Pose> CODEC = JsonCodec.object(
-                PIVOT.fieldOf("origin", Pose::pivot).defaultFrom(() -> new Vec3(0, 8, 0)),
-                ROTATION.inlineOf(pose -> new Rotation(pose.angles, pose.axis)),
+        private static final ObjectCodec<Vec3> ORIGIN = JsonCodec.object(
+                PIVOT.<Vec3>fieldOf("origin", value -> value).defaultFrom(() -> new Vec3(0, 8, 0)), value -> value);
+
+        static final ObjectCodec<Pose> CODEC = ORIGIN.and(ROTATION, Pose::pivot,
+                pose -> new Rotation(pose.angles, pose.axis),
                 (pivot, rotation) -> new Pose(pivot, rotation.angles, rotation.axis));
     }
 
     static final JsonCodec<Preserved<Bounds>> ELEMENT = BOUNDS.preservingUnknown();
 
-    record Element(Preserved<Bounds> bounds, Pose pose, Map<Direction, Face> faces) {}
+    record Surface(Float[] uv, boolean implicit, TextureReference texture, Float rotation) {}
+    record Element(Preserved<Bounds> bounds, Pose pose, Map<Direction, Surface> faces) {}
+    record Document(Header header, List<Element> elements, List<Group> groups, JsonObject properties,
+                    boolean omitElements, boolean omitGroups) {}
 
-    static final JsonDecoder<Element> DEFINITION = JsonDecoder.recordOf(
-            ELEMENT, in -> Pose.CODEC.decode(in.objectOrEmpty("rotation")),
-            FACES.defaulted("faces", Map.of()), Element::new);
+    private static JsonDecoder<Element> element(Vec2 size) {
+        var coordinates = UV.bind(size);
+        var texture = TextureReference.REFERENCES.codec().when(
+                value -> value instanceof JsonPrimitive p && p.isString(), in -> null);
+        JsonDecoder<Surface> surface = in -> new Surface(
+                in.raw("uv") instanceof JsonArray ? in.get("uv", coordinates) : null,
+                !in.has("uv"), in.get("texture", texture, null), in.get("rotation", ROTATION, null));
+        var faces = surface.when(JsonElement::isJsonObject, in -> null)
+                .enumMap(Direction.class, side -> side.name().toLowerCase(Locale.ROOT));
+        return JsonDecoder.recordOf(ELEMENT, in -> Pose.CODEC.decode(in.objectOrEmpty("rotation")),
+                faces.defaulted("faces", Map.of()), Element::new);
+    }
+
+    static final JsonDecoder<Document> DOCUMENT = JsonDecoder.object(in -> {
+        var header = HEADER.decode(in);
+        var properties = in.raw("display") instanceof JsonObject
+                ? in.remainder("elements", "groups", "display") : in.remainder("elements", "groups");
+        return new Document(header, in.list("elements", element(header.size())), in.get("groups", GROUPS, List.of()),
+                properties, !in.has("elements"), !in.has("groups"));
+    });
 }

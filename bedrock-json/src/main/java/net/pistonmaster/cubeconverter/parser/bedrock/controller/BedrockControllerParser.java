@@ -60,15 +60,11 @@ public class BedrockControllerParser {
                 .build();
     }
 
-    private static final JsonDecoder<List<String>> TEXTURES = MolangCodecs.EXPRESSION.listWhere(value -> !value.isJsonObject());
-
-    private static final JsonDecoder<List<BedrockRenderController.MaterialAssignment>> MATERIALS = JsonDecoder.flatten(
-            MolangCodecs.EXPRESSION.entries(BedrockRenderController.MaterialAssignment::new)
-                    .when(JsonElement::isJsonObject, in -> List.of()));
-
-    private static final JsonDecoder<List<BedrockRenderController.BoneVisibility>> VISIBILITY = JsonDecoder.flatten(
-            MolangCodecs.EXPRESSION.entries(JsonElement::isJsonPrimitive, BedrockRenderController.BoneVisibility::new)
-                    .when(JsonElement::isJsonObject, in -> List.of()));
+    private static final JsonDecoder<List<String>> TEXTURES = MolangCodecs.SEQUENCE;
+    private static final JsonDecoder<List<BedrockRenderController.MaterialAssignment>> MATERIALS =
+            MolangCodecs.assignments(BedrockRenderController.MaterialAssignment::new, false);
+    private static final JsonDecoder<List<BedrockRenderController.BoneVisibility>> VISIBILITY =
+            MolangCodecs.assignments(BedrockRenderController.BoneVisibility::new, true);
 
     private static final JsonDecoder<Boolean> FLAG = in -> in.value().isJsonPrimitive() ? in.value().getAsBoolean() : null;
 
