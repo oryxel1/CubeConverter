@@ -25,7 +25,18 @@ import java.util.function.Function;
 public class BedrockGeometryParser {
 
     public static List<BedrockGeometryModel> parse(String json) {
-        return parse(GsonUtil.getGson().fromJson(json.trim(), JsonObject.class));
+        return parse(document(json));
+    }
+
+    /** Read a geometry catalog before resolving cross-file parents. Some skin packs end the catalog with a comma. */
+    public static JsonObject document(String json) {
+        String source = json.trim();
+        if (source.endsWith("}")) {
+            int last = source.length() - 2;
+            while (last > 0 && Character.isWhitespace(source.charAt(last))) last--;
+            if (last > 0 && source.charAt(last) == ',') source = source.substring(0, last) + "}";
+        }
+        return GsonUtil.getGson().fromJson(source, JsonObject.class);
     }
 
     public static List<BedrockGeometryModel> parse(JsonObject json) {
@@ -82,7 +93,11 @@ public class BedrockGeometryParser {
             if (description.has(field)) model.visibleBounds().add(field, description.raw(field).deepCopy());
         }
         if (root.has("cape")) model.cape(root.text("cape"));
-        model.bones().addAll(new JsonInput(geometry, id).list("bones", BONE));
+        for (var bone : new JsonInput(geometry, id).list("bones", BONE)) {
+            // Legacy pufferfish names its root as its own parent. Modern hierarchies remain strict.
+            if (name.startsWith("geometry.") && bone.getName().equals(bone.getParent())) bone.setParent("");
+            model.bones().add(bone);
+        }
         return model;
     }
 

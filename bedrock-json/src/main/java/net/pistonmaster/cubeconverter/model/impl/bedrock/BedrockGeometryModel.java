@@ -14,7 +14,6 @@ import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
-import net.pistonmaster.cubeconverter.util.GsonUtil;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
@@ -106,7 +105,7 @@ public final class BedrockGeometryModel extends Model implements ExportGeometry 
     }
 
     public static List<BedrockGeometryModel> fromJson(String json) {
-        return fromJson(GsonUtil.getGson().fromJson(json.trim(), JsonObject.class));
+        return BedrockGeometryParser.parse(json);
     }
 
     public static List<BedrockGeometryModel> fromJson(JsonObject object) {

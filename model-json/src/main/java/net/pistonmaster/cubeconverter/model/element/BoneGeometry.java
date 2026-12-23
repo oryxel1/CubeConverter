@@ -99,6 +99,12 @@ public final class BoneGeometry {
         return in.getOrCreate(key, GeometryCodecs.VEC3, Vec3::zero);
     }
 
+    /** Java item faces derive their normals from winding. Only project positions and texture coordinates. */
+    public List<List<Vertex>> projectedPolygons(float width, float height) {
+        if (!hasPolygonMesh()) return List.of();
+        return input.get("poly_mesh", PolygonMesh.projection(width, height));
+    }
+
     /** Resolve independent position, normal and UV indices into triangles or quads with normalized UVs. */
     public List<List<Vertex>> polygons(float width, float height) {
         return polygons(width, height, Integer.MAX_VALUE, Integer.MAX_VALUE);

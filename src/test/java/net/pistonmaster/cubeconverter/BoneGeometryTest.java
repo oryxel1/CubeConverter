@@ -1,6 +1,7 @@
 package net.pistonmaster.cubeconverter;
 
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
 import net.pistonmaster.cubeconverter.model.element.BoneGeometry;
 import net.pistonmaster.cubeconverter.model.element.PolygonMesh;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
@@ -10,6 +11,31 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BoneGeometryTest {
+    @Test
+    void exportsASelfParentedLegacyRootFromASkinCatalogWithATrailingComma() {
+        var model = BedrockGeometryModel.fromJson("""
+                {"geometry.fish":{"bones":[{"name":"body","parent":"body",
+                "cubes":[{"size":[1,2,3],"uv":[0,0]}]}]}, }
+                """).get(0);
+        assertEquals(1, model.toJavaItemModel("fish", ItemExportOptions.MODERN).toJson().getAsJsonArray("elements").size());
+    }
+
+    @Test
+    void projectionIgnoresStaleNormalsButStillValidatesPositionsAndUvs() {
+        var bone = new BoneGeometry();
+        String mesh = """
+                {"poly_mesh":{"positions":[[0,0,0],[1,0,0],[0,1,0]],"normals":[[0,0,1]],
+                "uvs":[[0,0],[1,0],[0,1]],"polys":[[[0,99,0],[1,0,1],[2,0,2]]]}}
+                """;
+        bone.read(JsonParser.parseString(mesh).getAsJsonObject());
+        assertEquals(3, bone.projectedPolygons(16, 16).get(0).size());
+        assertThrows(IllegalArgumentException.class, () -> bone.polygons(16, 16));
+        for (String corner : new String[]{"9,0,0", "0,0,9"}) {
+            bone.read(JsonParser.parseString(mesh.replace("0,99,0", corner)).getAsJsonObject());
+            assertThrows(IllegalArgumentException.class, () -> bone.projectedPolygons(16, 16));
+        }
+    }
+
     @Test
     void stringMeshUsesIdentityDefaultsAndKeepsItsPlaceAmongObjects() {
         var model = BedrockGeometryModel.fromJson("""

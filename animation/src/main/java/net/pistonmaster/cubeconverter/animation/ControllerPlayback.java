@@ -23,6 +23,9 @@ public final class ControllerPlayback {
         List<String> entry();
         List<String> exit();
         float blend();
+        default float outgoingWeight(float elapsed) {
+            return blend() <= 0 ? 0 : Math.max(0, 1 - elapsed / blend());
+        }
         boolean shortestPath();
     }
 
@@ -94,7 +97,7 @@ public final class ControllerPlayback {
             var previous = controller.states().get(outgoing);
             if (elapsed >= previous.blend()) outgoing = null;
             else {
-                oldWeight = 1 - elapsed / previous.blend();
+                oldWeight = previous.outgoingWeight(elapsed);
                 shortest = previous.shortestPath();
                 sample(previous, oldWeight, engine, variables, animations);
             }

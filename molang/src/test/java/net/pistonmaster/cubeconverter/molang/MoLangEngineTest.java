@@ -108,9 +108,13 @@ class MoLangEngineTest {
     @Test
     void distinguishesResourceSegmentsFromFieldsAndFloatSuffixes() throws IOException {
         final var resources = new MutableObjectBinding();
+        resources.set("16_0", Value.of(5));
+        resources.set("16", Value.of(2));
         resources.set("layer.5f1f.0", Value.of(7));
         final var scope = scope();
         scope.set("texture", resources);
+        scope.set("geometry", resources);
+        assertEquals(7F, MoLangEngine.eval(scope, "geometry.16 + texture.16_0").getAsNumber());
         assertEquals(7F, MoLangEngine.eval(scope, "texture.layer.5f1f.0").getAsNumber());
         assertEquals(MoLangParser.parse("v.x"), MoLangParser.parse("v . x"));
         for (final String source : List.of("v.true", "v.1", "texture.layer. field", "1f.x", "1 f")) {
@@ -119,12 +123,22 @@ class MoLangEngineTest {
     }
 
     @Test
+    void evaluatesLongBoneConditionsAndNestedFrameOffsets() throws IOException {
+        final Scope scope = Scope.standard();
+        MoLangEngine.eval(scope, "v.frame = 1;");
+        assertEquals(1, MoLangEngine.eval(scope, "v.frame == 0 || ".repeat(512)
+                + "v.frame == 1 || v.unset").getAsNumber());
+        assertEquals(7, MoLangEngine.eval(scope, "math.floor(" + "(v.frame == 0 ? 0 : ".repeat(60)
+                + "7.5" + ")".repeat(60) + ")").getAsNumber());
+    }
+
+    @Test
     void limitsRecursiveOperandsButParsesLongFlatChains() {
         assertDoesNotThrow(() -> MoLangParser.parse("1+".repeat(4096) + "1"));
         assertDoesNotThrow(() -> MoLangParser.parse("1?".repeat(63) + "1" + ":0".repeat(63)));
-        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("1?".repeat(64) + "1"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("1?".repeat(4096) + "1"));
         assertThrowsExactly(IOException.class, () -> MoLangParser.parse("!".repeat(4096) + "1"));
-        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("v.x=" + "!".repeat(63) + "1;"));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("v.x=" + "!".repeat(4096) + "1;"));
         assertThrowsExactly(IOException.class, () -> MoLangParser.parse("f(".repeat(4096) + "1"));
     }
 
@@ -335,7 +349,7 @@ class MoLangEngineTest {
         }
         assertEquals(7, MoLangEngine.eval(scope, "Texture.num.0").getAsNumber());
         assertEquals("Texture.num.0", MoLangEngine.eval(scope, "'Texture.num.0'").getAsString());
-        assertThrows(ParseException.class, () -> MoLangParser.parse("texture.0"));
+        assertDoesNotThrow(() -> MoLangParser.parse("texture.0"));
         assertThrows(ParseException.class, () -> MoLangParser.parse("t.a.0"));
     }
 
@@ -559,7 +573,7 @@ class MoLangEngineTest {
         assertEquals(1F, MoLangEngine.eval(scope, "1.").getAsNumber());
         assertEquals("a=b;c", MoLangEngine.eval(scope, "'a=b;c'").getAsString());
         assertEquals(2F, MoLangEngine.eval(scope, MoLangEngine.parse(new StringReader("v.a=2;return v.a; \n\t"))).getAsNumber());
-        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("(".repeat(70) + "1" + ")".repeat(70)));
+        assertThrowsExactly(IOException.class, () -> MoLangParser.parse("(".repeat(4096) + "1" + ")".repeat(4096)));
     }
 
     @Test

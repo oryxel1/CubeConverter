@@ -42,6 +42,20 @@ class ControllerPlaybackTest {
         assertEquals(List.of("v.ready ? {\nv.a=1;\n};", "t.x=1;\nv.b=t.x;", "1 ? (\nv.c=2;\nv.d=3;\n);"), calls);
     }
 
+    @Test void interpolatesOutgoingCurveInSecondsAndAcceptsBooleanWeights() {
+        var controller = AnimationController.read(JsonParser.parseString("""
+                {"states":{"default":{"animations":[{"idle":true},{"hidden":false}],
+                "blend_transition":{"1":0,"0":1,"0.5":0.8},"transitions":[{"next":1}]},
+                "next":{"animations":["move"]}}}
+                """).getAsJsonObject(), 4, 4);
+        var player = new ControllerPlayback(controller);
+        var frame = player.advance(.25F, source -> 0, (key, value) -> {});
+        assertEquals(.9F, frame.outgoingWeight(), .0001F);
+        assertEquals(0F, frame.animations().get(1).weight());
+        assertEquals(.1F, frame.animations().get(2).weight(), .0001F);
+        assertNull(player.advance(.75F, source -> 0, (key, value) -> {}).outgoing());
+    }
+
     @Test void firstTrueTransitionRunsScriptsOnceAndBlendsUsingOutgoingDuration() {
         var controller = AnimationController.read(JsonParser.parseString("""
                 {"states":{"default":{"on_entry":"enter","on_exit":"leave","animations":["idle"],

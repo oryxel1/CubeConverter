@@ -109,7 +109,7 @@ final class MoLangControlFlow {
     }
 
     private static Expression lower(final Expression expression, final int depth) throws IOException {
-        if (depth > 64) {
+        if (depth > MoLangParser.MAX_NESTING) {
             throw new IOException("The Molang expression is too deeply nested");
         }
         if (constantNumber(expression, depth)) {
@@ -156,9 +156,20 @@ final class MoLangControlFlow {
             if (binary.op() == BinaryExpression.Op.CONDITIONAL) {
                 return new BinaryExpression(binary.op(), lower(binary.left(), depth + 1), lower(binary.right(), depth + 1));
             }
-            final boolean inline = binary.op() != BinaryExpression.Op.AND && binary.op() != BinaryExpression.Op.OR;
-            final Expression left = inline && constantNumber(binary.left(), depth + 1) ? quiet(binary.left()) : lower(binary.left(), depth + 1);
-            final Expression right = inline && constantNumber(binary.right(), depth + 1) ? quiet(binary.right()) : lower(binary.right(), depth + 1);
+            if (binary.op() == BinaryExpression.Op.AND || binary.op() == BinaryExpression.Op.OR) {
+                // A left-associative chain can have thousands of terms. Balance it without
+                // changing evaluation order, short-circuiting or the numeric boolean result.
+                final List<Expression> terms = new ArrayList<>();
+                Expression cursor = binary;
+                while (cursor instanceof BinaryExpression pair && pair.op() == binary.op()) {
+                    terms.add(pair.right());
+                    cursor = pair.left();
+                }
+                terms.add(cursor);
+                return logical(binary.op(), terms, 0, terms.size(), depth + 1);
+            }
+            final Expression left = constantNumber(binary.left(), depth + 1) ? quiet(binary.left()) : lower(binary.left(), depth + 1);
+            final Expression right = constantNumber(binary.right(), depth + 1) ? quiet(binary.right()) : lower(binary.right(), depth + 1);
             if (binary.op() == BinaryExpression.Op.EQ || binary.op() == BinaryExpression.Op.NEQ) {
                 final Expression equality = call(EQUAL, List.of(left, right));
                 return load(binary.op() == BinaryExpression.Op.EQ ? equality : new UnaryExpression(UnaryExpression.Op.LOGICAL_NEGATION, equality));
@@ -178,6 +189,14 @@ final class MoLangControlFlow {
             return load(expression);
         }
         return expression;
+    }
+
+    private static Expression logical(final BinaryExpression.Op op, final List<Expression> reversed,
+                                      final int start, final int end, final int depth) throws IOException {
+        if (end - start == 1) return lower(reversed.get(start), depth);
+        final int middle = (start + end) >>> 1;
+        return load(new BinaryExpression(op, logical(op, reversed, middle, end, depth),
+                logical(op, reversed, start, middle, depth)));
     }
 
     private static ExecutionScopeExpression block(final ExecutionScopeExpression body, final int depth) throws IOException {
@@ -208,7 +227,7 @@ final class MoLangControlFlow {
 
     /** Numeric compiler constants can be embedded in temporary-store and operator payloads. */
     private static boolean constantNumber(final Expression expression, final int depth) {
-        if (depth > 64) {
+        if (depth > MoLangParser.MAX_NESTING) {
             return false;
         }
         if (expression instanceof FloatExpression) {

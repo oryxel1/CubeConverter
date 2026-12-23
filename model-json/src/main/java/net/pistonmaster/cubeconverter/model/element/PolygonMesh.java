@@ -63,7 +63,7 @@ public final class PolygonMesh {
     public record Context(float width, float height, int maxVertices, int maxFaces) {}
 
     public static final ContextualCodec<Context, PolygonMesh> CODEC = context -> JsonCodec.of(MESH,
-            decoder(context.width, context.height, context.maxVertices, context.maxFaces))
+            decoder(context.width, context.height, context.maxVertices, context.maxFaces, true))
             .validate(mesh -> mesh.positions.size() <= context.maxVertices && mesh.normals.size() <= context.maxVertices
                     && mesh.uvs.size() <= context.maxVertices && mesh.faces.size() <= context.maxFaces, "Mesh exceeds limits");
 
@@ -71,18 +71,25 @@ public final class PolygonMesh {
         return CODEC.bind(new Context(width, height, maxVertices, maxFaces)).decode(source);
     }
 
-    private static JsonDecoder<PolygonMesh> decoder(float width, float height, int maxVertices, int maxFaces) {
+    static JsonDecoder<List<List<Vertex>>> projection(float width, float height) {
+        return decoder(width, height, Integer.MAX_VALUE, Integer.MAX_VALUE, false).map(PolygonMesh::polygons);
+    }
+
+    private static JsonDecoder<PolygonMesh> decoder(float width, float height, int maxVertices, int maxFaces,
+                                                    boolean useNormals) {
         return in -> {
             boolean normalized = in.flag("normalized_uvs");
             if (!normalized && (!(width > 0 && height > 0) || !Float.isFinite(width) || !Float.isFinite(height)))
                 throw in.expected("valid mesh texture size");
-            // Validate all three index spaces before copying the attribute buffers.
+            // The Java exporter derives orientation from positions. Never dereference a source
+            // normal there, even when a mesh contains stale normal indices.
             var counts = new Index(count(in.field("positions"), maxVertices), count(in.field("normals"), maxVertices),
                     count(in.field("uvs"), maxVertices));
-            var faces = polygons(in.field("polys"), counts, maxFaces);
+            var faces = polygons(in.field("polys"), counts, maxFaces, useNormals);
             var uv = UV_PAIR.map(pair -> normalized ? pair : new UV(pair.u / width, pair.v / height))
                     .validate(pair -> Float.isFinite((float) pair.u) && Float.isFinite((float) pair.v), "finite mesh UV");
-            return new PolygonMesh(in.list("positions", VECTOR), in.list("normals", VECTOR), in.list("uvs", uv), faces);
+            return new PolygonMesh(in.list("positions", VECTOR), useNormals ? in.list("normals", VECTOR) : List.of(),
+                    in.list("uvs", uv), faces);
         };
     }
 
@@ -96,9 +103,10 @@ public final class PolygonMesh {
         return INT.validate(i -> i >= 0 && i < size, "valid " + name + " index");
     }
 
-    private static List<List<Index>> polygons(JsonInput layout, Index counts, int maxFaces) {
+    private static List<List<Index>> polygons(JsonInput layout, Index counts, int maxFaces, boolean useNormals) {
         if (layout.value() instanceof JsonArray) {
-            var corner = indices(index(counts.position, "positions"), index(counts.normal, "normals"), index(counts.uv, "uvs"));
+            var corner = indices(index(counts.position, "positions"), useNormals ? index(counts.normal, "normals") : INT,
+                    index(counts.uv, "uvs"));
             return corner.list(3, 4).list(0, maxFaces).decode(layout);
         }
         int stride = switch (STRING.decode(layout)) {
@@ -145,7 +153,8 @@ public final class PolygonMesh {
             var vertices = new ArrayList<Vertex>(face.size());
             for (var index : face) {
                 UV uv = uvs.get(index.uv);
-                vertices.add(new Vertex(positions.get(index.position).vector(), normals.get(index.normal).vector(),
+                vertices.add(new Vertex(positions.get(index.position).vector(),
+                        normals.isEmpty() ? Vec3.zero() : normals.get(index.normal).vector(),
                         (float) uv.u, (float) uv.v));
             }
             result.add(vertices);

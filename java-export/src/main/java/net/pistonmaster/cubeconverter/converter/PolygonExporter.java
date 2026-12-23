@@ -14,7 +14,7 @@ import org.joml.Vector3d;
 final class PolygonExporter {
     static void append(Bone parent, Vec2 texture, boolean split) {
         if (parent.getGeometry().neverRender()) return;
-        for (var polygon : parent.getGeometry().polygons(texture.getX(), texture.getY())) {
+        for (var polygon : parent.getGeometry().projectedPolygons(texture.getX(), texture.getY())) {
             Vertex a = polygon.get(0), b = polygon.get(1), c = polygon.get(2);
             if (polygon.size() == 4) {
                 Vertex d = polygon.get(3);

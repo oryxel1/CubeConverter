@@ -46,6 +46,9 @@ import java.util.regex.Pattern;
 /** Builds Mocha expressions with assignment precedence and modern nested Molang conditionals. */
 public final class MoLangParser {
 
+    // A JVM recursion guard, not a limit on the number of terms in a script.
+    // Animated UV tables use several nested expressions per frame.
+    static final int MAX_NESTING = 256;
     private static final int ASSIGNMENT = 1;
     private static final int CONDITIONAL = 2;
     private static final int COALESCE = 3;
@@ -168,7 +171,7 @@ public final class MoLangParser {
     }
 
     private Expression expression(final int minimum) throws IOException {
-        if (++this.depth > 64) {
+        if (++this.depth > MAX_NESTING) {
             throw new IOException("The Molang expression is too deeply nested");
         }
         try {
@@ -240,12 +243,13 @@ public final class MoLangParser {
 
     private Expression member(final Expression object) throws IOException {
         this.next();
-        if (this.kind() != TokenKind.IDENTIFIER) {
+        final boolean resource = object instanceof IdentifierExpression identifier
+                && (identifier.name().equalsIgnoreCase("texture") || identifier.name().equalsIgnoreCase("geometry")
+                        || identifier.name().equalsIgnoreCase("material"));
+        if (this.kind() != TokenKind.IDENTIFIER && !(resource && this.kind() == TokenKind.FLOAT)) {
             throw this.error("Expected " + TokenKind.IDENTIFIER);
         }
-        if (object instanceof IdentifierExpression identifier
-                && (identifier.name().equalsIgnoreCase("texture") || identifier.name().equalsIgnoreCase("geometry")
-                        || identifier.name().equalsIgnoreCase("material"))) {
+        if (resource) {
             // Resource namespaces bind flat aliases. Later dots and numeric
             // segments belong to that name, including their original spelling.
             final int start = this.lexer.current().start();

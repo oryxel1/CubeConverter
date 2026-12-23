@@ -18,6 +18,9 @@ public abstract class ActorPlayback<S extends ActorPlayback.State<P>, P> {
         protected abstract void exit();
         protected abstract void effects();
         protected abstract float blendDuration();
+        protected float outgoingWeight(float elapsed) {
+            return blendDuration() <= 0 ? 0 : Math.max(0, 1 - elapsed / blendDuration());
+        }
         protected abstract boolean shortestPath();
         protected abstract void sample(float weight, P pose);
 
@@ -111,9 +114,8 @@ public abstract class ActorPlayback<S extends ActorPlayback.State<P>, P> {
         }
         outgoing.advanceTime(delta);
         elapsed += delta;
-        float duration = outgoing.blendDuration();
-        float remaining = duration <= 0 ? 0 : 1 - elapsed / duration;
-        if (remaining < Math.ulp(1F)) {
+        float remaining = outgoing.outgoingWeight(elapsed);
+        if (elapsed >= outgoing.blendDuration()) {
             S previous = outgoing;
             outgoing = null;
             current.sample(weight, pose);

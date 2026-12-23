@@ -216,6 +216,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         @Override protected void exit() { viewer.runScript(state.exit()); }
         @Override protected void effects() { viewer.events(events, -1, 0); }
         @Override protected float blendDuration() { return state.blend(); }
+        @Override protected float outgoingWeight(float elapsed) { return state.outgoingWeight(elapsed); }
         @Override protected boolean shortestPath() { return state.shortestPath(); }
 
         @Override protected void sample(float weight, Viewer.Pose pose) {
