@@ -153,6 +153,7 @@ public final class ModelBindings {
     }
 
     public record Binding(String geometry, String texture) {
+        public String key() { return geometry + "_" + texture; }
     }
 
     private record Selection(List<String> aliases, String query) {

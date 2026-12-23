@@ -14,11 +14,13 @@ import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryPar
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
 import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /** An isolated snapshot of parsed resource documents. Callers own file access and decoding. */
@@ -204,6 +206,26 @@ public final class ResourceLibrary {
         }
         return List.copyOf(entries);
     };
+
+    /** A malformed higher definition still masks the lower event with the same name. */
+    public static <T> Map<String, T> overlaySounds(Map<String, T> base, Iterable<PackFiles<byte[]>> layers,
+                                                   Function<SoundDefinition, T> compile,
+                                                   BiConsumer<String, IllegalArgumentException> report) {
+        var sounds = new LinkedHashMap<>(base);
+        for (var layer : layers) {
+            byte[] bytes = layer.get("sounds/sound_definitions.json");
+            if (bytes == null) continue;
+            for (var entry : SOUND_ENTRIES.decode(PackJson.object(new String(bytes, StandardCharsets.UTF_8)))) {
+                try {
+                    sounds.put(entry.name(), compile.apply(entry.definition()));
+                } catch (IllegalArgumentException invalid) {
+                    sounds.remove(entry.name());
+                    report.accept(entry.name(), invalid);
+                }
+            }
+        }
+        return Map.copyOf(sounds);
+    }
 
     /** Decode one catalog without assigning a pack priority or copying its values. */
     public static Map<String, JsonObject> soundDefinitions(JsonObject document) {

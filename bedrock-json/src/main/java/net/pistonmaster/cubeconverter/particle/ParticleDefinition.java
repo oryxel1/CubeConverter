@@ -30,6 +30,17 @@ public record ParticleDefinition(String formatVersion, JsonObject description, J
         }
     }
 
+    public record Appearance(String texture, String material, ParticleComponents.Tint tint, boolean lighting) {}
+
+    /** Decode rendering only for consumers that need to draw this effect. */
+    public Appearance appearance() {
+        var render = JsonInput.root(description).field("basic_render_parameters");
+        ParticleComponents.Tint tint = JsonInput.root(components).get("minecraft:particle_appearance_tinting",
+                input -> input.get("color", ParticleComponents.Tint.DECODER, null), null);
+        return new Appearance(render.get("texture", JsonCodecs.STRING), render.get("material", JsonCodecs.STRING),
+                tint, components.has("minecraft:particle_appearance_lighting"));
+    }
+
     public ParticleComponents parsedComponents() {
         return new ParticleComponents(components);
     }

@@ -28,6 +28,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class UiDefinitionsTest {
     private static JsonObject json(String value) { return JsonParser.parseString(value).getAsJsonObject(); }
 
+    @Test void appliesNineSliceDefaultsOrAnimationWithoutMutatingSourceMetadata() {
+        var source = json("{nineslice_size:[2,3],base_size:[32,64]}");
+        var control = new JsonObject();
+        UiTextureMetadata.apply(control, source);
+        control.getAsJsonArray("base_size").set(0, null);
+        assertEquals(32, source.getAsJsonArray("base_size").get(0).getAsInt());
+        source.add("meta", new JsonObject());
+        var animated = new JsonObject();
+        UiTextureMetadata.apply(animated, source);
+        assertFalse(animated.has("nineslice_size"));
+        assertTrue(animated.getAsJsonObject("aseprite").getAsJsonArray("frames").isEmpty());
+    }
+
     @Test void handlesCyclesAndLongParentChainsWithoutRecursion() {
         var ui = new UiDefinitions();
         var document = json("""

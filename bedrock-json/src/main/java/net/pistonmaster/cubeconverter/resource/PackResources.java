@@ -37,7 +37,6 @@ import net.pistonmaster.cubeconverter.particle.ParticleDocument;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -118,7 +117,28 @@ public final class PackResources {
 
     public record FlipbookKey(String tile, int atlasIndex, int variant) {}
     public record LegacyBiomes(Layer layer, Map<String, ClientBiome.Legacy> biomes) {}
-    public record BoundModel(ModelBindings.Binding binding, BedrockGeometryModel model, String texture) {}
+    public record BoundModel(ModelBindings.Binding binding, BedrockGeometryModel model, String texture) {
+        public String key() { return binding.key(); }
+    }
+
+    /** Retain missing references for exporters that report incomplete assets. */
+    public record ModelReference(ModelBindings.Binding binding, String geometry, String texture, BedrockGeometryModel model) {
+        public String key() { return binding.key(); }
+    }
+
+    public List<ModelReference> modelReferences(BedrockActorData actor) {
+        return modelReferences(actor, ModelBindings.collect(actor, renderControllers()::get));
+    }
+
+    private List<ModelReference> modelReferences(BedrockActorData actor, Iterable<ModelBindings.Binding> bindings) {
+        var result = new ArrayList<ModelReference>();
+        for (var pair : bindings) {
+            var geometry = actor.resources().geometries().get(pair.geometry());
+            var texture = actor.resources().textures().get(pair.texture());
+            result.add(new ModelReference(pair, geometry, texture, geometry == null ? null : entityModel(geometry)));
+        }
+        return List.copyOf(result);
+    }
 
     public ResourceIndex<TextureAtlas.Tile> terrainTextures() { return terrain.get(); }
     public Map<FlipbookKey, Flipbook> flipbooks() { return flipbooks.get(); }
@@ -157,15 +177,9 @@ public final class PackResources {
 
     /** Resolve alias pairs chosen by the caller, preserving their order and original model keys. */
     public List<BoundModel> bind(BedrockActorData actor, Iterable<ModelBindings.Binding> bindings) {
-        var result = new ArrayList<BoundModel>();
-        for (var pair : bindings) {
-            var geometry = actor.resources().geometries().get(pair.geometry());
-            var texture = actor.resources().textures().get(pair.texture());
-            if (geometry == null || texture == null) continue;
-            var model = entityModel(geometry);
-            if (model != null) result.add(new BoundModel(pair, model, texture));
-        }
-        return List.copyOf(result);
+        return modelReferences(actor, bindings).stream()
+                .filter(ref -> ref.model() != null && ref.texture() != null)
+                .map(ref -> new BoundModel(ref.binding(), ref.model(), ref.texture())).toList();
     }
 
     /** Pair geometry and texture aliases by name for exports without controller evaluation. */
@@ -564,32 +578,15 @@ public final class PackResources {
 
     private record Geometry(ResourceIndex<BedrockGeometryModel> entities, ResourceIndex<BedrockGeometryModel> all) {}
 
-    private record Model(GeometryFile file, GeometrySource pointer, ResourceIndex.Source source) {
+    private record Model(GeometryCatalog.Document file, GeometrySource pointer, ResourceIndex.Source source) {
         JsonObject document() { return pointer.select(file.read()); }
-    }
-
-    /** Multiple geometries in the same file share a parse without pinning its entire tree. */
-    private static final class GeometryFile {
-        private final File file;
-        private WeakReference<JsonObject> last = new WeakReference<>(null);
-
-        GeometryFile(File file) { this.file = file; }
-
-        synchronized JsonObject read() {
-            var document = last.get();
-            if (document == null) {
-                document = BedrockGeometryParser.document(file.text());
-                last = new WeakReference<>(document);
-            }
-            return document;
-        }
     }
 
     private Geometry loadGeometry() {
         var parents = new LinkedHashMap<String, Model>();
         var sources = new ArrayList<Model>();
         scan("models/", file -> {
-            var geometry = new GeometryFile(file);
+            var geometry = new GeometryCatalog.Document(file::text);
             var document = geometry.read();
             var origin = source(file, document);
             for (var pointer : GeometrySource.discover(document)) {

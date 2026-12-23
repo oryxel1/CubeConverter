@@ -18,6 +18,8 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.animation.ActorScripts;
+import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.ActorRenderContext;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
@@ -47,6 +49,97 @@ class PackResourcesTest {
         var layers = new ArrayList<PackResources.Layer>();
         for (var pack : packs) layers.add(new PackResources.Layer("layer" + layers.size(), pack));
         return new PackResources(layers, "1.21.0", problems::add);
+    }
+
+    @Test
+    void rawGeometryKeepsLegacyPrecedenceAndIsolatesConflictingDefinitions() {
+        var lower = new GeometryCatalog(null, List.of(PackFiles.of(Map.of(
+                "models/base.json", bytes("{\"geometry.a\":{\"bones\":[]}}")))));
+        var upper = new GeometryCatalog(lower, List.of(PackFiles.of(Map.of(
+                "models/new.json", bytes("""
+                        {"minecraft:geometry":[{"description":{"identifier":"geometry.a"}}],
+                         "geometry.b":{"texturewidth":16}}
+                        """),
+                "models/conflict.json", bytes("{\"geometry.b\":{\"texturewidth\":32}}")))));
+        assertTrue(upper.shares("geometry.a", lower));
+        assertTrue(upper.model("geometry.a").has("geometry.a"));
+        assertThrows(IllegalArgumentException.class, () -> upper.model("geometry.b"));
+        assertNull(lower.model("geometry.b"));
+    }
+
+    @Test
+    void rawEntitiesUseTheTopPackVersionAndResolveOnlyTheRequestedIdentifier() {
+        var files = PackFiles.of(Map.of(
+                "entity/a.json", bytes("""
+                        {"minecraft:client_entity":{"description":{"identifier":"probe","min_engine_version":"1.0.0"}}}
+                        """),
+                "entity/b.json", bytes("""
+                        {"minecraft:client_entity":{"description":{"identifier":"probe","min_engine_version":"1.20.0"}}}
+                        """)));
+        var top = PackFiles.of(Map.of("manifest.json", bytes("{header:{min_engine_version:[1,15,0]}}")));
+        var actors = new EntityCatalog(List.of(files, top), "1.21.0");
+        assertEquals("1.0.0", actors.resolve("probe").getAsJsonObject("description").get("min_engine_version").getAsString());
+        assertNull(actors.resolve("missing"));
+    }
+
+    @Test
+    void preservesLegacyControllersBeforeModernRootsAndAppliesOverrides() {
+        var plan = ActorScripts.read(PackJson.object("""
+                {"animations":{"walk":"animation.walk"},"animation_controllers":[{"old":"controller.animation.old"}],
+                 "scripts":{"initialize":"variable.ready = 1;","animate":[{"walk":"query.speed"}]}}
+                """), Map.of("walk", "animation.run"));
+        assertEquals("animation.run", plan.aliases().get("walk"));
+        assertEquals(List.of("variable.ready = 1;"), plan.scripts().initialize());
+        assertEquals(List.of(new ActorScripts.Root("controller.animation.old", "", true),
+                new ActorScripts.Root("walk", "query.speed", false)), plan.roots());
+    }
+
+    @Test
+    void indexesAnimationLayersWithoutFoldingControllerNames() {
+        var files = new LinkedHashMap<String, byte[]>();
+        files.put("animations/a.json", bytes("{animations:{Walk:{loop:true}}}"));
+        files.put("animations/b.json", bytes("{animations:{walk:{loop:false}}}"));
+        files.put("animation_controllers/a.json", bytes("{animation_controllers:{Mixed:{initial_state:'a'}}}"));
+        files.put("animation_controllers/b.json", bytes("{animation_controllers:{Mixed:{initial_state:'b'}}}"));
+        var pack = PackFiles.of(files);
+        assertFalse(ActorDefinitions.ANIMATIONS.layer(pack, true).get("walk").value().get("loop").getAsBoolean());
+        assertThrows(IllegalArgumentException.class, () -> ActorDefinitions.CONTROLLERS.layer(pack, true));
+        assertEquals("b", ActorDefinitions.CONTROLLERS.layer(pack, false).get("Mixed").value().get("initial_state").getAsString());
+    }
+
+    @Test
+    void resolvesNestedLocalizedSkinsAndCustomGeometryWithoutLeavingThePack() throws Exception {
+        var assets = new ClassicSkinPack(PackFiles.of(Map.of(
+                "a/manifest.json", bytes("{modules:[{type:'skin_pack'}]}"),
+                "a/skins.json", bytes("{localization_name:'crew',skins:[{localization_name:'pilot',texture:'pilot.png'}]}"),
+                "a/texts/en_US.lang", bytes("skin.crew.pilot=Captain\n"),
+                "a/geometry.json", bytes("{'geometry.pilot:geometry.base':{}}"),
+                "a/pilot.png", new byte[0], "a/../outside.png", new byte[0])), "en_US");
+        var pilot = assets.catalog().skins().get(0);
+        assertEquals("Captain", pilot.name());
+        assertTrue(assets.definesGeometry("geometry.pilot"));
+        assertEquals("a/pilot.png", assets.image(pilot.texture()));
+        assertNull(assets.image("../outside.png"));
+    }
+
+    @Test
+    void decodesParticleAppearanceSeparatelyFromMotion() throws Exception {
+        var effect = ParticleDefinition.read(PackJson.object("""
+                {"particle_effect":{"description":{"identifier":"test:smoke",
+                  "basic_render_parameters":{"material":"particles_blend","texture":"textures/smoke"}},
+                  "components":{"minecraft:particle_appearance_lighting":{},
+                  "minecraft:particle_appearance_tinting":{"color":[1,0,0,1]}}}}
+                """));
+        assertEquals("textures/smoke", effect.appearance().texture());
+        assertTrue(effect.appearance().lighting());
+        assertEquals(1, effect.appearance().tint().stops().size());
+    }
+
+    @Test
+    void mapsTheLastGlyphAndMeasuresOnlyInsideTheCell() {
+        assertEquals(Character.MAX_VALUE, BitmapFont.rows(255).get(15).charAt(15));
+        assertEquals(3, BitmapFont.inkWidth((x, y) -> y == 4 && (x == 10 || x == 16) ? 0xff000000 : 0, 8, 3, 8, 2));
+        assertEquals(0, BitmapFont.inkWidth((x, y) -> 0x00ffffff, 0, 0, 8, 8));
     }
 
     @Test
@@ -223,7 +316,8 @@ class PackResourcesTest {
     void evaluatesControllerConditionsAndIsolatesGeometryAndTextureArrays() throws Exception {
         var pack = resources(PackFiles.of(Map.of("entity/pig.json", bytes("""
                 {"minecraft:client_entity":{"description":{"identifier":"pig","geometry":{"body":"geometry.pig"},
-                 "textures":{"skin":"textures/pig"},"render_controllers":[{"controller.render.pig":"0"},"controller.render.pig"]}}}
+                 "textures":{"skin":"textures/pig"},"scripts":{"pre_animation":["v.enabled = 1;"]},
+                 "render_controllers":[{"controller.render.pig":"0"},{"controller.render.pig":"v.enabled"}]}}}
                 """), "render_controllers/pig.json", bytes("""
                 {"format_version":"1.8.0","render_controllers":{"controller.render.pig":{
                 "arrays":{"geometries":{"Array.parts":["Geometry.body"]},"textures":{"Array.parts":["Texture.skin"]}},
@@ -231,7 +325,7 @@ class PackResourcesTest {
                 """))));
         var scope = Scope.standard();
         var context = new ActorRenderContext(pack.entities().get("minecraft:pig"), new MoLangEngine.CompiledExpressions(), scope);
-        var models = context.models(scope.copy(), pack.renderControllers(), (name, error) -> fail(error));
+        var models = context.frame(scope.copy(), pack.renderControllers(), (name, error) -> fail(error));
         assertTrue(problems.isEmpty(), problems::toString);
         assertEquals(List.of(new ActorRenderContext.Model("body_skin", "geometry.pig", "textures/pig")), models);
     }

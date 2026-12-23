@@ -40,6 +40,19 @@ public record BedrockRenderController(String identifier,
 
     /** Unset channels stay absent so the renderer can inherit the current tint. */
     public record Color(String red, String green, String blue, String alpha) {
+        /** Base surface color before any host damage tint. Long channel names take priority. */
+        public static Color surface(JsonObject color) {
+            return new Color(channel(color, "red", "r"), channel(color, "green", "g"),
+                    channel(color, "blue", "b"), channel(color, "alpha", "a"));
+        }
+
+        private static String channel(JsonObject color, String name, String alias) {
+            var value = color.get(color.has(name) ? name : alias);
+            if (value == null) return "1";
+            if (!value.isJsonPrimitive()) throw new IllegalArgumentException("Invalid controller color." + name);
+            String expression = value.getAsString();
+            return "this".equals(expression) ? "1" : expression;
+        }
     }
 
     public BedrockRenderController {

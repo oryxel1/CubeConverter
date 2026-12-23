@@ -71,6 +71,17 @@ public final class ActorRenderContext {
         return model == null || image == null ? null : model + "_" + image;
     }
 
+    /** Run pre-animation once before selecting models. The host can report a bad script and continue. */
+    public List<Model> frame(Scope scope, Map<String, BedrockRenderController> controllers,
+                             BiConsumer<String, Exception> report) throws IOException {
+        try {
+            expressions.runPreAnimation(scope, actor.scripts().preAnimation());
+        } catch (IOException error) {
+            report.accept("pre_animation", error);
+        }
+        return models(scope, controllers, report);
+    }
+
     /** Resolve all texture passes without evaluating material or lighting expressions. */
     public List<Model> models(Scope scope, Map<String, BedrockRenderController> controllers,
                               BiConsumer<String, Exception> invalidCondition) throws IOException {
