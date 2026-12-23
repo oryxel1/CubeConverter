@@ -208,6 +208,33 @@ class MoLangEngineTest {
     }
 
     @Test
+    void preAnimationKeepsSplitBranchesAndTemporariesTogetherAcrossFrames() throws IOException {
+        final Scope scope = scope();
+        final var compiled = new MoLangEngine.CompiledExpressions();
+        final var lines = List.of("t.index = 3;", "v.enabled ? {", "  v.model = t.index;",
+                "  v.detail ? {", "    v.model = v.model + 1;", "  };", "} : {", "  v.model = 2;", "};",
+                "v.after = v.model;");
+        for (int enabled : List.of(0, 1, 0)) {
+            compiled.eval(scope, "v.enabled = " + enabled + "; v.detail = 1;");
+            compiled.runPreAnimation(scope, lines);
+            assertEquals(enabled == 1 ? 4 : 2, compiled.eval(scope, "v.after").getAsNumber());
+        }
+        MoLangEngine.runPreAnimation(scope, List.of("v.enabled ? {", "v.model = 10;", "};"));
+        assertEquals(2, compiled.eval(scope, "v.model").getAsNumber());
+    }
+
+    @Test
+    void invalidPreAnimationNeverRunsAnOrphanedBranchBody() throws IOException {
+        final var compiled = new MoLangEngine.CompiledExpressions();
+        final Scope scope = scope();
+        final var lines = List.of("v.model = 0;", "0 ? {", "v.model = 1;", "v.bad = (1;", "};", "v.after = 2;");
+        assertThrows(IOException.class, () -> compiled.runPreAnimation(scope, lines));
+        compiled.runPreAnimation(scope, lines);
+        assertEquals(0, compiled.eval(scope, "v.model").getAsNumber());
+        assertEquals(2, compiled.eval(scope, "v.after").getAsNumber());
+    }
+
+    @Test
     void preAnimationSkipsAnInvalidListAfterReportingItOnceAndRunsTheRest() throws Exception {
         final var compiled = new MoLangEngine.CompiledExpressions();
         final Scope scope = scope();

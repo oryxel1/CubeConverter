@@ -17,6 +17,8 @@
  */
 package net.pistonmaster.cubeconverter.molang;
 
+import net.pistonmaster.cubeconverter.molang.lexer.MolangLexer;
+import net.pistonmaster.cubeconverter.molang.lexer.TokenKind;
 import net.pistonmaster.cubeconverter.molang.parser.ast.Expression;
 import net.pistonmaster.cubeconverter.molang.runtime.Scope;
 import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
@@ -28,6 +30,7 @@ import net.pistonmaster.cubeconverter.molang.runtime.value.ObjectValue;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
@@ -50,9 +53,7 @@ public final class MoLangEngine {
     }
 
     public static void runPreAnimation(final Scope scope, final List<String> expressions) throws IOException {
-        for (String expression : expressions) {
-            eval(scope, expression);
-        }
+        new CompiledExpressions().runPreAnimation(scope, expressions);
     }
 
     public static Value eval(final Scope scope, final String expression) throws IOException {
@@ -163,6 +164,7 @@ public final class MoLangEngine {
     public static final class CompiledExpressions {
 
         private final Map<String, List<Expression>> expressions = new HashMap<>();
+        private final Map<List<String>, Script> scripts = new HashMap<>();
         // Bedrock rejects invalid source once when it loads and skips it afterwards.
         private final Map<String, IOException> failures = new HashMap<>();
 
@@ -184,24 +186,57 @@ public final class MoLangEngine {
             return MoLangEngine.eval(scope, compiled);
         }
 
-        /** Runs every valid statement list and reports each invalid one only the first time it is seen. */
+        /** Array entries are lines of one script. A block and its temporary variables can span entries. */
         public void runPreAnimation(final Scope scope, final List<String> sources) throws IOException {
+            if (sources.isEmpty()) return;
+            Script script = this.scripts.get(sources);
             IOException firstFailure = null;
-            for (String source : sources) {
-                if (this.failures.containsKey(source)) {
-                    continue;
-                }
+            if (script == null) {
+                final String source = String.join("\n", sources);
                 try {
-                    this.eval(scope, source);
+                    script = new Script(List.of(parse(source)));
                 } catch (final IOException invalid) {
-                    if (firstFailure == null) {
-                        firstFailure = invalid;
+                    firstFailure = invalid;
+                    script = Script.recover(source);
+                }
+                this.scripts.put(List.copyOf(sources), script);
+            }
+            script.run(scope);
+            if (firstFailure != null) throw firstFailure;
+        }
+
+    }
+
+    private record Script(List<List<Expression>> parts) {
+        void run(final Scope scope) {
+            final Evaluation frame = new Evaluation(scope, false);
+            for (final List<Expression> part : parts) {
+                frame.eval(part);
+            }
+        }
+
+        // Preserve independent statements around a syntax error. Never retry a conditional body on its own.
+        static Script recover(final String source) throws IOException {
+            final List<List<Expression>> valid = new ArrayList<>();
+            try (MolangLexer lexer = MolangLexer.lexer(source)) {
+                int start = 0;
+                int depth = 0;
+                while (true) {
+                    final var token = lexer.next();
+                    if (token.kind() == TokenKind.EOF) break;
+                    if (token.kind() == TokenKind.LBRACE) depth++;
+                    if (token.kind() == TokenKind.RBRACE && --depth < 0) break;
+                    if (token.kind() != TokenKind.SEMICOLON || depth != 0) continue;
+                    final int end = token.end();
+                    try {
+                        valid.add(parse(source.substring(start, end)));
+                    } catch (final IOException ignored) {
+                        // The caller reports the original error with its location in the complete script.
                     }
+                    start = end;
                 }
             }
-            if (firstFailure != null) {
-                throw firstFailure;
-            }
+            return new Script(List.copyOf(valid));
         }
 
     }
