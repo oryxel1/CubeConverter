@@ -12,6 +12,14 @@ import java.util.function.Function;
 
 public record PackManifest(Id id, List<Id> dependencies) {
     public record Id(UUID uuid, String version) {
+        public static Id parse(String key) {
+            int separator = key.indexOf('_');
+            if (separator < 0) throw new IllegalArgumentException("Invalid pack key: " + key);
+            return new Id(UUID.fromString(key.substring(0, separator)), key.substring(separator + 1));
+        }
+
+        @Override public String toString() { return uuid + "_" + version; }
+
         public Id {
             Objects.requireNonNull(uuid);
             if (version.isBlank()) throw new IllegalArgumentException("Empty version");

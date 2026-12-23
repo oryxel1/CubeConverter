@@ -34,6 +34,11 @@ public final class BedrockResourcePack<T> {
     public List<PackManifest.Id> dependencies() { return graph.dependencies(); }
     public Map<String, String> subpacks() { return subpacks; }
 
+    /** Use the base files for a stale selection from a server or saved world. */
+    public PackView<T> selectOrBase(String folder) {
+        return select(hasSubpack(folder) ? folder : "");
+    }
+
     public boolean hasSubpack(String folder) {
         return folder.isEmpty() || subpacks.containsKey(folder);
     }

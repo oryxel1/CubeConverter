@@ -26,11 +26,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Byte-oriented Bedrock language-file parsing, before text display conversion. */
 public final class LanguageFile {
 
     private LanguageFile() { }
+
+    /** Layer accepted translations without re-parsing a host's cached language tables. */
+    public static <T> Map<String, String> merge(Iterable<T> bottomToTop, Function<T, Map<String, String>> table) {
+        var translations = new HashMap<String, String>();
+        for (T layer : bottomToTop) translations.putAll(table.apply(layer));
+        return Map.copyOf(translations);
+    }
 
     public static Result parse(final byte[] input) {
         return parse(input, Set.of(), Set.of(), new byte[0]);

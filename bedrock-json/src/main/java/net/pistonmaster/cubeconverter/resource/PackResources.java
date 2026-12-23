@@ -38,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -65,6 +67,8 @@ public final class PackResources {
         this.report = report;
     }
 
+    private final Supplier<PackSounds> sounds = lazy(this::loadSounds);
+    private final Map<String, Map<String, String>> translations = new ConcurrentHashMap<>();
     private final Supplier<List<List<File>>> documents = lazy(this::discover);
     private final Supplier<Map<String, ClientItem>> items = lazy(() -> definitions("items/", ClientItem.DECODER, ClientItem::identifier));
     private final Supplier<Map<String, ClientBiome>> biomes = lazy(() -> definitions("biomes/", input -> {
@@ -82,6 +86,39 @@ public final class PackResources {
     private final Supplier<Map<String, BedrockAttachableData>> attachables = lazy(this::loadAttachables);
     private final Supplier<Entities> entities = lazy(this::loadEntities);
     private final Supplier<Geometry> geometry = lazy(this::loadGeometry);
+
+    public PackSounds sounds() { return sounds.get(); }
+
+    public Map<String, String> translations(String locale) {
+        return translations.computeIfAbsent(locale, name -> LanguageFile.merge(layers, layer -> {
+            String path = "texts/" + name + ".lang";
+            try {
+                byte[] bytes = layer.files.get(path);
+                if (bytes != null) return LanguageFile.parse(bytes).translations();
+            } catch (RuntimeException error) {
+                report.accept(new Problem(layer.name, path, error));
+            }
+            return Map.of();
+        }));
+    }
+
+    public record Texture(Layer layer, String path) {
+        public byte[] bytes() { return layer.files.get(path); }
+    }
+
+    public Texture texture(String name) { return texture(name, Texture::new); }
+
+    /** Search layers before extensions. A reader can reject an unusable image by returning null. */
+    public <T> T texture(String name, BiFunction<Layer, String, T> reader) {
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            var layer = layers.get(i);
+            String path = layer.files.resolvePath(name, "png", "jpg", "tga");
+            if (path == null) continue;
+            T result = reader.apply(layer, path);
+            if (result != null) return result;
+        }
+        return null;
+    }
 
     public Map<String, ClientItem> items() { return items.get(); }
     public Map<String, ClientBiome> biomes() { return biomes.get(); }
@@ -179,6 +216,26 @@ public final class PackResources {
             if (entries.value() != null) entries.value().forEach((id, block) -> read(file, () -> result.put(key(id), block)));
         });
         return Collections.unmodifiableMap(result);
+    }
+
+    private PackSounds loadSounds() {
+        var builder = new PackSounds.Builder();
+        for (var layer : layers) {
+            for (String path : List.of("sounds/sound_definitions.json", "__brarchive/sounds/sound_definitions.json")) {
+                var file = new File(layer, path);
+                read(file, () -> {
+                    if (!layer.files.contains(path)) return;
+                    for (var entry : ResourceLibrary.SOUND_ENTRIES.decode(file.json(), path)) {
+                        read(file, () -> builder.definition(layer, entry));
+                    }
+                });
+            }
+            var events = new File(layer, "sounds.json");
+            read(events, () -> {
+                if (layer.files.contains(events.path)) builder.add(SoundEvents.DECODER.decode(events.json(), events.path));
+            });
+        }
+        return builder.build();
     }
 
     private Map<String, TextureAtlas.Tile> loadItemTextures() {

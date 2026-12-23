@@ -17,6 +17,13 @@
  */
 package net.pistonmaster.cubeconverter.resource;
 
+import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.data.bedrock.controller.ActorRenderContext;
+import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
+import net.pistonmaster.cubeconverter.molang.MoLangEngine;
+import net.pistonmaster.cubeconverter.molang.runtime.Scope;
+
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -90,5 +97,82 @@ class PackResourcesTest {
         assertFalse(pack.entityModels().containsKey("geometry.base"));
         assertTrue(pack.models().containsKey("geometry.base"));
         assertTrue(problems.isEmpty());
+    }
+
+    @Test
+    void combinesSoundLayersWithoutLosingSurfaceFallbacksOrSilence() {
+        var pack = resources(PackFiles.of(Map.of(
+                "sounds/sound_definitions.json", bytes("""
+                        {"sound_definitions":{"step":{"category":"neutral","sounds":["step"]}}}
+                        """),
+                "sounds.json", bytes("""
+                        {"entity_sounds":{"entities":{"pig":{"events":{"step":{"sound":"walk","volume":[0.2,0.5]}}}}},
+                         "individual_event_sounds":{"events":{"hit":"hit"}}}
+                        """))), PackFiles.of(Map.of(
+                "__brarchive/sounds/sound_definitions.json", bytes("""
+                        {"sound_definitions":{"step":{"category":"player","sounds":["other"]}}}
+                        """),
+                "sounds.json", bytes("""
+                        {"interactive_sounds":{"entity_sounds":{"entities":{"minecraft:pig":{"events":{"step":{"grass":"soft"}}}}}},
+                         "individual_event_sounds":{"events":{"hit":""}}}
+                        """))));
+        var sounds = pack.sounds();
+        assertTrue(problems.isEmpty(), problems::toString);
+        assertEquals("player", sounds.definitions().get("step").category());
+        var step = sounds.entities().get("minecraft:pig").get("step");
+        assertEquals("soft", step.select("grass").name());
+        assertEquals("walk", step.select("stone").name());
+        assertEquals(new SoundEvents.Range(0.2F, 0.5F), step.fallback().volume());
+        assertEquals(step.fallback(), SoundEvents.Sound.read(step.fallback().toJson()));
+        assertTrue(sounds.individual().get("hit").silent());
+    }
+
+    @Test
+    void resolvesLanguageAndTextureOverridesByLayerBeforeExtension() {
+        var pack = resources(PackFiles.of(Map.of("textures/a.png", bytes("base"),
+                "texts/en_US.lang", bytes("key=original\nother=kept\n"))),
+                PackFiles.of(Map.of("textures/a.tga", bytes("overlay"),
+                        "texts/en_US.lang", bytes("key=changed\n"))));
+        assertEquals(Map.of("key", "changed", "other", "kept"), pack.translations("en_US"));
+        assertTrue(pack.translations("de_DE").isEmpty());
+        assertEquals("textures/a.tga", pack.texture("textures/a").path());
+        assertEquals("textures/a.png", pack.texture("textures/a", (layer, path) -> path.endsWith(".png") ? path : null));
+        assertNull(pack.texture("textures/absent"));
+    }
+
+    @Test
+    void evaluatesControllerConditionsAndIsolatesGeometryAndTextureArrays() throws Exception {
+        var pack = resources(PackFiles.of(Map.of("entity/pig.json", bytes("""
+                {"minecraft:client_entity":{"description":{"identifier":"pig","geometry":{"body":"geometry.pig"},
+                 "textures":{"skin":"textures/pig"},"render_controllers":[{"controller.render.pig":"0"},"controller.render.pig"]}}}
+                """), "render_controllers/pig.json", bytes("""
+                {"format_version":"1.8.0","render_controllers":{"controller.render.pig":{
+                "arrays":{"geometries":{"Array.parts":["Geometry.body"]},"textures":{"Array.parts":["Texture.skin"]}},
+                "geometry":"Array.parts[0]","textures":["Array.parts[0]"]}}}
+                """))));
+        var scope = Scope.standard();
+        var context = new ActorRenderContext(pack.entities().get("minecraft:pig"), new MoLangEngine.CompiledExpressions(), scope);
+        var models = context.models(scope.copy(), pack.renderControllers(), (name, error) -> fail(error));
+        assertTrue(problems.isEmpty(), problems::toString);
+        assertEquals(List.of(new ActorRenderContext.Model("body_skin", "geometry.pig", "textures/pig")), models);
+    }
+
+    @Test
+    void preservesAuthoredDisplayFields() {
+        var model = new JsonObject();
+        var display = new JsonObject();
+        var gui = new JsonObject();
+        gui.addProperty("custom", true);
+        display.add("gui", gui);
+        model.add("display", display);
+        JavaItemModel.applyDisplayScale(model, 0.5F);
+        assertTrue(gui.get("custom").getAsBoolean());
+        assertEquals(0.5F, display.getAsJsonObject("fixed").getAsJsonArray("scale").get(2).getAsFloat());
+    }
+
+    @Test
+    void roundTripsPackKeysWithUnderscoresInTheVersion() {
+        String key = "12345678-1234-1234-1234-123456789abc_1.2.3_test";
+        assertEquals(key, PackManifest.Id.parse(key).toString());
     }
 }

@@ -102,6 +102,28 @@ public final class JavaItemModel extends Model {
         return new JavaBlockModel(json, List.copyOf(sources));
     }
 
+    /** Scale the exported model in all standard item display contexts, preserving authored transforms. */
+    public JsonObject toJsonWithDisplayScale() {
+        var json = toJson();
+        applyDisplayScale(json, scale);
+        return json;
+    }
+
+    public static void applyDisplayScale(JsonObject model, float scale) {
+        var contexts = model.has("display") ? model.getAsJsonObject("display") : new JsonObject();
+        for (String name : List.of("firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand",
+                "thirdperson_lefthand", "head", "gui", "ground", "fixed")) {
+            var transform = contexts.has(name) ? contexts.getAsJsonObject(name) : new JsonObject();
+            var vector = new JsonArray(3);
+            vector.add(scale);
+            vector.add(scale);
+            vector.add(scale);
+            transform.add("scale", vector);
+            contexts.add(name, transform);
+        }
+        model.add("display", contexts);
+    }
+
     public JsonObject toJson() {
         var json = header();
         var groups = new IdentityHashMap<Bone, JsonObject>();

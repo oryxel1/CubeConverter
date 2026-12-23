@@ -74,6 +74,10 @@ def jsonModules = [':model-json', ':java-export', ':bedrock-json']
 project(':vv-json').ext.adapterSources = jsonModules.collect { project(it).sourceSets.main.allJava }
 def runtimeModules = [':core', ':geometry', ':molang-api', ':animation', ':render', ':resources']
 configure([rootProject, project(':vv-json')]) {
+    dependencies {
+        compileOnly project(':molang')
+        testImplementation project(':molang')
+    }
     def bundled = runtimeModules + (project == rootProject ? jsonModules : [])
     bundled.each { path ->
         def shared = project(path).sourceSets.main

@@ -17,6 +17,7 @@
  */
 package net.pistonmaster.cubeconverter.resource;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
@@ -31,8 +32,33 @@ import static net.pistonmaster.cubeconverter.codec.JsonCodecs.TEXT;
 
 /** sounds.json. Interactive events retain per-surface alternatives and explicit silence. */
 public record SoundEvents(Map<String, Sound> individual, Map<String, Sound> named, Groups regular, Groups interactive) {
-    public record Range(float min, float max) {}
+    public record Range(float min, float max) {
+        private void write(JsonObject target, String key) {
+            if (min == max) {
+                if (min != 1F) target.addProperty(key, min);
+            } else {
+                var range = new JsonArray(2);
+                range.add(min);
+                range.add(max);
+                target.add(key, range);
+            }
+        }
+    }
     public record Sound(String name, Range volume, Range pitch) {
+        public Sound(String name, float minVolume, float maxVolume, float minPitch, float maxPitch) {
+            this(name, new Range(minVolume, maxVolume), new Range(minPitch, maxPitch));
+        }
+
+        public boolean silent() { return name == null || name.isEmpty(); }
+
+        public JsonObject toJson() {
+            var json = new JsonObject();
+            json.addProperty("sound", name);
+            volume.write(json, "volume");
+            pitch.write(json, "pitch");
+            return json;
+        }
+
         public static Sound read(JsonElement value) {
             return SOUND.decode(value);
         }
