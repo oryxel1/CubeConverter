@@ -3,6 +3,7 @@ package net.pistonmaster.cubeconverter.codec;
 import com.google.gson.JsonObject;
 
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -32,6 +33,12 @@ public interface ObjectCodec<T> extends JsonCodec<T> {
     @Override
     default ObjectCodec<T> validate(Predicate<T> valid, String requirement) {
         return of(JsonCodec.super.validate(valid, requirement), ownedFields());
+    }
+
+    /** Compose independent fragments without adding a nested object to the wire format. */
+    default <U, R> ObjectCodec<R> and(ObjectCodec<U> other, Function<R, T> left, Function<R, U> right,
+                                      BiFunction<T, U, R> make) {
+        return JsonCodec.object(inlineOf(left), other.inlineOf(right), make::apply);
     }
 
     default JsonCodec<Preserved<T>> preservingUnknown() {

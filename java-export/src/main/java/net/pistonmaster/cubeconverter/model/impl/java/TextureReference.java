@@ -2,8 +2,8 @@ package net.pistonmaster.cubeconverter.model.impl.java;
 
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.ReferenceCodec;
 
-import java.util.HashSet;
 import java.util.function.Function;
 
 /** Java texture paths and indirections, including CubeConverter's editable material slots. */
@@ -15,6 +15,9 @@ public sealed interface TextureReference {
     }
 
     JsonCodec<TextureReference> CODEC = JsonCodecs.STRING.xmap(TextureReference::parse, TextureReference::wire);
+
+    ReferenceCodec<TextureReference> REFERENCES = new ReferenceCodec<>(CODEC,
+            reference -> reference instanceof Direct ? null : reference.keyName());
 
     static TextureReference parse(String value) {
         if (!value.startsWith("#")) return new Direct(value);
@@ -37,15 +40,9 @@ public sealed interface TextureReference {
 
     /** Preview uses the missing key as a fallback and leaves cycles as references. */
     default String resolve(Function<String, String> bindings) {
-        var seen = new HashSet<String>();
-        TextureReference current = this;
-        while (!(current instanceof Direct)) {
-            String key = current.keyName();
-            if (!seen.add(key)) return current.wire();
+        return REFERENCES.resolve(this, key -> {
             String next = bindings.apply(key);
-            if (next == null) return key;
-            current = parse(next);
-        }
-        return current.wire();
+            return next == null ? null : parse(next);
+        }, Direct::new).wire();
     }
 }

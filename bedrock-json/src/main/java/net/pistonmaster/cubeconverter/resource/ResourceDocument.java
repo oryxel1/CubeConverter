@@ -9,7 +9,7 @@ import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 /** Discover definitions without decoding their contents or deciding pack precedence. */
 @FunctionalInterface
-interface ResourceDocument {
+public interface ResourceDocument {
     interface Sink {
         void add(String section, String name, JsonObject value);
     }

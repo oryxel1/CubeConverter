@@ -77,6 +77,13 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     }
 
     /** Compose read-only projections, including several fields from the same object. */
+    /** Collect both independent field failures. Construction only runs when both reads succeed. */
+    static <A, B, R> JsonDecoder<DecodeResult<R>> accumulating(JsonDecoder<A> left, JsonDecoder<B> right,
+                                                               BiFunction<A, B, R> make) {
+        return in -> left.tryDecode(in.value(), in.path(), in.context())
+                .combine(right.tryDecode(in.value(), in.path(), in.context()), make);
+    }
+
     static <A, B, R> JsonDecoder<R> recordOf(JsonDecoder<A> a, JsonDecoder<B> b, JsonCodec.Constructor2<A, B, R> make) {
         return object(in -> make.create(a.decode(in), b.decode(in)));
     }
@@ -277,15 +284,32 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
 
     /** Filter by wire shape before decoding and retain original indices in diagnostics. */
     default JsonDecoder<List<T>> listWhere(Predicate<JsonElement> include) {
+        return filterMap(include, Function.identity());
+    }
+
+    default <U> JsonDecoder<List<U>> indexedListWhere(Predicate<JsonElement> include, BiFunction<Integer, T, U> convert) {
         return in -> {
-            var result = new ArrayList<T>();
+            var result = new ArrayList<U>();
             int size = in.array().size();
             for (int i = 0; i < size; i++) {
                 var child = in.index(i);
-                if (include.test(child.value())) result.add(at(child, this::decode));
+                int index = i;
+                if (include.test(child.value())) result.add(at(child, value -> convert.apply(index, decode(value))));
             }
             return List.copyOf(result);
         };
+    }
+
+    default <U> JsonDecoder<List<U>> filterMap(Predicate<JsonElement> include, Function<T, U> convert) {
+        return indexedListWhere(include, (index, item) -> convert.apply(item));
+    }
+
+    default JsonDecoder<T> wrappedOrDirect(String key) {
+        return in -> decode(in.value() instanceof JsonObject ? in.field(key) : in);
+    }
+
+    default JsonDecoder<T> primitiveOrDefault(T fallback) {
+        return when(value -> value != null && value.isJsonPrimitive(), in -> fallback);
     }
 
     default JsonDecoder<Map<String, T>> membersWhere(Predicate<JsonElement> include) {

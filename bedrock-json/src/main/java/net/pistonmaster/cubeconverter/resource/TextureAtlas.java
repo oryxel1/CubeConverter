@@ -102,6 +102,9 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
             .when(JsonArray.class::isInstance, GROUP.map(Textures.Single::new));
     private static final JsonDecoder<Tile> TILE = TEXTURES.required("textures").map(Tile::new);
 
+    static final JsonDecoder<Tile> OPTIONAL_TILE = TILE.when(
+            value -> value instanceof JsonObject tile && tile.has("textures"), in -> null);
+
     public static final JsonDecoder<TextureAtlas> DECODER = in -> {
         var data = in.objectOrEmpty("texture_data");
         return new TextureAtlas(in.text("texture_name"), TILE.members(key ->
@@ -110,5 +113,5 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
 
     public static TextureAtlas read(JsonObject document) { return DECODER.decode(document); }
 
-    public static Tile readTile(JsonObject entry) { return entry.has("textures") ? TILE.decode(entry) : null; }
+    public static Tile readTile(JsonObject entry) { return OPTIONAL_TILE.decode(entry); }
 }

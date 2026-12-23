@@ -23,9 +23,11 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -49,32 +51,33 @@ public record SkinPack(String localizationName, String name, List<Skin> skins) {
     public static boolean matches(JsonObject manifest) {
         if (!(manifest.get("modules") instanceof JsonArray modules)) return false;
         for (var module : modules)
-            if (module instanceof JsonObject value && "skin_pack".equals(string(value, "type"))) return true;
+            if (module instanceof JsonObject value && "skin_pack".equals(JsonInput.root(value).get("type", TEXT, ""))) return true;
         return false;
     }
 
+    private static final JsonDecoder<String> TEXT = JsonCodecs.TEXT.primitiveOrDefault("");
+    private static final JsonDecoder<String> CAPE = TEXT.map(path -> path.getBytes(StandardCharsets.UTF_8).length >= 1024
+            ? "" : path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1));
+
+    public static JsonDecoder<SkinPack> decoder(Map<String, String> translations) {
+        return JsonDecoder.object(in -> {
+            String key = in.get("localization_name", TEXT, "");
+            var skins = JsonCodecs.INPUT.indexedListWhere(JsonObject.class::isInstance, (index, skin) -> {
+                String id = skin.get("localization_name", TEXT, "");
+                String name = translate(translations, "skin." + key + "." + id, id);
+                String texture = skin.get("texture", TEXT, "");
+                return new Skin(index, id, name.isBlank() ? texture : name, texture, skin.get("geometry", TEXT, ""),
+                        skin.get("cape", CAPE, ""), skin.get("type", TEXT, ""), skin.object());
+            });
+            return new SkinPack(key, translate(translations, "skinpack." + key, key), in.get("skins", skins));
+        });
+    }
+
     public static SkinPack read(JsonObject document, Map<String, String> translations) {
-        String key = string(document, "localization_name");
-        var skins = new ArrayList<Skin>();
-        var entries = document.getAsJsonArray("skins");
-        for (int i = 0; i < entries.size(); i++) {
-            if (!(entries.get(i) instanceof JsonObject skin)) continue;
-            String id = string(skin, "localization_name");
-            String name = translate(translations, "skin." + key + "." + id, id);
-            String texture = string(skin, "texture");
-            String cape = string(skin, "cape");
-            cape = cape.getBytes(StandardCharsets.UTF_8).length >= 1024 ? "" : cape.substring(Math.max(cape.lastIndexOf('/'), cape.lastIndexOf('\\')) + 1);
-            skins.add(new Skin(i, id, name.isBlank() ? texture : name, texture, string(skin, "geometry"),
-                    cape, string(skin, "type"), skin));
-        }
-        return new SkinPack(key, translate(translations, "skinpack." + key, key), skins);
+        return decoder(translations).decode(document);
     }
 
     private static String translate(Map<String, String> names, String key, String fallback) {
         return names.getOrDefault(LanguageFile.key(key), names.getOrDefault(key, fallback));
-    }
-
-    private static String string(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
     }
 }

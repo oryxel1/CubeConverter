@@ -2,6 +2,7 @@ package net.pistonmaster.cubeconverter.particle;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.animation.Expression;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,6 +14,22 @@ class ParticleComponentsTest {
         return JsonParser.parseString(value).getAsJsonObject();
     }
 
+    @Test void invalidFlipbooksStillMaskOrdinaryUvsAndOnlyActiveDirectionsAreDecoded() {
+        var billboard = ParticleBillboard.DECODER.decode(json("""
+                {"direction":{"mode":"custom","custom_direction":[2,{},true]},
+                 "uv":{"flipbook":[],"uv":"ignored","uv_size":[1]}}
+                """));
+        assertNull(billboard.flipbook());
+        assertNull(billboard.uv());
+        assertEquals(List.of(2F, 0F, 1F), billboard.direction().vector().stream()
+                .map(ParticleBillboard.Operand::number).toList());
+        assertEquals(1, billboard.direction().diagnostics().size());
+        var absent = ParticleBillboard.DECODER.decode(json("{}"));
+        var explicit = ParticleBillboard.DECODER.decode(json("{\"direction\":null}"));
+        assertEquals(.01F, absent.direction().thresholdSquared());
+        assertEquals(0F, explicit.direction().thresholdSquared());
+    }
+
     @Test void authoredExpressionsSurviveParsingWithoutAWorldOrEvaluator() {
         var emitter = new ParticleComponents(json("""
                 {"minecraft:emitter_shape_disc":{"direction":"inwards","radius":"v.size","plane_normal":"z"},
@@ -21,20 +38,20 @@ class ParticleComponentsTest {
                  "minecraft:emitter_lifetime_looping":{"active_time":"v.active","sleep_time":2}}
                 """));
         assertEquals(ParticleComponents.Direction.INWARDS, emitter.shape().direction());
-        assertEquals("v.size", emitter.shape().radius().getAsString());
-        assertEquals("v.active", emitter.emitterLifetime().activeTime().getAsString());
-        assertEquals("v.life", emitter.particleLifetime().maximum().getAsString());
+        assertEquals(new Expression.Script("v.size"), emitter.shape().radius());
+        assertEquals(new Expression.Script("v.active"), emitter.emitterLifetime().activeTime());
+        assertEquals(new Expression.Script("v.life"), emitter.particleLifetime().maximum());
         assertTrue(emitter.localSpace().position());
         assertFalse(emitter.localSpace().velocity());
-        var billboard = ParticleComponents.billboard(json("""
+        var billboard = ParticleBillboard.DECODER.decode(json("""
                 {"uv":{"texture_width":32,"flipbook":{"base_UV":[0,0],"step_UV":[4,0],"max_frame":"v.frames"}}}
                 """));
-        var flipbook = ParticleComponents.Flipbook.read(billboard.flipbook().getAsJsonObject());
-        assertEquals("v.frames", flipbook.maxFrame().getAsString());
+        var flipbook = billboard.flipbook();
+        assertEquals("v.frames", flipbook.maxFrame().script());
         var tint = ParticleComponents.Tint.read(json("""
                 {"gradient":{"1":"#ffffff","0.2":"#ff0000"},"interpolant":"v.age"}
                 """));
-        assertEquals("#ff0000", tint.stops().get(0).color().getAsString());
+        assertEquals(new Expression.Constant(1), tint.stops().get(0).color().get(0));
     }
 
     @Test void eventBudgetsSpanAllRootsAndWeightedChoicesPreserveSequences() {

@@ -22,7 +22,6 @@ import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
@@ -44,13 +43,19 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
             FLOAT.optionalFieldOf("use_duration", UseModifiers::useDuration),
             UseModifiers::new);
 
+    private static final JsonDecoder<String> VALUE = TEXT.primitiveOrDefault(null).wrappedOrDirect("value");
+    private static final JsonDecoder<Map<String, String>> ICONS = TEXT.membersWhere(JsonElement::isJsonPrimitive)
+            .required("textures").when(value -> value instanceof JsonObject object && object.get("textures") instanceof JsonObject,
+                    TEXT.primitiveOrDefault(null).wrappedOrDirect("texture")
+                            .map(path -> path == null ? Map.of() : Map.of("default", path)));
+
     public static final JsonDecoder<ClientItem> DECODER = JsonDecoder.of(input -> {
         var item = input.field("minecraft:item");
         var components = item.objectOrEmpty("components");
         return new ClientItem(item.field("description").get("identifier", STRING),
-                icons(components.object().get("minecraft:icon")),
-                stringValue(components.object().get("minecraft:display_name")),
-                Boolean.parseBoolean(stringValue(components.object().get("minecraft:hand_equipped"))),
+                components.get("minecraft:icon", ICONS, Map.of()),
+                components.get("minecraft:display_name", VALUE, null),
+                Boolean.parseBoolean(components.get("minecraft:hand_equipped", VALUE, null)),
                 components.get("minecraft:cooldown", COOLDOWN, null),
                 components.get("minecraft:use_modifiers", USE_MODIFIERS, null));
     });
@@ -69,22 +74,7 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
         return DECODER.decode(document);
     }
 
-    public static Map<String, String> icons(JsonElement component) {
-        if (component instanceof JsonObject icon) {
-            if (icon.get("textures") instanceof JsonObject textures) {
-                var result = new LinkedHashMap<String, String>();
-                textures.entrySet().forEach(entry -> {
-                    if (entry.getValue().isJsonPrimitive()) result.put(entry.getKey(), entry.getValue().getAsString());
-                });
-                return Map.copyOf(result);
-            }
-            component = icon.get("texture");
-        }
-        return component != null && component.isJsonPrimitive() ? Map.of("default", component.getAsString()) : Map.of();
-    }
+    public static Map<String, String> icons(JsonElement component) { return ICONS.decode(component); }
 
-    public static String stringValue(JsonElement component) {
-        if (component instanceof JsonObject object) component = object.get("value");
-        return component != null && component.isJsonPrimitive() ? component.getAsString() : null;
-    }
+    public static String stringValue(JsonElement component) { return VALUE.decode(component); }
 }

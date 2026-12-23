@@ -1,6 +1,9 @@
 package net.pistonmaster.cubeconverter.resource;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.animation.AnimationClip;
+import net.pistonmaster.cubeconverter.animation.AnimationController;
 import net.pistonmaster.cubeconverter.codec.DecodeContext;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
@@ -21,44 +24,61 @@ import java.util.function.Function;
 /** An isolated snapshot of parsed resource documents. Callers own file access and decoding. */
 public final class ResourceLibrary {
     public record Pack(PackManifest manifest, Map<String, JsonObject> files) implements ResourceStack.Pack<JsonObject> {}
-    public record Definition(PackManifest.Id pack, String path, JsonObject value) {}
+    public record Definition(PackManifest.Id pack, String path, JsonObject value, JsonElement formatVersion) {
+        public Definition(PackManifest.Id pack, String path, JsonObject value) {
+            this(pack, path, value, value.get("format_version"));
+        }
 
-    /** Decode a selected definition only when requested. Geometry also needs the parent lookup. */
-    public record ResourceType<T>(String section, Reader<T> reader) {
+        private Definition copy(JsonObject selected) {
+            return new Definition(pack, path, selected.deepCopy(), formatVersion == null ? null : formatVersion.deepCopy());
+        }
+    }
+
+    /** Bind discovery to the reader without decoding unselected definitions. */
+    public record ResourceSchema<T>(String section, ResourceDocument discovery, Reader<T> reader) {
         @FunctionalInterface
         public interface Reader<T> {
             T read(JsonInput input, ResourceLibrary library, String identifier);
         }
 
-        public ResourceType(String section, JsonDecoder<T> decoder) {
-            this(section, (input, library, identifier) -> decoder.decode(input));
+        public static <T> ResourceSchema<T> described(String section, JsonDecoder<T> decoder) {
+            return new ResourceSchema<>(section, ResourceDocument.single(section), (input, library, id) -> decoder.decode(input));
+        }
+
+        public static <T> ResourceSchema<T> named(String section, JsonDecoder<T> decoder) {
+            return new ResourceSchema<>(section, ResourceDocument.named(section), (input, library, id) -> decoder.decode(input));
         }
     }
 
-    public static final ResourceType<BedrockGeometryModel> GEOMETRIES = new ResourceType<>("geometry",
-            (input, library, name) -> BedrockGeometryParser.parse(input.object(), library::document).stream()
+    public static final ResourceSchema<BedrockGeometryModel> GEOMETRIES = new ResourceSchema<>("geometry",
+            ResourceDocument::geometries, (input, library, name) ->
+            BedrockGeometryParser.parse(input.object(), library::document).stream()
                     .filter(model -> name.equals(model.identifier())).findFirst().orElse(null));
 
-    public static final ResourceType<ClientItem> ITEMS = new ResourceType<>("minecraft:item", ClientItem.DECODER);
-    public static final ResourceType<ClientBiome> BIOMES = new ResourceType<>("minecraft:client_biome", ClientBiome.DECODER);
-    public static final ResourceType<FogSettings> FOG = new ResourceType<>("minecraft:fog_settings", FogSettings.DECODER);
-    public static final ResourceType<ParticleDefinition> PARTICLES = new ResourceType<>("particle_effect", ParticleDefinition.DECODER);
-    public static final ResourceType<BlockCulling> CULLING = new ResourceType<>("minecraft:block_culling_rules",
-            BlockCulling.DECODER);
-    public static final ResourceType<SoundDefinition> SOUNDS = new ResourceType<>("sound_definitions", SoundDefinition.DECODER);
-    public static final ResourceType<BlockEntry> BLOCKS = new ResourceType<>("blocks", BlockEntry.DECODER);
+    public static final ResourceSchema<ClientItem> ITEMS = ResourceSchema.described("minecraft:item", ClientItem.DECODER);
+    public static final ResourceSchema<ClientBiome> BIOMES = ResourceSchema.described("minecraft:client_biome", ClientBiome.DECODER);
+    public static final ResourceSchema<FogSettings> FOG = ResourceSchema.described("minecraft:fog_settings", FogSettings.DECODER);
+    public static final ResourceSchema<ParticleDefinition> PARTICLES = ResourceSchema.described("particle_effect", ParticleDefinition.DECODER);
+    public static final ResourceSchema<BlockCulling> CULLING = ResourceSchema.described("minecraft:block_culling_rules", BlockCulling.DECODER);
+    public static final ResourceSchema<SoundDefinition> SOUNDS = new ResourceSchema<>("sound_definitions",
+            (in, sink) -> soundDefinitions(in.object()).forEach((name, value) -> sink.add("sound_definitions", name, value)),
+            (in, library, id) -> SoundDefinition.DECODER.decode(in));
+    public static final ResourceSchema<BlockEntry> BLOCKS = new ResourceSchema<>("blocks", ResourceDocument.blocks("blocks"),
+            (in, library, id) -> BlockEntry.DECODER.decode(in));
 
-    private static final List<ResourceDocument> SINGLE = List.of(
-            ResourceDocument.single(ITEMS.section), ResourceDocument.single(BIOMES.section),
-            ResourceDocument.single(FOG.section), ResourceDocument.single(CULLING.section),
-            ResourceDocument.single(PARTICLES.section));
+    public static ResourceSchema<AnimationClip> clips(AnimationClip.Limits limits) {
+        return ResourceSchema.named("animations", AnimationClip.decoder(limits));
+    }
 
-    private static final ResourceDocument SOUND_CATALOG = (in, sink) ->
-            soundDefinitions(in.object()).forEach((name, value) -> sink.add(SOUNDS.section, name, value));
+    public static ResourceSchema<AnimationController> controllers(AnimationController.Limits limits) {
+        return ResourceSchema.named("animation_controllers", AnimationController.decoder(limits));
+    }
+
+    private static final List<ResourceSchema<?>> SINGLE = List.of(ITEMS, BIOMES, FOG, CULLING, PARTICLES);
 
     private static final Map<String, ResourceDocument> FILES = Map.of(
-            "sounds/sound_definitions.json", SOUND_CATALOG,
-            "blocks.json", ResourceDocument.blocks(BLOCKS.section),
+            "sounds/sound_definitions.json", SOUNDS.discovery,
+            "blocks.json", BLOCKS.discovery,
             "biomes_client.json", ResourceDocument.named("biomes"),
             "textures/item_texture.json", ResourceDocument.whole("atlas", "items"),
             "textures/terrain_texture.json", ResourceDocument.whole("atlas", "terrain"),
@@ -71,15 +91,19 @@ public final class ResourceLibrary {
 
     private static final List<ResourceDocument> SECTIONS = List.of(
             ResourceDocument.named("animations"), ResourceDocument.named("animation_controllers"),
-            ResourceDocument.named("render_controllers"), ResourceDocument::geometries);
+            ResourceDocument.named("render_controllers"), GEOMETRIES.discovery);
 
     private record Key(String section, String name) {}
 
     private final Map<Key, Definition> index = new LinkedHashMap<>();
 
     public ResourceLibrary(List<Pack> packs) {
+        this(packs, List.of());
+    }
+
+    public ResourceLibrary(List<Pack> packs, List<ResourceSchema<?>> additional) {
         for (var file : ResourceStack.visible(packs)) {
-            index(new Definition(file.pack(), file.path(), file.value()));
+            index(new Definition(file.pack(), file.path(), file.value()), additional);
         }
     }
 
@@ -157,8 +181,7 @@ public final class ResourceLibrary {
         public JsonObject source() { return input.object(); }
 
         public String category() {
-            var category = input.raw("category");
-            return category != null && category.isJsonPrimitive() ? category.getAsString() : null;
+            return input.get("category", JsonCodecs.TEXT.primitiveOrDefault(null), null);
         }
 
         public SoundDefinition definition() { return SoundDefinition.DECODER.decode(input); }
@@ -197,11 +220,12 @@ public final class ResourceLibrary {
         return index.keySet().stream().filter(key -> key.section.equals(section)).map(Key::name).toList();
     }
 
-    private void index(Definition file) {
+    private void index(Definition file, List<ResourceSchema<?>> additional) {
         var input = new JsonInput(file.value, file.path);
         ResourceDocument.Sink sink = (section, name, value) -> put(file, section, name, value);
-        for (var single : SINGLE) single.read(input, sink);
-        var document = input.has(SOUNDS.section) ? SOUND_CATALOG : FILES.get(file.path);
+        for (var schema : additional) schema.discovery.read(input, sink);
+        for (var single : SINGLE) single.discovery.read(input, sink);
+        var document = input.has(SOUNDS.section) ? SOUNDS.discovery : FILES.get(file.path);
         if (document != null) document.read(input, sink);
         else {
             for (var section : SECTIONS) section.read(input, sink);
@@ -210,21 +234,28 @@ public final class ResourceLibrary {
     }
 
     private void put(Definition file, String section, String name, JsonObject value) {
-        index.put(new Key(section, name), new Definition(file.pack, file.path, value.deepCopy()));
+        index.put(new Key(section, name), file.copy(value));
     }
 
     public Optional<Definition> find(String section, String name) {
         var entry = index.get(new Key(section, name));
-        return entry == null ? Optional.empty() : Optional.of(new Definition(entry.pack, entry.path, entry.value.deepCopy()));
+        return entry == null ? Optional.empty() : Optional.of(entry.copy(entry.value));
     }
 
-    public <T> Optional<T> get(ResourceType<T> type, String identifier) {
+    public <T> Optional<T> get(ResourceSchema<T> type, String identifier) {
         return get(type, identifier, DecodeContext.DEFAULT);
     }
 
-    public <T> Optional<T> get(ResourceType<T> type, String identifier, DecodeContext context) {
-        return find(type.section, identifier).map(entry ->
-                type.reader.read(new JsonInput(entry.value, entry.path, context), this, identifier));
+    public <T> Optional<T> get(ResourceSchema<T> type, String identifier, DecodeContext context) {
+        return find(type.section, identifier).map(entry -> {
+            var settings = context;
+            if (context.formatVersion() == null && entry.formatVersion != null) {
+                // Older catalogs also use opaque or numeric version tags. Keep them available as source metadata.
+                var version = BedrockCodecs.FORMAT_VERSION.tryDecode(entry.formatVersion);
+                if (version.successful()) settings = settings.withVersion(version.value());
+            }
+            return type.reader.read(new JsonInput(entry.value, entry.path, settings), this, identifier);
+        });
     }
 
     public Optional<ClientItem> item(String identifier) {
@@ -247,9 +278,8 @@ public final class ResourceLibrary {
         if (key == null) return Optional.empty();
         var entry = index.get(new Key("atlas", atlas));
         if (entry == null) return Optional.empty();
-        var data = entry.value.getAsJsonObject("texture_data");
-        if (data == null || !(data.get(key) instanceof JsonObject tile)) return Optional.empty();
-        return Optional.ofNullable(TextureAtlas.readTile(tile));
+        var data = new JsonInput(entry.value, entry.path).objectOrEmpty("texture_data");
+        return Optional.ofNullable(data.get(key, TextureAtlas.OPTIONAL_TILE, null));
     }
 
     public Optional<FogSettings> biomeFog(String identifier) {
