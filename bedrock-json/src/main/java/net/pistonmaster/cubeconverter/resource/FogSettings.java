@@ -19,6 +19,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -81,6 +82,13 @@ public record FogSettings(String identifier, Map<String, Distance> distances, Ma
     });
 
     public static final JsonDecoder<FogSettings> DECODER = input -> input.get("minecraft:fog_settings", SETTINGS);
+
+    public int color(String medium, int fallback) {
+        var distance = distances.get(medium);
+        if (distance == null || distance.color() == null) return fallback;
+        var color = BedrockCodecs.COLOR.tryDecode(new JsonPrimitive(distance.color()));
+        return color.successful() ? color.value().rgb() : fallback;
+    }
 
     public static FogSettings read(JsonObject document) { return DECODER.decode(document); }
     public static FogSettings settings(JsonObject fog) { return SETTINGS.decode(fog); }

@@ -33,9 +33,15 @@ public final class EntityLayers {
     }
 
     public void add(Iterable<JsonObject> candidates) {
-        var best = versions.select(candidates, candidate ->
-                engineVersion(candidate.getAsJsonObject("description").get("min_engine_version")));
-        if (best == null) return;
+        var best = versions.select(candidates, EntityLayers::minimumVersion);
+        if (best != null) addSelected(best);
+    }
+
+    static int[] minimumVersion(JsonObject candidate) {
+        return engineVersion(candidate.getAsJsonObject("description").get("min_engine_version"));
+    }
+
+    void addSelected(JsonObject best) {
         var lower = resolved == null ? null : resolved.getAsJsonObject("description");
         var description = mergeDescriptions(lower, best.getAsJsonObject("description"));
         resolved = best.deepCopy();

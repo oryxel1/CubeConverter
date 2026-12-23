@@ -26,6 +26,16 @@ public interface PackFiles<T> {
         return files(prefix, extension).stream().filter(path -> path.indexOf('/', prefix.length()) < 0).toList();
     }
 
+    /** Prefer an exact match, then try the supplied extensions in order. */
+    default String resolvePath(String name, String... extensions) {
+        if (contains(name)) return name;
+        for (String extension : extensions) {
+            String path = name + "." + extension;
+            if (contains(path)) return path;
+        }
+        return null;
+    }
+
     /** Complete pack, including unselected variants and edits in their physical locations. */
     default PackFiles<T> source() { return this; }
 
