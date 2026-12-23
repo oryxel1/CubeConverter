@@ -25,10 +25,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.JsonMerge;
 import net.pistonmaster.cubeconverter.render.MaterialLibrary;
 
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Later documents replace definitions by name. Missing or cyclic parents resolve to null. */
@@ -69,18 +68,12 @@ public final class ActorMaterials {
             return new Effective(fields.get("vertexShader", JsonCodecs.STRING, parent.vertexShader),
                 fields.get("fragmentShader", JsonCodecs.STRING, parent.fragmentShader),
                 fields.get("depthFunc", JsonCodecs.STRING, parent.depthFunction),
-                flags(fields, "defines", parent.defines), flags(fields, "states", parent.states),
+                JsonMerge.flags(fields, "defines", JsonCodecs.TEXT, parent.defines),
+                JsonMerge.flags(fields, "states", JsonCodecs.TEXT, parent.states),
                 fields.get("blendSrc", JsonCodecs.STRING, parent.blendSource), fields.get("blendDst", JsonCodecs.STRING, parent.blendDestination), verified);
         } catch (RuntimeException invalid) {
             return null;
         }
-    }
-
-    private static Set<String> flags(JsonInput fields, String key, Set<String> inherited) {
-        var result = new LinkedHashSet<>(fields.get(key, JsonCodecs.TEXT.orderedSet(), inherited));
-        result.removeAll(fields.list("-" + key, JsonCodecs.TEXT));
-        result.addAll(fields.list("+" + key, JsonCodecs.TEXT));
-        return Collections.unmodifiableSet(result);
     }
 
     public record Effective(String vertexShader, String fragmentShader, String depthFunction, Set<String> defines,

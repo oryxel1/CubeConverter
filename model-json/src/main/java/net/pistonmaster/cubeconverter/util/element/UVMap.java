@@ -1,10 +1,12 @@
 package net.pistonmaster.cubeconverter.util.element;
 
-import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.AccessLevel;
 import lombok.Getter;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.util.minecraft.UVUtil;
 
 import java.util.Arrays;
@@ -138,45 +140,40 @@ public final class UVMap {
         box = resized.box;
     }
 
-    public static UVMap fromPerfaceUV(final JsonObject object) {
-        final JsonObject uv = object.getAsJsonObject("uv");
-        final UVMap map = new UVMap(UVType.PERFACE);
-        if (uv == null) {
-            return map;
+    private record Face(Vec2 origin, Vec2 size, String material, Float rotation) {
+        Float[] bounds() {
+            return new Float[]{origin.getX(), origin.getY(), origin.getX() + size.getX(), origin.getY() + size.getY()};
         }
 
-        final Vec3 size = new Vec3(object.getAsJsonArray("size"));
-        for (final Direction direction : Direction.values()) {
-            final String name = direction.name().toLowerCase(Locale.ROOT);
-            if (!uv.has(name)) continue;
-            final JsonObject face = uv.getAsJsonObject(name);
-            map.uvMap.put(direction, getUVDirection(face, direction, size));
-            if (face.has("material_instance") && face.get("material_instance").isJsonPrimitive()) {
-                map.materialInstances.put(direction, face.get("material_instance").getAsString());
-            }
-            if (face.has("uv_rotation")) {
-                map.uvRotation.put(direction, face.get("uv_rotation").getAsFloat());
-            }
+        static JsonDecoder<Face> decoder(Direction side, Vec3 cube) {
+            float width = side == Direction.EAST || side == Direction.WEST ? cube.getZ() : cube.getX();
+            float height = side == Direction.UP || side == Direction.DOWN ? cube.getZ() : cube.getY();
+            return JsonDecoder.recordOf(
+                    GeometryCodecs.VEC2.required("uv"),
+                    GeometryCodecs.VEC2.defaulted("uv_size", new Vec2(width, height)),
+                    JsonCodecs.TEXT.when(JsonElement::isJsonPrimitive, in -> null).optional("material_instance"),
+                    JsonDecoder.of(in -> in.value().getAsFloat()).optional("uv_rotation"), Face::new);
         }
-        return map;
     }
 
-    private static Float[] getUVDirection(final JsonObject object, final Direction direction, final Vec3 size) {
-        if (object == null) {
-            return new Float[] { 0F, 0F, 0F, 0F };
-        }
+    public static UVMap fromPerfaceUV(final JsonObject object) {
+        if (!object.has("uv")) return new UVMap(UVType.PERFACE);
+        return perFace(new Vec3(object.getAsJsonArray("size"))).decode(object);
+    }
 
-        final JsonArray arrayUv = object.getAsJsonArray("uv");
-        final JsonArray arrayUvSize = object.getAsJsonArray("uv_size");
+    public static JsonDecoder<UVMap> perFace(Vec3 size) {
+        return JsonDecoder.dependentMap(Direction.class, side -> side.name().toLowerCase(Locale.ROOT),
+                side -> Face.decoder(side, size)).defaulted("uv", Map.of()).map(UVMap::faces);
+    }
 
-        var dimensions = arrayUvSize == null ? null : GeometryCodecs.VEC2.decode(arrayUvSize, "uv_size");
-        final float width = dimensions != null ? dimensions.getX()
-                : direction == Direction.EAST || direction == Direction.WEST ? size.getZ() : size.getX();
-        final float height = dimensions != null ? dimensions.getY()
-                : direction == Direction.UP || direction == Direction.DOWN ? size.getZ() : size.getY();
-        var uv = GeometryCodecs.VEC2.decode(arrayUv, "uv");
-        final float u = uv.getX(), v = uv.getY();
-        return new Float[] {u, v, u + width, v + height};
+    private static UVMap faces(Map<Direction, Face> faces) {
+        var map = new UVMap(UVType.PERFACE);
+        faces.forEach((side, face) -> {
+            map.uvMap.put(side, face.bounds());
+            if (face.material() != null) map.materialInstances.put(side, face.material());
+            if (face.rotation() != null) map.uvRotation.put(side, face.rotation());
+        });
+        return map;
     }
 
     @Override

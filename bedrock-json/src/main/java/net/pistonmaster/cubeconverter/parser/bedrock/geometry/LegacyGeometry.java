@@ -24,11 +24,12 @@ package net.pistonmaster.cubeconverter.parser.bedrock.geometry;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.JsonMerge;
 import net.pistonmaster.cubeconverter.model.element.PolygonMesh;
 import net.pistonmaster.cubeconverter.resource.BedrockNames;
 import net.pistonmaster.cubeconverter.util.ParentChain;
 
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,23 +106,26 @@ public final class LegacyGeometry {
     }
 
     private static Definition modernDefinition(JsonObject document, String name, Definition match) {
-        if (document.get("minecraft:geometry") instanceof JsonArray models) {
-            for (var entry : models) {
-                if (!(entry instanceof JsonObject model) || !(model.get("description") instanceof JsonObject description)
-                        || !description.has("identifier") || !name.equals(description.get("identifier").getAsString())) continue;
-                if (match != null) throw new IllegalArgumentException("Ambiguous geometry " + name);
-                var legacy = model.deepCopy();
-                legacy.remove("description");
-                for (String axis : List.of("width", "height")) {
-                    if (description.has("texture_" + axis)) legacy.add("texture" + axis, description.get("texture_" + axis));
-                }
-                description.entrySet().forEach(field -> {
-                    if (field.getKey().startsWith("visible_bounds_")) legacy.add(field.getKey(), field.getValue());
-                });
-                match = new Definition(legacy, null);
-            }
+        if (!(document.get("minecraft:geometry") instanceof JsonArray models)) return match;
+        for (var entry : models) {
+            if (!(entry instanceof JsonObject model) || !(model.get("description") instanceof JsonObject description))
+                continue;
+            if (!description.has("identifier") || !name.equals(description.get("identifier").getAsString())) continue;
+            if (match != null) throw new IllegalArgumentException("Ambiguous geometry " + name);
+            match = new Definition(legacyFields(model, description), null);
         }
         return match;
+    }
+
+    private static JsonObject legacyFields(JsonObject model, JsonObject description) {
+        var legacy = JsonInput.root(model).remainder("description");
+        for (String axis : List.of("width", "height")) {
+            if (description.has("texture_" + axis)) legacy.add("texture" + axis, description.get("texture_" + axis));
+        }
+        description.entrySet().forEach(field -> {
+            if (field.getKey().startsWith("visible_bounds_")) legacy.add(field.getKey(), field.getValue());
+        });
+        return legacy;
     }
 
     private JsonObject chain(String identifier) {
@@ -144,22 +148,11 @@ public final class LegacyGeometry {
     }
 
     private JsonObject merge(JsonObject parent, Definition definition) {
-        JsonObject merged = new JsonObject();
-        parent.entrySet().forEach(entry -> {
-            if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());
-        });
-        JsonObject child = definition.model();
-        child.entrySet().forEach(entry -> {
-            if (!entry.getKey().equals("bones")) merged.add(entry.getKey(), entry.getValue().deepCopy());
-        });
-        Map<String, JsonObject> bones = new LinkedHashMap<>();
-        if (parent.get("bones") instanceof JsonArray inherited) {
-            for (var entry : inherited) {
-                var bone = entry.getAsJsonObject();
-                bones.put(BedrockNames.lowercase(bone.get("name").getAsString()), bone);
-            }
-        }
-        collect(merged, child.getAsJsonArray("bones"), bones);
+        var child = definition.model();
+        var merged = JsonMerge.replace(parent, child, "bones");
+        var bones = JsonMerge.byKey(parent.getAsJsonArray("bones"), child.getAsJsonArray("bones"),
+                bone -> BedrockNames.lowercase(bone.get("name").getAsString()), limits.bones(),
+                (base, bone) -> mergeBone(merged, base, bone));
         JsonArray array = new JsonArray();
         for (var bone : bones.values()) {
             if (bone.has("parent") && bone.get("parent").isJsonPrimitive()) {
@@ -172,34 +165,21 @@ public final class LegacyGeometry {
         return merged;
     }
 
-    private void collect(JsonObject model, JsonArray source, Map<String, JsonObject> bones) {
-        if (source == null) return;
-        var local = new HashSet<String>();
-        for (var element : source) {
-            JsonObject bone = element.getAsJsonObject().deepCopy();
-            String key = BedrockNames.lowercase(bone.get("name").getAsString());
-            if (key.isBlank() || !local.add(key)) throw new IllegalArgumentException("Invalid or duplicate bone " + key);
-            JsonObject base = bones.put(key, bone);
-            if (bones.size() > limits.bones()) throw new IllegalArgumentException("Too many bones");
-            int count = bone.has("cubes") ? bone.getAsJsonArray("cubes").size() : 0;
-            if (count > limits.cubesPerBone()) throw new IllegalArgumentException("Too many cubes");
-            JsonObject mesh = base == null ? null : base.getAsJsonObject("poly_mesh");
-            if (bone.has("poly_mesh")) mesh = append(mesh, bone, model);
-            if (mesh != null) bone.add("poly_mesh", mesh);
-            if (base == null) continue;
-            if (base.has("cubes") && !(bone.has("reset") && bone.get("reset").getAsBoolean())) {
-                JsonArray cubes = base.getAsJsonArray("cubes");
-                if (cubes.size() > limits.cubesPerBone() - count) throw new IllegalArgumentException("Too many cubes");
-                for (var value : cubes) {
-                    JsonObject cube = value.getAsJsonObject();
-                    if (!cube.has("mirror")) cube.addProperty("mirror", base.has("mirror") && base.get("mirror").getAsBoolean());
-                    if (bone.has("inflate") && bone.get("inflate").getAsFloat() != 0) cube.add("inflate", bone.get("inflate"));
-                    else if (!cube.has("inflate")) cube.addProperty("inflate", base.has("inflate") ? base.get("inflate").getAsFloat() : 0F);
-                }
-                if (bone.has("cubes")) cubes.addAll(bone.getAsJsonArray("cubes"));
-                bone.add("cubes", cubes);
-            }
-        }
+    private void mergeBone(JsonObject model, JsonObject base, JsonObject bone) {
+        boolean reset = base != null && base.has("cubes") && JsonInput.root(bone).flag("reset");
+        JsonMerge.append(base, bone, "cubes", reset, limits.cubesPerBone(),
+                cube -> inheritCube(cube.getAsJsonObject(), base, bone));
+        JsonObject mesh = base == null ? null : base.getAsJsonObject("poly_mesh");
+        if (bone.has("poly_mesh")) mesh = append(mesh, bone, model);
+        if (mesh != null) bone.add("poly_mesh", mesh);
+    }
+
+    private static void inheritCube(JsonObject cube, JsonObject base, JsonObject bone) {
+        var defaults = JsonInput.root(base);
+        if (!cube.has("mirror")) cube.addProperty("mirror", defaults.flag("mirror"));
+        // A nonzero child inflation overrides even an explicitly inflated inherited cube.
+        if (bone.has("inflate") && bone.get("inflate").getAsFloat() != 0) cube.add("inflate", bone.get("inflate"));
+        else if (!cube.has("inflate")) cube.addProperty("inflate", defaults.get("inflate", in -> in.value().getAsFloat(), 0F));
     }
 
     // Resolve each source against its own atlas before joining independent index spaces.

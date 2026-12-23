@@ -35,6 +35,16 @@ public record JsonInput(JsonElement value, String path, DecodeContext context) {
         return value;
     }
 
+    /** Copy extension properties without traversing owned subtrees. */
+    public JsonObject remainder(String... owned) {
+        var excluded = Set.of(owned);
+        var result = new JsonObject();
+        object().entrySet().forEach(entry -> {
+            if (!excluded.contains(entry.getKey())) result.add(entry.getKey(), entry.getValue().deepCopy());
+        });
+        return result;
+    }
+
     public JsonElement raw(String name) { return object().get(name); }
     public boolean has(String name) { return object().has(name); }
     public String text(String name) { return get(name, JsonCodecs.TEXT, null); }

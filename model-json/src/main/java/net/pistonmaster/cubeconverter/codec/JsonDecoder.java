@@ -2,14 +2,17 @@ package net.pistonmaster.cubeconverter.codec;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
@@ -53,6 +56,60 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
 
     default <U> JsonDecoder<U> map(Function<T, U> convert) { return of(in -> convert.apply(decode(in))); }
 
+    default JsonDecoder<T> required(String name) {
+        return in -> {
+            if (!in.has(name)) throw in.field(name).expected("required field");
+            return in.get(name, this);
+        };
+    }
+
+    default JsonDecoder<T> optional(String name) { return defaulted(name, null); }
+
+    default JsonDecoder<T> defaulted(String name, T fallback) {
+        return in -> in.get(name, this, fallback);
+    }
+
+    /** Compose read-only projections, including several fields from the same object. */
+    static <A, B, R> JsonDecoder<R> recordOf(JsonDecoder<A> a, JsonDecoder<B> b, JsonCodec.Constructor2<A, B, R> make) {
+        return object(in -> make.create(a.decode(in), b.decode(in)));
+    }
+
+    static <A, B, C, R> JsonDecoder<R> recordOf(JsonDecoder<A> a, JsonDecoder<B> b, JsonDecoder<C> c,
+                                                JsonCodec.Constructor3<A, B, C, R> make) {
+        return object(in -> make.create(a.decode(in), b.decode(in), c.decode(in)));
+    }
+
+    static <A, B, C, D, R> JsonDecoder<R> recordOf(JsonDecoder<A> a, JsonDecoder<B> b, JsonDecoder<C> c,
+                                                   JsonDecoder<D> d, JsonCodec.Constructor4<A, B, C, D, R> make) {
+        return object(in -> make.create(a.decode(in), b.decode(in), c.decode(in), d.decode(in)));
+    }
+
+    /** Arrays retain source order. Object values follow the caller's ordering. Scalars have no children. */
+    default JsonDecoder<List<T>> values(Comparator<String> order) {
+        var array = list();
+        return in -> {
+            if (in.value() instanceof JsonArray) return array.decode(in);
+            if (!(in.value() instanceof JsonObject object)) return List.of();
+            return object.keySet().stream().sorted(order).map(key -> in.get(key, this)).toList();
+        };
+    }
+
+    /** Each decode starts a new sequence. Ignored entries leave the state untouched. */
+    static <S, T, R> JsonDecoder<List<R>> scan(JsonDecoder<List<T>> values, Supplier<S> initial,
+                                               BiFunction<S, T, Optional<R>> step, Function<R, S> next) {
+        return of(in -> {
+            S state = initial.get();
+            var result = new ArrayList<R>();
+            for (T value : values.decode(in)) {
+                var item = step.apply(state, value);
+                if (item.isEmpty()) continue;
+                result.add(item.get());
+                state = next.apply(item.get());
+            }
+            return List.copyOf(result);
+        });
+    }
+
     /** Select a decoder from a previously decoded part of the same input. */
     default <U> JsonDecoder<U> flatMap(Function<T, JsonDecoder<U>> next) {
         return of(in -> next.apply(decode(in)).decode(in));
@@ -70,11 +127,17 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
 
     /** Read known enum fields while leaving aliases and extension properties untouched. */
     default <E extends Enum<E>> JsonDecoder<Map<E, T>> enumMap(Class<E> type, Function<E, String> name) {
+        return dependentMap(type, name, key -> this);
+    }
+
+    /** Only known keys are decoded. Each key can supply its own schema or defaults. */
+    static <E extends Enum<E>, V> JsonDecoder<Map<E, V>> dependentMap(
+            Class<E> type, Function<E, String> name, Function<E, JsonDecoder<V>> schema) {
         return object(in -> {
-            var result = new EnumMap<E, T>(type);
+            var result = new EnumMap<E, V>(type);
             for (E key : type.getEnumConstants()) {
                 String field = name.apply(key);
-                if (in.has(field)) result.put(key, in.get(field, this));
+                if (in.has(field)) result.put(key, in.get(field, schema.apply(key)));
             }
             return Collections.unmodifiableMap(result);
         });
@@ -85,10 +148,14 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     }
 
     default <U> JsonDecoder<U> singletonEntry(BiFunction<String, T, U> entry) {
+        return singletonEntry(JsonCodecs.STRING, entry);
+    }
+
+    default <K, U> JsonDecoder<U> singletonEntry(JsonDecoder<K> key, BiFunction<K, T, U> entry) {
         return of(in -> {
             if (in.object().size() != 1) throw in.expected("exactly one entry");
-            String key = in.object().keySet().iterator().next();
-            return entry.apply(key, in.get(key, this));
+            String name = in.object().keySet().iterator().next();
+            return entry.apply(in.key(name, key), in.get(name, this));
         });
     }
 
@@ -161,6 +228,11 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
         return in -> in.value() == null ? fallback : decode(in);
     }
 
+    /** Unlike withDefault, treat an explicit JSON null as absent. */
+    default JsonDecoder<T> nullOrMissing(T fallback) {
+        return in -> in.value() == null || in.value().isJsonNull() ? fallback : decode(in);
+    }
+
     default JsonDecoder<T> nullable() { return in -> in.required().isJsonNull() ? null : decode(in); }
 
     static <T> JsonDecoder<T> recursive(Supplier<JsonDecoder<T>> reader) { return in -> reader.get().decode(in); }
@@ -188,6 +260,23 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
 
     default JsonDecoder<List<T>> list(int min, int max) {
         return indexedList(new SizeRange(min, max), (index, value) -> value);
+    }
+
+    /** Filter by wire shape before decoding and retain original indices in diagnostics. */
+    default JsonDecoder<List<T>> listWhere(Predicate<JsonElement> include) {
+        return in -> {
+            var result = new ArrayList<T>();
+            int size = in.array().size();
+            for (int i = 0; i < size; i++) {
+                var child = in.index(i);
+                if (include.test(child.value())) result.add(at(child, this::decode));
+            }
+            return List.copyOf(result);
+        };
+    }
+
+    default JsonDecoder<Map<String, T>> membersWhere(Predicate<JsonElement> include) {
+        return in -> members(name -> include.test(in.raw(name))).decode(in);
     }
 
     default JsonDecoder<List<T>> singleOrList() {

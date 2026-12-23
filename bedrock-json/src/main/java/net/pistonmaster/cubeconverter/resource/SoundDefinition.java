@@ -21,17 +21,18 @@
 
 package net.pistonmaster.cubeconverter.resource;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.IntUnaryOperator;
 import java.util.function.ToIntFunction;
+
+import static net.pistonmaster.cubeconverter.resource.BedrockCodecs.*;
 
 /** One sound_definitions.json entry with the effective positional flag of each sample. */
 public record SoundDefinition(String category, String subtitle, Float minDistance, Float maxDistance,
@@ -51,101 +52,34 @@ public record SoundDefinition(String category, String subtitle, Float minDistanc
         samples = List.copyOf(samples);
     }
 
-    private static final JsonDecoder<String> NAME = in -> string(in.value());
-    private static final JsonDecoder<Float> DISTANCE = JsonDecoder.of(in -> scalar(in.value(), 0));
+    private static final JsonDecoder<Float> GAIN = SOUND_FLOAT.nullOrMissing(1F);
+    private static final JsonDecoder<Boolean> ENABLED = SOUND_BOOLEAN.nullOrMissing(true);
+    private static final JsonDecoder<List<JsonInput>> VALUES = JsonCodecs.INPUT.values(UTF8_ORDER);
 
     public static final JsonDecoder<SoundDefinition> DECODER = in -> {
-        String category = in.get("category", NAME, null);
+        String category = in.get("category", SOUND_STRING, null);
         String group = category == null ? "" : BedrockNames.lowercase(category);
-        var samples = new Samples(!group.equals("music") && !group.equals("ui"));
-        return new SoundDefinition(category, in.get("subtitle", NAME, null),
-                in.get("min_distance", DISTANCE, null), in.get("max_distance", DISTANCE, null),
-                samples.decode(in.field("sounds")), bool(in.raw("__use_legacy_max_distance"), false));
+        return new SoundDefinition(category, in.get("subtitle", SOUND_STRING, null),
+                in.get("min_distance", SOUND_FLOAT, null), in.get("max_distance", SOUND_FLOAT, null),
+                samples(!group.equals("music") && !group.equals("ui")).decode(in.field("sounds")),
+                in.get("__use_legacy_max_distance", SOUND_BOOLEAN, false));
     };
 
     public static SoundDefinition read(JsonObject definition) { return DECODER.decode(definition); }
 
-    private record Samples(boolean initial) implements JsonDecoder<List<Sample>> {
-        public List<Sample> decode(JsonInput in) {
-            var samples = new ArrayList<Sample>();
-            boolean positional = initial;
-            for (var item : sampleValues(in)) {
-                if (item.value().isJsonPrimitive() && item.value().getAsJsonPrimitive().isString()) {
-                    samples.add(new Sample(NAME.decode(item), 1, 1, 1, false, positional, false, false));
-                } else if (item.value().isJsonObject()) {
-                    // The native reader carries each object's is3D value into the next sample.
-                    positional = bool(item.raw("is3D"), positional);
-                    samples.add(new Sample(item.get("name", NAME, ""), item.get("volume", GAIN, 1F),
-                            item.get("pitch", GAIN, 1F), item.get("weight", WEIGHT, 1), bool(item.raw("stream"), false),
-                            positional, bool(item.raw("interruptible"), true), bool(item.raw("allow_concurrent_streaming"), true)));
-                }
-            }
-            return samples;
-        }
+    // The native iterator visits object members in UTF-8 order. Only an explicit is3D changes the next default.
+    private static JsonDecoder<List<Sample>> samples(boolean positional) {
+        return JsonDecoder.scan(VALUES, () -> positional, SoundDefinition::sample, Sample::positional);
     }
 
-    private static final JsonDecoder<Float> GAIN = JsonDecoder.of(in -> scalar(in.value(), 1));
-    private static final JsonDecoder<Integer> WEIGHT = JsonDecoder.of(in -> integer(in.value(), 1));
-
-    /**
-     * The 1.26.60.5 reader walks {@code sounds} with its JSON value iterator. Arrays yield their
-     * elements, objects yield member values in byte-ordered key order, and scalars yield nothing.
-     */
-    private static List<JsonInput> sampleValues(JsonInput in) {
-        if (in.value() instanceof JsonObject object)
-            return object.keySet().stream().sorted(SoundDefinition::compareKeys).map(in::field).toList();
-        return in.value() instanceof JsonArray ? JsonCodecs.INPUT.list().decode(in) : List.of();
-    }
-
-    // UTF-8 byte order is Unicode code point order. UTF-16 puts surrogate pairs before U+E000.
-    private static int compareKeys(String left, String right) {
-        int i = 0;
-        while (i < left.length() && i < right.length()) {
-            int a = left.codePointAt(i);
-            int b = right.codePointAt(i);
-            if (a != b) return Integer.compare(a, b);
-            i += Character.charCount(a);
-        }
-        return Integer.compare(left.length(), right.length());
-    }
-
-    private static String string(final JsonElement value) {
-        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString())
-            return "";
-        return value.getAsString();
-    }
-
-    private static float scalar(final JsonElement value, final float fallback) {
-        if (value == null || value.isJsonNull()) return fallback;
-        if (!value.isJsonPrimitive()) return 0;
-        final var primitive = value.getAsJsonPrimitive();
-        if (primitive.isBoolean()) return primitive.getAsBoolean() ? 1 : 0;
-        if (!primitive.isNumber()) return 0;
-        final float number = primitive.getAsFloat();
-        if (!Float.isFinite(number)) throw new IllegalArgumentException("Non-finite Bedrock sound parameter");
-        return number;
-    }
-
-    private static int integer(final JsonElement value, final int fallback) {
-        if (value == null || value.isJsonNull()) return fallback;
-        if (!value.isJsonPrimitive()) return 0;
-        final var primitive = value.getAsJsonPrimitive();
-        if (primitive.isBoolean()) return primitive.getAsBoolean() ? 1 : 0;
-        if (!primitive.isNumber()) return 0;
-        final double number = primitive.getAsDouble();
-        if (!Double.isFinite(number) || number < Integer.MIN_VALUE || number > Integer.MAX_VALUE)
-            throw new IllegalArgumentException("Bedrock sound weight exceeds the limit");
-        return (int) number;
-    }
-
-    private static boolean bool(final JsonElement value, final boolean fallback) {
-        if (value == null || value.isJsonNull()) return fallback;
-        if (value.isJsonArray()) return !value.getAsJsonArray().isEmpty();
-        if (value.isJsonObject()) return !value.getAsJsonObject().isEmpty();
-        final var primitive = value.getAsJsonPrimitive();
-        if (primitive.isBoolean()) return primitive.getAsBoolean();
-        if (primitive.isNumber()) return primitive.getAsDouble() != 0;
-        return !primitive.getAsString().isEmpty();
+    private static Optional<Sample> sample(boolean positional, JsonInput item) {
+        if (item.value() instanceof JsonPrimitive name && name.isString())
+            return Optional.of(new Sample(name.getAsString(), 1, 1, 1, false, positional, false, false));
+        if (!item.value().isJsonObject()) return Optional.empty();
+        return Optional.of(new Sample(item.get("name", SOUND_STRING, ""), item.get("volume", GAIN, 1F),
+                item.get("pitch", GAIN, 1F), item.get("weight", SOUND_INTEGER, 1),
+                item.get("stream", SOUND_BOOLEAN, false), SOUND_BOOLEAN.nullOrMissing(positional).decode(item.field("is3D")),
+                item.get("interruptible", ENABLED, true), item.get("allow_concurrent_streaming", ENABLED, true)));
     }
 
     public Sample select(IntUnaryOperator random) {

@@ -1,5 +1,6 @@
 package net.pistonmaster.cubeconverter.demo;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.animation.AnimationClip;
@@ -10,21 +11,24 @@ import net.pistonmaster.cubeconverter.animation.BoneTrack;
 import net.pistonmaster.cubeconverter.animation.ChannelSampler;
 import net.pistonmaster.cubeconverter.animation.Expression.Constant;
 import net.pistonmaster.cubeconverter.animation.Expression.Script;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.converter.BlockExporter;
-import net.pistonmaster.cubeconverter.converter.ItemExporter;
-import net.pistonmaster.cubeconverter.converter.TextureMeshExporter;
 import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
 import net.pistonmaster.cubeconverter.converter.ItemExportOptions.JavaModelTarget;
 import net.pistonmaster.cubeconverter.converter.ItemExportOptions.RotationFallback;
+import net.pistonmaster.cubeconverter.converter.ItemExporter;
+import net.pistonmaster.cubeconverter.converter.TextureMeshExporter;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityOptions;
 import net.pistonmaster.cubeconverter.geometry.ModelFit;
 import net.pistonmaster.cubeconverter.geometry.PoseTransforms;
 import net.pistonmaster.cubeconverter.model.GeometryQueries;
+import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.BoneGeometry;
 import net.pistonmaster.cubeconverter.model.element.BoneTransforms;
 import net.pistonmaster.cubeconverter.model.element.Cube;
-import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.GeometryBounds;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
@@ -36,18 +40,18 @@ import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
 import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
 import net.pistonmaster.cubeconverter.resource.AttachableIndex;
 import net.pistonmaster.cubeconverter.resource.BoneMaterials;
-import net.pistonmaster.cubeconverter.resource.PackLayout;
 import net.pistonmaster.cubeconverter.resource.ModelComposition;
+import net.pistonmaster.cubeconverter.resource.PackLayout;
 import net.pistonmaster.cubeconverter.resource.PackManifest;
 import net.pistonmaster.cubeconverter.resource.PackManifestReader;
+import net.pistonmaster.cubeconverter.resource.ResourceLibrary;
 import net.pistonmaster.cubeconverter.resource.ResourceStack;
-import net.pistonmaster.cubeconverter.resource.SoundDefinition;
 import net.pistonmaster.cubeconverter.resource.TextureAtlas;
 import net.pistonmaster.cubeconverter.resource.TgaTexture;
 import net.pistonmaster.cubeconverter.util.element.Direction;
+import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
-import net.pistonmaster.cubeconverter.util.element.UVMap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -265,6 +269,16 @@ public final class Viewer {
         evaluator = MoLangEngine.createReusableEvaluation(scope);
     }
 
+    private static final JsonDecoder<ModelFit> FIT = JsonDecoder.recordOf(
+            JsonCodecs.NUMBER.required("horizontal"), JsonCodecs.NUMBER.required("below"),
+            JsonCodecs.NUMBER.required("above"), ModelFit::new);
+
+    private record Part(JsonElement model, JsonElement transform) {}
+
+    private static final JsonCodec<Part> PART = JsonCodec.object(
+            JsonCodecs.JSON.fieldOf("model", Part::model),
+            JsonCodecs.JSON.fieldOf("transform", Part::transform), Part::new);
+
     private record Source(int pack, String path) {}
     private record Archive(PackManifest manifest, Map<String, Source> files) implements ResourceStack.Pack<Source> {}
 
@@ -288,11 +302,11 @@ public final class Viewer {
     @JSExport
     public static String sounds(String definitions) {
         var samples = new HashMap<String, List<Object>>();
-        for (var entry : JsonParser.parseString(definitions).getAsJsonObject().entrySet()) {
+        for (var entry : ResourceLibrary.SOUND_ENTRIES.decode(JsonParser.parseString(definitions))) {
             try {
-                var sound = SoundDefinition.read(entry.getValue().getAsJsonObject());
+                var sound = entry.definition();
                 var sample = sound.select(bound -> 0);
-                if (sample != null) samples.put(entry.getKey(), List.of(sample.name(), sample.volume(), sample.pitch()));
+                if (sample != null) samples.put(entry.name(), List.of(sample.name(), sample.volume(), sample.pitch()));
             } catch (RuntimeException invalid) {
                 // A malformed sound should not hide unrelated samples in the pack.
             }
@@ -302,9 +316,7 @@ public final class Viewer {
 
     @JSExport
     public static String manifest(String paths) {
-        var names = new ArrayList<String>();
-        for (var name : JsonParser.parseString(paths).getAsJsonArray()) names.add(name.getAsString());
-        return PackLayout.manifest(names);
+        return PackLayout.manifest(JsonCodecs.TEXT.list().decode(JsonParser.parseString(paths)));
     }
 
     @JSExport
@@ -312,20 +324,23 @@ public final class Viewer {
         return ViewerJson.write(PackManifestReader.subpacks(JsonParser.parseString(manifest).getAsJsonObject()));
     }
 
+    private record PackInput(PackManifestReader.Document manifest, String selected, List<String> paths) {
+        Archive archive(int index) {
+            var options = PackManifestReader.subpacks(manifest.source());
+            var layout = new PackLayout(options.containsKey(selected) ? selected : "");
+            var files = new HashMap<String, Source>();
+            layout.files(paths).forEach((name, path) -> files.put(name, new Source(index, path)));
+            return new Archive(manifest.graph(), files);
+        }
+    }
+
+    private static final JsonDecoder<List<Archive>> ARCHIVES = JsonDecoder.recordOf(
+            PackManifestReader.DOCUMENT.required("manifest"), JsonCodecs.TEXT.defaulted("subpack", ""),
+            JsonCodecs.TEXT.list().required("paths"), PackInput::new).indexedList((i, pack) -> pack.archive(i));
+
     @JSExport
     public static String visible(String input) {
-        var packs = new ArrayList<Archive>();
-        for (var entry : JsonParser.parseString(input).getAsJsonArray()) {
-            var pack = entry.getAsJsonObject();
-            var manifest = pack.getAsJsonObject("manifest");
-            String selected = pack.has("subpack") ? pack.get("subpack").getAsString() : "";
-            var layout = new PackLayout(PackManifestReader.subpacks(manifest).containsKey(selected) ? selected : "");
-            var paths = new ArrayList<String>();
-            for (var path : pack.getAsJsonArray("paths")) paths.add(path.getAsString());
-            var files = new HashMap<String, Source>();
-            layout.files(paths).forEach((name, path) -> files.put(name, new Source(packs.size(), path)));
-            packs.add(new Archive(PackManifestReader.read(manifest), files));
-        }
+        var packs = ARCHIVES.decode(JsonParser.parseString(input));
         var result = new ArrayList<List<Object>>();
         for (var file : ResourceStack.visible(packs)) {
             var source = file.value();
@@ -677,10 +692,7 @@ public final class Viewer {
         var limits = switch (fitting) {
             case "default" -> ModelFit.JAVA_ITEM;
             case "unbounded" -> ModelFit.UNBOUNDED;
-            default -> {
-                var fit = JsonParser.parseString(fitting).getAsJsonObject();
-                yield new ModelFit(fit.get("horizontal").getAsFloat(), fit.get("below").getAsFloat(), fit.get("above").getAsFloat());
-            }
+            default -> FIT.decode(JsonParser.parseString(fitting));
         };
         var item = ItemExporter.exportItem(textures("item/preview"), source, rotationOptions(rotation), limits);
         item.materialTextures().putAll(faceTextures(source, "item/"));
@@ -691,14 +703,11 @@ public final class Viewer {
     public String exportParts(String geometry) {
         var source = models.get(geometry);
         var materials = faceTextures(source, "item/");
-        var result = new ArrayList<JsonObject>();
+        var parts = new ArrayList<Part>();
         for (var item : source.toJavaMultiItemModel("item/preview")) {
             item.materialTextures().putAll(materials);
-            var part = new JsonObject();
-            part.add("model", item.toJson());
-            part.add("transform", ViewerJson.tree(item.defaultTransformation()));
-            result.add(part);
+            parts.add(new Part(item.toJson(), ViewerJson.tree(item.defaultTransformation())));
         }
-        return ViewerJson.write(result);
+        return PART.list().encode(parts).toString();
     }
 }

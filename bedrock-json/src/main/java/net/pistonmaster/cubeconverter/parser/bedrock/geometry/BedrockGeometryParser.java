@@ -11,6 +11,7 @@ import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
+import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 import net.pistonmaster.cubeconverter.util.GsonUtil;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
@@ -18,10 +19,10 @@ import net.pistonmaster.cubeconverter.util.element.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 public class BedrockGeometryParser {
-    private static final int DEFAULT_TEXTURE_SIZE = 64;
 
     public static List<BedrockGeometryModel> parse(String json) {
         return parse(GsonUtil.getGson().fromJson(json.trim(), JsonObject.class));
@@ -36,33 +37,25 @@ public class BedrockGeometryParser {
      * chains when siblings are available. An entirely unresolved document still fails.
      */
     public static List<BedrockGeometryModel> parse(JsonObject json, Function<String, JsonObject> lookup) {
-        final List<BedrockGeometryModel> geometries = new ArrayList<>();
-
-        if (json.has("minecraft:geometry")) {
-            final JsonElement element = json.get("minecraft:geometry");
-            if (!element.isJsonArray()) {
-                return null;
-            }
-
-            for (JsonElement model : element.getAsJsonArray()) {
-                if (!(model instanceof JsonObject object)) continue;
-                var geometry = getGeometry(object, "minecraft:geometry", "texture_width", "texture_height");
-                if (object.get("item_display_transforms") instanceof JsonObject transforms) {
-                    for (var entry : transforms.entrySet()) {
-                        if (entry.getValue() instanceof JsonObject fields) {
-                            geometry.itemDisplayTransforms().put(entry.getKey(), ItemDisplayTransform.parse(fields));
-                        }
-                    }
-                }
-                geometries.add(geometry);
-            }
-        }
+        var input = JsonInput.root(json);
+        if (input.has("minecraft:geometry") && !(input.raw("minecraft:geometry") instanceof JsonArray)) return null;
+        var geometries = new ArrayList<>(MODERN.decode(input));
 
         new LegacyGeometry(json, lookup).resolve(!geometries.isEmpty()).forEach((name, model) ->
                 geometries.add(getGeometry(model, name, "texturewidth", "textureheight")));
 
         return geometries;
     }
+
+    private static final JsonDecoder<Map<String, ItemDisplayTransform>> TRANSFORMS =
+            ItemDisplayTransform.CODEC.membersWhere(JsonElement::isJsonObject)
+                    .when(JsonElement::isJsonObject, in -> Map.of());
+
+    private static final JsonDecoder<List<BedrockGeometryModel>> MODERN = JsonDecoder.object(in -> {
+        var geometry = getGeometry(in.object(), "minecraft:geometry", "texture_width", "texture_height");
+        geometry.itemDisplayTransforms().putAll(in.get("item_display_transforms", TRANSFORMS, Map.of()));
+        return geometry;
+    }).listWhere(JsonElement::isJsonObject).defaulted("minecraft:geometry", List.of());
 
     // Older geometry (format 1.8.0) stores some bone orientations only as bind_pose_rotation. Bedrock
     // applies it to the bone's own cubes about the bone pivot, and child bones keep their authored
@@ -79,17 +72,12 @@ public class BedrockGeometryParser {
         return bone.get("bind_pose_rotation") instanceof JsonArray rotation ? rotation : null;
     }
 
-    private static final JsonDecoder<Integer> TEXTURE_SIZE = in -> {
-        int size = in.value().isJsonNull() ? 0 : in.value().getAsInt();
-        return size > 0 ? size : DEFAULT_TEXTURE_SIZE;
-    };
-
     private static BedrockGeometryModel getGeometry(JsonObject geometry, String name, String width, String height) {
         var root = JsonInput.root(geometry);
         var description = root.has("description") ? root.field("description") : root;
         String id = description.get("identifier", JsonCodecs.TEXT, name);
-        var model = new BedrockGeometryModel(id, new Vec2(description.get(width, TEXTURE_SIZE, DEFAULT_TEXTURE_SIZE),
-                description.get(height, TEXTURE_SIZE, DEFAULT_TEXTURE_SIZE)));
+        var model = new BedrockGeometryModel(id, new Vec2(description.get(width, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE),
+                description.get(height, BedrockCodecs.TEXTURE_DIMENSION, BedrockCodecs.DEFAULT_TEXTURE_SIZE)));
         for (String field : List.of("visible_bounds_width", "visible_bounds_height", "visible_bounds_offset")) {
             if (description.has(field)) model.visibleBounds().add(field, description.raw(field).deepCopy());
         }
@@ -134,7 +122,7 @@ public class BedrockGeometryParser {
             if (in.raw("uv") instanceof JsonArray) {
                 var uv = in.get("uv", GeometryCodecs.VEC2);
                 map = UVMap.fromBoxUV(size, new Float[]{uv.getX(), uv.getY()}, mirrored);
-            } else map = UVMap.fromPerfaceUV(in.object());
+            } else map = UVMap.perFace(size).decode(in);
             var cube = new Cube(pivot, position, size, rotation, mirrored, map);
             cube.setParent(bone.getName());
             cube.setInflate(in.inherited("inflate", v -> v.value().getAsFloat(), parent, 0F));

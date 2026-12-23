@@ -3,18 +3,13 @@ package net.pistonmaster.cubeconverter.model.impl.java;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonCodec.Preserved;
-import net.pistonmaster.cubeconverter.codec.JsonCodec;
-import net.pistonmaster.cubeconverter.codec.JsonCodecs;
-import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.codec.JsonOutput;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
-import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
 
 import java.util.ArrayList;
@@ -27,10 +22,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import static net.pistonmaster.cubeconverter.model.impl.java.JavaItemFormat.*;
+
 final class JavaItemReader {
-    final JsonObject properties = new JsonObject();
-    private record Element(Preserved<Bounds> bounds, Set<Direction> materials) {}
-    private final Map<Cube, Element> elements = new IdentityHashMap<>();
+    JsonObject properties = new JsonObject();
+    private record ImportedElement(Preserved<Bounds> bounds, Set<Direction> materials) {}
+    private final Map<Cube, ImportedElement> elements = new IdentityHashMap<>();
 
     private final Map<Cube, Map<Direction, Float[]>> implicitUvs = new IdentityHashMap<>();
     private final Map<Cube, Integer> slots = new IdentityHashMap<>();
@@ -42,62 +39,29 @@ final class JavaItemReader {
     private final Map<Bone, JsonObject> metadata = new IdentityHashMap<>();
 
     static JavaItemModel read(final JsonObject source) {
-        final JsonArray dimensions = source.getAsJsonArray("texture_size");
-        final Vec2 size = dimensions == null ? new Vec2(16, 16)
-                : GeometryCodecs.VEC2.decode(dimensions, "texture_size");
-        var textures = source.get("textures") instanceof JsonObject bindings
-                ? JsonCodecs.TEXT.enumMap(Direction.class, Direction::name).decode(bindings) : Map.<Direction, String>of();
-        final JavaItemModel item = JavaItemModel.withTextures(textures, size);
+        var header = HEADER.decode(source);
+        var item = JavaItemModel.withTextures(header.textures(), header.size());
+        header.display().forEach(item.display()::add);
         item.imported.omitEmptyElements = !source.has("elements");
         item.imported.omitEmptyGroups = !source.has("groups");
-        source.entrySet().forEach(entry -> {
-            if (entry.getKey().equals("display") && entry.getValue() instanceof JsonObject display) {
-                display.entrySet().forEach(field -> item.display().add(field.getKey(), field.getValue().deepCopy()));
-            } else if (!entry.getKey().equals("elements") && !entry.getKey().equals("groups")) {
-                item.imported.properties.add(entry.getKey(), entry.getValue().deepCopy());
-            }
-        });
-        // Only non-directional aliases belong to the uneditable source metadata.
-        if (item.imported.properties.get("textures") instanceof JsonObject bindings) {
-            textures.keySet().forEach(side -> bindings.remove(side.name()));
-        }
+        var input = JsonInput.root(source);
+        item.imported.properties = input.raw("display") instanceof JsonObject
+                ? input.remainder("elements", "groups", "display") : input.remainder("elements", "groups");
         final JsonArray elements = source.has("elements") ? source.getAsJsonArray("elements") : new JsonArray();
         final Set<Integer> grouped = new HashSet<>();
-        if (source.get("groups") instanceof JsonArray groups) {
-            var decoder = JsonDecoder.recursive(128, JavaItemReader::group);
-            for (var value : groups) {
-                if (value instanceof JsonObject) item.imported.attach(item, decoder.decode(value), elements, grouped, null);
-            }
-        }
+        for (var group : input.get("groups", GROUPS, List.of()))
+            item.imported.attach(item, group, elements, grouped, null);
         final Bone root = new Bone("root", Vec3.zero(), Vec3.zero());
         for (int i = 0; i < elements.size(); i++) {
             if (!grouped.contains(i)) add(item, root, i, elements.get(i).getAsJsonObject());
         }
         if (!root.getCubes().isEmpty()) item.bones().add(root);
         if (item.imported.properties.get("textures") instanceof JsonObject bindings) {
+            // Only unmanaged aliases belong to the uneditable source metadata.
+            header.textures().keySet().forEach(side -> bindings.remove(side.name()));
             item.materialTextures().keySet().forEach(name -> bindings.remove("material_" + name));
         }
         return item;
-    }
-
-    private sealed interface Member permits Group, Reference {}
-    private record Reference(int index) implements Member {}
-    private record Group(String name, Vec3 origin, JsonObject fields, List<Member> children) implements Member {}
-
-    private static JsonDecoder<Group> group(JsonDecoder<Group> nested) {
-        return JsonDecoder.object(in -> {
-            // Keep ignored entries in their original slots so edits retain the authored order.
-            JsonDecoder<Member> child = value -> {
-                if (value.value() instanceof JsonObject) return nested.decode(value);
-                return new Reference(value.value() instanceof JsonPrimitive p && p.isNumber() ? p.getAsInt() : -1);
-            };
-            var fields = new JsonObject();
-            in.object().entrySet().forEach(entry -> {
-                if (!entry.getKey().equals("children")) fields.add(entry.getKey(), entry.getValue().deepCopy());
-            });
-            return new Group(in.get("name", JsonCodecs.TEXT, "group"), pivot(in), fields,
-                    in.raw("children") instanceof JsonArray ? in.list("children", child) : List.of());
-        });
     }
 
     private Bone attach(JavaItemModel item, Group group, JsonArray elements, Set<Integer> grouped, Bone owner) {
@@ -146,71 +110,6 @@ final class JavaItemReader {
         return groups;
     }
 
-    static final JsonCodec<Vec3> PIVOT = GeometryCodecs.VEC3.xmap(v -> v.add(-8, 0, -8), Vec3::withJavaOffset);
-
-    /** Java faces use a 16-unit square, while the editable model uses texture pixels. */
-    static JsonCodec<Float[]> uvCoordinates(Vec2 size) {
-        return JsonCodec.of((out, uv) -> {
-            var array = new JsonArray(4);
-            for (int i = 0; i < 4; i++) {
-                float dimension = i % 2 == 0 ? size.getX() : size.getY();
-                float value = (float) (uv[i] * 16D / dimension);
-                // Extreme box expansions can overflow. Leave finite out-of-range values intact.
-                array.add(finiteEdge(value));
-            }
-            out.write(array);
-        }, in -> {
-            if (in.array().size() < 4) throw in.expected("four UV coordinates");
-            var uv = new Float[4];
-            for (int i = 0; i < 4; i++) uv[i] = in.index(i).value().getAsFloat();
-            return pixels(uv, size);
-        });
-    }
-
-    private static float finiteEdge(float value) {
-        return Float.isFinite(value) ? value : value > 0 ? 16F : 0F;
-    }
-
-    private static Float[] pixels(Float[] uv, Vec2 size) {
-        for (int i = 0; i < 4; i++) uv[i] *= (i % 2 == 0 ? size.getX() : size.getY()) / 16F;
-        return uv;
-    }
-
-    private static Vec3 pivot(JsonInput in) {
-        return in.getOrCreate("origin", PIVOT, () -> new Vec3(0, 8, 0));
-    }
-
-    private record Bounds(Vec3 from, Vec3 to) {
-        Vec3 size() { return to.subtract(from); }
-    }
-
-    private static final JsonCodec<Bounds> BOUNDS = JsonCodec.object(
-            GeometryCodecs.VEC3.fieldOf("from", Bounds::from).defaultFrom(Vec3::zero),
-            GeometryCodecs.VEC3.fieldOf("to", Bounds::to).defaultFrom(Vec3::zero), Bounds::new);
-
-    private record Pose(Vec3 pivot, Vec3 angles, String axis) {
-        private static float angle(JsonInput in, String axis) {
-            if (axis.equals(in.text("axis"))) return in.get("angle", JsonCodecs.NUMBER);
-            return in.get(axis, JsonCodecs.NUMBER, 0F);
-        }
-
-        static final JsonCodec<Pose> CODEC = JsonCodec.of((out, pose) -> {
-            var angles = pose.angles;
-            var value = JsonOutput.object();
-            if (pose.axis == null) {
-                value.put("x", JsonCodecs.FLOAT, angles.getX()).put("y", JsonCodecs.FLOAT, angles.getY())
-                        .put("z", JsonCodecs.FLOAT, angles.getZ());
-            } else {
-                float angle = angles.getX() != 0 ? angles.getX() : angles.getY() != 0 ? angles.getY() : angles.getZ();
-                value.put("angle", JsonCodecs.FLOAT, angle).put("axis", JsonCodecs.STRING, pose.axis);
-            }
-            out.write(value.put("origin", PIVOT, pose.pivot).build());
-        }, in -> new Pose(JavaItemReader.pivot(in),
-                new Vec3(angle(in, "x"), angle(in, "y"), angle(in, "z")), in.text("axis")));
-    }
-
-    private static final JsonCodec<Preserved<Bounds>> ELEMENT = BOUNDS.preserving("from", "to");
-
     JsonObject element(Cube cube, int index) {
         var authored = elements.get(cube);
         var from = cube.getPosition().asJavaPosition(cube.getSize());
@@ -241,39 +140,40 @@ final class JavaItemReader {
     }
 
     private static void add(JavaItemModel item, Bone parent, int index, JsonObject element) {
-        var saved = ELEMENT.decode(element);
+        var definition = DEFINITION.decode(element, "elements[" + index + "]");
+        var saved = definition.bounds();
         var bounds = saved.value();
         var from = bounds.from();
         var to = bounds.to();
         var size = bounds.size();
-        var pose = Pose.CODEC.decode(JsonInput.root(element).objectOrEmpty("rotation"));
+        var pose = definition.pose();
         final UVMap map = UVMap.fromPerfaceUV(new JsonObject());
         final Map<Direction, Float[]> implicit = new EnumMap<>(Direction.class);
-        final JsonObject faces = element.getAsJsonObject("faces");
-        final JsonObject textures = item.imported.properties.getAsJsonObject("textures");
-        for (Direction direction : Direction.values()) {
-            final String key = direction.name().toLowerCase(Locale.ROOT);
-            if (faces == null || !(faces.get(key) instanceof JsonObject face)) continue;
-            if (textures != null && face.get("texture") instanceof JsonPrimitive texture) {
-                String alias = texture.getAsString();
-                if (alias.startsWith("#material_") && alias.length() > "#material_".length()
-                        && textures.get(alias.substring(1)) instanceof JsonPrimitive binding) {
-                    String material = alias.substring("#material_".length());
-                    item.materialTextures().put(material, binding.getAsString());
-                    map.getMaterialInstances().put(direction, material);
-                }
-            }
-            var uv = face.get("uv") instanceof JsonArray explicit ? item.uvCoordinates.decode(explicit)
+        var textures = item.imported.properties.getAsJsonObject("textures");
+        definition.faces().forEach((direction, face) -> {
+            if (face == null) return;
+            bindMaterial(item, map, direction, textures, face);
+            var uv = face.uv() instanceof JsonArray explicit ? item.uvCoordinates.decode(explicit)
                     : pixels(defaultUv(direction, from, to), item.textureSize());
             map.getUvMap().put(direction, uv);
-            if (!face.has("uv")) implicit.put(direction, uv.clone());
-            if (face.has("rotation")) map.getUvRotation().put(direction, face.get("rotation").getAsFloat());
-        }
+            if (face.uv() == null) implicit.put(direction, uv.clone());
+            if (face.rotation() != null) map.getUvRotation().put(direction, face.rotation());
+        });
         final Cube cube = new Cube(pose.pivot(), from.asBedrockPosition(size), size, pose.angles(), false, map);
         if (!implicit.isEmpty()) item.imported.implicitUvs.put(cube, implicit);
         cube.setParent(parent.getName());
         parent.getCubes().put(index, cube);
-        item.imported.elements.put(cube, new Element(saved, Set.copyOf(map.getMaterialInstances().keySet())));
+        item.imported.elements.put(cube, new ImportedElement(saved, Set.copyOf(map.getMaterialInstances().keySet())));
+    }
+
+    private static void bindMaterial(JavaItemModel item, UVMap map, Direction side, JsonObject textures, Face face) {
+        if (textures == null || !(face.texture() instanceof JsonPrimitive texture)) return;
+        String alias = texture.getAsString();
+        if (!alias.startsWith("#material_") || alias.length() == "#material_".length()) return;
+        if (!(textures.get(alias.substring(1)) instanceof JsonPrimitive binding)) return;
+        String material = alias.substring("#material_".length());
+        item.materialTextures().put(material, binding.getAsString());
+        map.getMaterialInstances().put(side, material);
     }
 
     // A caller can replace or edit the exposed array. Only untouched defaults follow the bounds.

@@ -19,6 +19,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonMerge;
 
 /** Select the highest compatible definition within each pack, then inherit across packs. */
 public final class EntityLayers {
@@ -59,7 +60,10 @@ public final class EntityLayers {
     }
 
     public static JsonObject mergeDescriptions(final JsonObject lower, final JsonObject higher) {
-        final JsonObject merged = lower == null ? new JsonObject() : lower.deepCopy();
+        return JsonMerge.recursive(lower, higher, EntityLayers::replaceAnimationRoots);
+    }
+
+    private static void replaceAnimationRoots(JsonObject merged, JsonObject higher) {
         // The legacy animation_controllers list and scripts.animate both name the root animations. A layer that lists
         // roots in either form replaces the lower roots in both forms. Otherwise a 1.8.0 vanilla zombie's legacy list
         // survives under the 1.26.10 animate roots, and every humanoid controller runs twice.
@@ -69,14 +73,5 @@ public final class EntityLayers {
                 inherited.remove("animate");
             }
         }
-        for (final var entry : higher.entrySet()) {
-            final var inherited = merged.get(entry.getKey());
-            final var replacement = entry.getValue();
-            // Aliases and script fields inherit by key. Authored lists and scalar values replace the lower value.
-            merged.add(entry.getKey(), inherited != null && inherited.isJsonObject() && replacement.isJsonObject()
-                    ? mergeDescriptions(inherited.getAsJsonObject(), replacement.getAsJsonObject()) : replacement.deepCopy());
-        }
-        return merged;
     }
-
 }

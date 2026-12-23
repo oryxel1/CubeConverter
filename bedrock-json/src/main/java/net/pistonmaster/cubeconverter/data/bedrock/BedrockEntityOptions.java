@@ -2,6 +2,9 @@ package net.pistonmaster.cubeconverter.data.bedrock;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -12,7 +15,6 @@ public record BedrockEntityOptions(Map<String, String> itemBindings, Map<String,
                                    Map<String, String> particleEffects, Map<String, String> particleEmitters,
                                    Boolean enableAttachables, Boolean hideArmor, Boolean heldItemIgnoresLighting,
                                    String queryableGeometry, JsonElement minEngineVersion, SpawnEgg spawnEgg, float heldItemScale) {
-    public static final BedrockEntityOptions EMPTY = parse(new JsonObject());
 
     public BedrockEntityOptions {
         if (!(heldItemScale > 0) || !Float.isFinite(heldItemScale)) heldItemScale = 1F;
@@ -30,38 +32,30 @@ public record BedrockEntityOptions(Map<String, String> itemBindings, Map<String,
 
     public record SpawnEgg(String baseColor, String overlayColor, String texture, Integer textureIndex) {}
 
+    static final JsonDecoder<String> VALUE = JsonCodecs.TEXT.when(JsonElement::isJsonPrimitive, in -> null);
+    static final JsonDecoder<Map<String, String>> ENTRIES = JsonCodecs.TEXT
+            .membersWhere(JsonElement::isJsonPrimitive).when(JsonElement::isJsonObject, in -> Map.of());
+
+    private static final JsonDecoder<Boolean> FLAG = in -> in.value().isJsonPrimitive() ? in.value().getAsBoolean() : null;
+    private static final JsonDecoder<Map<String, String>> ITEM =
+            JsonCodecs.TEXT.map(name -> Map.of(name, "")).when(JsonElement::isJsonPrimitive, ENTRIES);
+    private static final JsonDecoder<SpawnEgg> EGG = JsonDecoder.recordOf(
+            VALUE.optional("base_color"), VALUE.optional("overlay_color"), VALUE.optional("texture"),
+            JsonDecoder.of(in -> in.value().getAsInt()).optional("texture_index"), SpawnEgg::new)
+            .when(JsonElement::isJsonObject, in -> null);
+    private static final JsonDecoder<Float> SCALE = in ->
+            in.value() instanceof JsonPrimitive p && p.isNumber() ? p.getAsFloat() : 1F;
+
+    public static final JsonDecoder<BedrockEntityOptions> DECODER = JsonDecoder.object(in -> new BedrockEntityOptions(
+            in.get("item", ITEM, Map.of()), in.get("sound_effects", ENTRIES, Map.of()),
+            in.get("particle_effects", ENTRIES, Map.of()), in.get("particle_emitters", ENTRIES, Map.of()),
+            in.get("enable_attachables", FLAG, null), in.get("hide_armor", FLAG, null),
+            in.get("held_item_ignores_lighting", FLAG, null), in.get("queryable_geometry", VALUE, null),
+            in.raw("min_engine_version"), in.get("spawn_egg", EGG, null), in.get("held_item_scale", SCALE, 1F)));
+
+    public static final BedrockEntityOptions EMPTY = parse(new JsonObject());
+
     public static BedrockEntityOptions parse(JsonObject description) {
-        JsonElement item = description.get("item");
-        var bindings = item != null && item.isJsonPrimitive() ? Map.of(item.getAsString(), "") : entries(item);
-        SpawnEgg egg = null;
-        if (description.get("spawn_egg") instanceof JsonObject fields) {
-            egg = new SpawnEgg(value(fields, "base_color"), value(fields, "overlay_color"), value(fields, "texture"),
-                    fields.has("texture_index") ? fields.get("texture_index").getAsInt() : null);
-        }
-        JsonElement scale = description.get("held_item_scale");
-        return new BedrockEntityOptions(bindings, entries(description.get("sound_effects")),
-                entries(description.get("particle_effects")), entries(description.get("particle_emitters")),
-                flag(description, "enable_attachables"), flag(description, "hide_armor"),
-                flag(description, "held_item_ignores_lighting"), value(description, "queryable_geometry"),
-                description.get("min_engine_version"), egg,
-                scale != null && scale.isJsonPrimitive() && scale.getAsJsonPrimitive().isNumber() ? scale.getAsFloat() : 1F);
-    }
-
-    static Map<String, String> entries(JsonElement element) {
-        Map<String, String> entries = new LinkedHashMap<>();
-        if (element instanceof JsonObject object) {
-            object.entrySet().forEach(entry -> {
-                if (entry.getValue().isJsonPrimitive()) entries.put(entry.getKey(), entry.getValue().getAsString());
-            });
-        }
-        return entries;
-    }
-
-    static String value(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : null;
-    }
-
-    private static Boolean flag(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsBoolean() : null;
+        return DECODER.decode(description);
     }
 }
