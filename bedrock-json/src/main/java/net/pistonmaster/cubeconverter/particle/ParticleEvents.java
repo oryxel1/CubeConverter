@@ -25,10 +25,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -96,11 +96,11 @@ public final class ParticleEvents {
 
     private static final JsonDecoder<String> NAME = JsonCodecs.STRING.nonEmpty();
     private static final JsonDecoder<List<String>> NAMES = NAME.singleOrList();
-    private static final JsonDecoder<List<Timed>> TIMELINE = NAMES.keyedEntries(BedrockCodecs.TIME, Timed::new);
+    private static final JsonDecoder<List<Timed>> TIMELINE = Timeline.ordered(BedrockCodecs.TIME, NAMES, Timed::new);
 
     public static final JsonDecoder<Lifetime> LIFETIME = in -> new Lifetime(
             in.get("creation_event", NAMES, List.of()), in.get("expiration_event", NAMES, List.of()),
-            in.get("timeline", TIMELINE, List.of()).stream().sorted(Comparator.comparingDouble(Timed::seconds)).toList());
+            in.get("timeline", TIMELINE, List.of()));
 
     public static Lifetime lifetime(JsonObject value) { return LIFETIME.decode(value); }
 

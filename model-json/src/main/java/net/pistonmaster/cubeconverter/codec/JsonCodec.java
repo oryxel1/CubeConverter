@@ -13,7 +13,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
-public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecoder<T> {
+public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecoder<T>, JsonEncoder<T> {
     static <T> JsonCodec<T> of(Encoder<JsonOutput, T> writer, JsonDecoder<T> reader) {
         JsonDecoder<T> checked = JsonDecoder.of(reader::decode);
         return new JsonCodec<>() {
@@ -29,12 +29,6 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
                 }
             }
         };
-    }
-
-    default JsonElement encode(T value) {
-        var holder = new JsonElement[1];
-        encode(new JsonOutput(element -> holder[0] = element, "$"), value);
-        return holder[0];
     }
 
     /** Keep the authored object until a replacement is explicitly supplied. */
@@ -161,24 +155,22 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
     }
 
     private JsonCodec<List<T>> sequence(JsonDecoder<List<T>> elements, SizeRange bounds) {
+        var writer = elements();
         return of((out, values) -> {
             bounds.check(values.size(), out.path());
-            var array = new JsonArray();
-            for (var value : values) encode(new JsonOutput(array::add, out.path() + "[" + array.size() + "]"), value);
-            out.write(array);
+            writer.encode(out, values);
         }, elements);
     }
 
+    @Override
     default JsonCodec<Map<String, T>> map() { return map(0, Integer.MAX_VALUE); }
 
     default JsonCodec<Map<String, T>> map(int min, int max) {
         var bounds = new SizeRange(min, max);
+        var writer = JsonEncoder.super.map();
         return of((out, values) -> {
             bounds.check(values.size(), out.path());
-            var object = new JsonObject();
-            values.forEach((key, value) ->
-                    encode(new JsonOutput(element -> object.add(key, element), out.path() + "." + key), value));
-            out.write(object);
+            writer.encode(out, values);
         }, members(min, max));
     }
 
@@ -213,11 +205,7 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
 
     @SafeVarargs
     private static <T> JsonCodec<T> composite(JsonDecoder<T> reader, JsonField<T, ?>... fields) {
-        return of((out, value) -> {
-            var object = new JsonObject();
-            for (var field : fields) field.write(object, out.path(), value);
-            out.write(object);
-        }, reader);
+        return of(JsonEncoder.object(fields), reader);
     }
 
     @SafeVarargs

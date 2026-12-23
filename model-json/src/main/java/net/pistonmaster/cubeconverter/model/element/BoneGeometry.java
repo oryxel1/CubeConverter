@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Non-cuboid geometry in the bone's authored model space. */
 public final class BoneGeometry {
@@ -22,6 +23,7 @@ public final class BoneGeometry {
                               Vec3 localPivot, boolean usePixelDepth) {}
 
     private final JsonObject fields = new JsonObject();
+    private final JsonInput input = JsonInput.root(fields);
 
     public void read(JsonObject bone) {
         for (String key : List.of("locators", "poly_mesh", "texture_meshes", "binding", "render_group_id", "reset", "neverRender")) {
@@ -29,10 +31,17 @@ public final class BoneGeometry {
         }
     }
 
-    public boolean neverRender() {
-        final JsonElement value = fields.get("neverRender");
-        return value != null && value.isJsonPrimitive() && value.getAsBoolean();
-    }
+    private static final JsonDecoder<Boolean> FLAG = in -> in.required().isJsonPrimitive() && in.value().getAsBoolean();
+    private final Supplier<Boolean> hidden = FLAG.lazyField("neverRender", false).decode(input);
+    private final Supplier<Boolean> reset = FLAG.lazyField("reset", false).decode(input);
+    private final Supplier<String> binding = JsonCodecs.TEXT.lazyField("binding", null).decode(input);
+    private final Supplier<Integer> renderGroup = JsonCodecs.INT.lazyField("render_group_id", null).decode(input);
+
+    public boolean neverRender() { return hidden.get(); }
+    public boolean reset() { return reset.get(); }
+    public String binding() { return binding.get(); }
+    public Integer renderGroupId() { return renderGroup.get(); }
+    public boolean hasPolygonMesh() { return fields.has("poly_mesh"); }
 
     public JsonObject toJson() {
         return fields.deepCopy();
@@ -42,28 +51,33 @@ public final class BoneGeometry {
             new Locator(GeometryCodecs.VEC3.decode(in), Vec3.zero(), false)).when(JsonElement::isJsonArray,
             in -> new Locator(vector(in, "offset"), vector(in, "rotation"), in.flag("ignore_inherited_scale")));
 
-    public Map<String, Locator> locators() {
-        if (!(fields.get("locators") instanceof JsonObject source)) return new LinkedHashMap<>();
-        return new LinkedHashMap<>(LOCATOR.members(key -> source.get(key) instanceof JsonArray
-                || source.get(key) instanceof JsonObject).decode(source, "$.locators"));
+    private static final JsonDecoder<Supplier<Map<String, Locator>>> LOCATORS = LOCATOR
+            .membersWhere(value -> value.isJsonArray() || value.isJsonObject())
+            .when(JsonElement::isJsonObject, in -> Map.of())
+            .lazyField("locators", Map.of());
+    private final Supplier<Map<String, Locator>> locators = LOCATORS.decode(input);
+
+    public Map<String, Locator> locators() { return new LinkedHashMap<>(locators.get()); }
+
+    private static JsonDecoder<TextureMesh> textureMesh(boolean pixelDepth) {
+        return JsonCodecs.STRING.map(name -> new TextureMesh(name, Vec3.zero(), Vec3.zero(),
+                new Vec3(1, 1, 1), Vec3.zero(), pixelDepth)).when(
+                value -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString(),
+                in -> new TextureMesh(in.get("texture", JsonCodecs.TEXT), vector(in, "position"), vector(in, "rotation"),
+                        scale(in), vector(in, "local_pivot"), in.has("use_pixel_depth") ? in.flag("use_pixel_depth") : pixelDepth));
+    }
+
+    private static Vec3 scale(JsonInput in) {
+        var scale = in.raw("scale");
+        return scale != null && (scale.isJsonArray() || scale.isJsonPrimitive())
+                ? in.get("scale", GeometryCodecs.UNIFORM_VEC3) : new Vec3(1, 1, 1);
     }
 
     public List<TextureMesh> textureMeshes() { return textureMeshes(false); }
 
     public List<TextureMesh> textureMeshes(boolean defaultPixelDepth) {
-        if (!(fields.get("texture_meshes") instanceof JsonArray meshes)) return new ArrayList<>();
-        JsonDecoder<TextureMesh> mesh = in -> {
-            boolean shorthand = in.value().isJsonPrimitive() && in.value().getAsJsonPrimitive().isString();
-            var data = shorthand ? JsonInput.root(new JsonObject()) : in;
-            var scale = data.raw("scale");
-
-            return new TextureMesh(shorthand ? JsonCodecs.STRING.decode(in) : data.get("texture", JsonCodecs.TEXT),
-                    vector(data, "position"), vector(data, "rotation"),
-                    scale != null && (scale.isJsonArray() || scale.isJsonPrimitive())
-                            ? data.get("scale", GeometryCodecs.UNIFORM_VEC3) : new Vec3(1, 1, 1),
-                    vector(data, "local_pivot"), data.has("use_pixel_depth") ? data.flag("use_pixel_depth") : defaultPixelDepth);
-        };
-        return new ArrayList<>(mesh.list().decode(meshes, "$.texture_meshes"));
+        if (!(fields.get("texture_meshes") instanceof JsonArray)) return new ArrayList<>();
+        return new ArrayList<>(input.list("texture_meshes", textureMesh(defaultPixelDepth)));
     }
 
     private static Vec3 vector(JsonInput in, String key) {
@@ -76,7 +90,7 @@ public final class BoneGeometry {
     }
 
     public List<List<Vertex>> polygons(float width, float height, int maxVertices, int maxFaces) {
-        if (!(fields.get("poly_mesh") instanceof JsonObject source)) return List.of();
-        return PolygonMesh.read(source, width, height, maxVertices, maxFaces).polygons();
+        if (!(fields.get("poly_mesh") instanceof JsonObject)) return List.of();
+        return input.get("poly_mesh", PolygonMesh.decoder(width, height, maxVertices, maxFaces)).polygons();
     }
 }

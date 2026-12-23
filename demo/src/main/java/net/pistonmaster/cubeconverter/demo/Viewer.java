@@ -30,6 +30,7 @@ import net.pistonmaster.cubeconverter.model.element.BoneGeometry;
 import net.pistonmaster.cubeconverter.model.element.BoneTransforms;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.model.element.GeometryBounds;
+import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.molang.MoLangEngine;
@@ -157,7 +158,7 @@ public final class Viewer {
 
     @JSExport
     public String setup() {
-        return ViewerJson.write(parentSetup);
+        return JsonCodecs.STRING.list().encode(parentSetup).toString();
     }
 
     @JSExport
@@ -176,7 +177,7 @@ public final class Viewer {
 
     @JSExport
     public String options() {
-        return ViewerJson.write(options);
+        return ViewerJson.OPTIONS.encode(options).toString();
     }
 
     @JSExport
@@ -186,7 +187,7 @@ public final class Viewer {
 
     @JSExport
     public String bindings() {
-        return surfaces == null ? "{}" : ViewerJson.write(surfaces.bindings());
+        return surfaces == null ? "{}" : JsonCodecs.STRING.list().map().encode(surfaces.bindings()).toString();
     }
 
     private String activeItem() {
@@ -219,7 +220,7 @@ public final class Viewer {
 
     @JSExport
     public String materials() {
-        return surfaces == null ? "{}" : ViewerJson.write(surfaces.effective());
+        return surfaces == null ? "{}" : ViewerJson.EFFECTIVE.map().encode(surfaces.effective()).toString();
     }
 
     String name(String source) {
@@ -295,23 +296,23 @@ public final class Viewer {
             String path = tile.path(0);
             if (path != null) paths.put(name, path);
         });
-        return ViewerJson.write(paths);
+        return JsonCodecs.STRING.map().encode(paths).toString();
     }
 
     /** Preview the first audible alternative consistently across timeline seeks. */
     @JSExport
     public static String sounds(String definitions) {
-        var samples = new HashMap<String, List<Object>>();
+        var samples = new HashMap<String, ViewerJson.Sound>();
         for (var entry : ResourceLibrary.SOUND_ENTRIES.decode(JsonParser.parseString(definitions))) {
             try {
                 var sound = entry.definition();
                 var sample = sound.select(bound -> 0);
-                if (sample != null) samples.put(entry.name(), List.of(sample.name(), sample.volume(), sample.pitch()));
+                if (sample != null) samples.put(entry.name(), new ViewerJson.Sound(sample.name(), sample.volume(), sample.pitch()));
             } catch (RuntimeException invalid) {
                 // A malformed sound should not hide unrelated samples in the pack.
             }
         }
-        return ViewerJson.write(samples);
+        return ViewerJson.SOUND.map().encode(samples).toString();
     }
 
     @JSExport
@@ -321,7 +322,7 @@ public final class Viewer {
 
     @JSExport
     public static String subpacks(String manifest) {
-        return ViewerJson.write(PackManifestReader.subpacks(JsonParser.parseString(manifest).getAsJsonObject()));
+        return JsonCodecs.STRING.map().encode(PackManifestReader.subpacks(JsonParser.parseString(manifest).getAsJsonObject())).toString();
     }
 
     private record PackInput(PackManifestReader.Document manifest, String selected, List<String> paths) {
@@ -341,19 +342,20 @@ public final class Viewer {
     @JSExport
     public static String visible(String input) {
         var packs = ARCHIVES.decode(JsonParser.parseString(input));
-        var result = new ArrayList<List<Object>>();
+        var result = new ArrayList<ViewerJson.File>();
         for (var file : ResourceStack.visible(packs)) {
             var source = file.value();
-            result.add(List.of(source.pack(), file.path(), source.path()));
+            result.add(new ViewerJson.File(source.pack(), file.path(), source.path()));
         }
-        return ViewerJson.write(result);
+        return ViewerJson.FILE.list().encode(result).toString();
     }
 
     record Box(Vec3 position, Vec3 size, Vec3 pivot, Vec3 rotation, float inflate,
                Map<Direction, Float[]> faces, Map<Direction, Float> turns, boolean boxUv,
                Map<Direction, String> instances) {}
     record SceneBone(String name, String parent, Vec3 pivot, GeometryBounds bounds, List<Box> boxes, List<List<BoneGeometry.Vertex>> polygons) {}
-    record Scene(String name, Vec2 size, JsonObject bounds, JsonObject display, List<SceneBone> bones) {}
+    record Scene(String name, Vec2 size, JsonObject bounds,
+                 Map<String, ItemDisplayTransform> display, List<SceneBone> bones) {}
 
     private static Box box(Cube cube) {
         var uv = cube.getUvMap().clone();
@@ -369,7 +371,7 @@ public final class Viewer {
             if (bone.getGeometry().neverRender()) continue;
             for (var mesh : bone.getGeometry().textureMeshes()) aliases.add(mesh.texture());
         }
-        return ViewerJson.write(aliases);
+        return JsonCodecs.STRING.elements().encode(aliases).toString();
     }
 
     /** The browser decodes the selected PNG. Only its opacity is needed for extrusion. */
@@ -396,19 +398,17 @@ public final class Viewer {
 
     @JSExport
     public String scene() {
-        var display = new JsonObject();
-        selected.itemDisplayTransforms().forEach((key, transform) -> display.add(key, transform.toJava()));
-        return ViewerJson.write(new Scene(selected.identifier(), selected.textureSize(),
-                selected.visibleBounds(), display, selected.bones().stream()
+        return ViewerJson.SCENE.encode(new Scene(selected.identifier(), selected.textureSize(),
+                selected.visibleBounds(), selected.itemDisplayTransforms(), selected.bones().stream()
                 .map(bone -> new SceneBone(bone.getName(), bone.getParent(), bone.getPivot(), GeometryBounds.cubes(List.of(bone)), boxes(bone),
                         bone.getGeometry().neverRender() ? List.of() : bone.getGeometry().polygons(
-                                selected.textureSize().getX(), selected.textureSize().getY(), 65536, 65536))).toList()));
+                                selected.textureSize().getX(), selected.textureSize().getY(), 65536, 65536))).toList())).toString();
     }
 
     @JSExport
     public String select(String geometry, String pattern) {
-        return ViewerJson.write(models.get(geometry).bones().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
-                .map(b -> b.getName()).toList());
+        return JsonCodecs.STRING.list().encode(models.get(geometry).bones().stream().filter(b -> BoneMaterials.matches(pattern, b.getName()))
+                .map(b -> b.getName()).toList()).toString();
     }
 
     @JSExport
@@ -662,7 +662,7 @@ public final class Viewer {
 
     @JSExport
     public String blockSources(String geometry) {
-        return ViewerJson.write(block(geometry).sources());
+        return ViewerJson.SOURCE.elements().encode(block(geometry).sources()).toString();
     }
 
     @JSExport
@@ -706,7 +706,7 @@ public final class Viewer {
         var parts = new ArrayList<Part>();
         for (var item : source.toJavaMultiItemModel("item/preview")) {
             item.materialTextures().putAll(materials);
-            parts.add(new Part(item.toJson(), ViewerJson.tree(item.defaultTransformation())));
+            parts.add(new Part(item.toJson(), ViewerJson.TRANSFORM.encode(item.defaultTransformation())));
         }
         return PART.list().encode(parts).toString();
     }

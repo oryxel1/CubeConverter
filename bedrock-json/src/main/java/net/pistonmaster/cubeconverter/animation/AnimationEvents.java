@@ -5,10 +5,9 @@ import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 public record AnimationEvents(List<Script> scripts, List<Sound> sounds, List<Particle> particles) {
@@ -37,26 +36,13 @@ public record AnimationEvents(List<Script> scripts, List<Sound> sounds, List<Par
             .validate(name -> name.indexOf(0) < 0, "Invalid event name")
             .when(value -> value instanceof JsonPrimitive primitive && primitive.isString(), in -> "");
 
-    private interface AtTime<T> { JsonDecoder<T> at(float time); }
-
     private static <T extends Timed> List<T> entries(JsonInput source, boolean controller, int limit,
-                                                      float maxTime, AtTime<T> decoder) {
+                                                      float maxTime, Timeline.AtTime<T> decoder) {
         if (source.value() == null) return List.of();
         if (controller) {
             return decoder.at(0).list(0, limit).decode(source);
         }
-        if (source.object().size() > limit) throw source.expected("fewer event times");
-        var result = new ArrayList<T>();
-        for (String key : source.object().keySet()) {
-            float time = source.key(key, BedrockCodecs.TIME);
-            var value = source.field(key);
-            if (time > maxTime) throw value.expected("valid event time");
-            int count = value.value().isJsonArray() ? value.array().size() : 1;
-            if (count > limit - result.size()) throw value.expected("fewer events");
-            result.addAll(decoder.at(time).singleOrList().decode(value));
-        }
-        result.sort(Comparator.comparingDouble(Timed::time));
-        return List.copyOf(result);
+        return Timeline.events(BedrockCodecs.TIME, decoder, limit, maxTime).decode(source);
     }
 
     public float end() {

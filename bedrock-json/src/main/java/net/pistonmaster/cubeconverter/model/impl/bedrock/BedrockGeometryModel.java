@@ -1,29 +1,34 @@
 package net.pistonmaster.cubeconverter.model.impl.bedrock;
 
-import lombok.Getter;
-import lombok.experimental.Accessors;
-import lombok.Setter;
-
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.experimental.Accessors;
+import net.pistonmaster.cubeconverter.codec.JsonEncoder;
+import net.pistonmaster.cubeconverter.converter.ExportGeometry;
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
+import net.pistonmaster.cubeconverter.converter.ItemExporter;
+import net.pistonmaster.cubeconverter.model.Model;
+import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
-import net.pistonmaster.cubeconverter.model.element.Bone;
-import net.pistonmaster.cubeconverter.converter.ExportGeometry;
-import net.pistonmaster.cubeconverter.converter.ItemExporter;
-import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
-import net.pistonmaster.cubeconverter.model.Model;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
 import net.pistonmaster.cubeconverter.util.GsonUtil;
 import net.pistonmaster.cubeconverter.util.element.Direction;
+import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.IntBinaryOperator;
+
+import static net.pistonmaster.cubeconverter.codec.GeometryCodecs.VEC3;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.BOOLEAN;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.FLOAT;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.JSON;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.STRING;
 
 @Getter
 @Accessors(fluent = true)
@@ -48,69 +53,44 @@ public final class BedrockGeometryModel extends Model implements ExportGeometry 
         this.identifier = identifier;
     }
 
+    private static final JsonEncoder<Cube> CUBE = JsonEncoder.object(
+            VEC3.field("origin", Cube::getPosition),
+            VEC3.field("size", Cube::getSize),
+            VEC3.field("rotation", Cube::getRotation),
+            VEC3.field("pivot", Cube::getPivot),
+            FLOAT.field("inflate", Cube::getInflate),
+            BOOLEAN.field("mirror", Cube::isMirror),
+            UVMap.ENCODER.field("uv", Cube::getUvMap));
+
+    private static final JsonEncoder<Bone> BONE = JsonEncoder.object(
+            JSON.inline(bone -> bone.getGeometry().toJson()),
+            STRING.field("name", Bone::getName),
+            STRING.optionalField("parent", Bone::getParent).when(bone -> !"".equals(bone.getParent())),
+            VEC3.field("pivot", Bone::getPivot),
+            VEC3.field("rotation", Bone::getRotation),
+            CUBE.elements().<Bone>field("cubes", bone -> bone.getCubes().values())
+                    .when(bone -> !bone.getCubes().isEmpty()));
+
+    private static final JsonEncoder<BedrockGeometryModel> DESCRIPTION = JsonEncoder.object(
+            JSON.inline(model -> model.visibleBounds.deepCopy()),
+            STRING.field("identifier", BedrockGeometryModel::identifier),
+            FLOAT.field("texture_width", model -> model.textureSize.getX()),
+            FLOAT.field("texture_height", model -> model.textureSize.getY()));
+
+    private static final JsonEncoder<BedrockGeometryModel> GEOMETRY = JsonEncoder.object(
+            DESCRIPTION.field("description", model -> model),
+            STRING.optionalField("cape", BedrockGeometryModel::cape),
+            ItemDisplayTransform.CODEC.map().defaultField("item_display_transforms",
+                    BedrockGeometryModel::itemDisplayTransforms, Map.of()),
+            BONE.elements().field("bones", BedrockGeometryModel::bones));
+
+    private static final JsonEncoder<BedrockGeometryModel> DOCUMENT = JsonEncoder.object(
+            STRING.field("format_version", model -> model.itemDisplayTransforms.isEmpty() ? "1.21.0" : "1.21.20"),
+            GEOMETRY.elements().field("minecraft:geometry", List::of));
+
     @Override
     public JsonObject toJson() {
-        final JsonObject description = visibleBounds.deepCopy();
-        description.addProperty("identifier", identifier);
-        description.addProperty("texture_width", textureSize.getX());
-        description.addProperty("texture_height", textureSize.getY());
-        final JsonObject geometry = new JsonObject();
-        geometry.add("description", description);
-        if (cape != null) geometry.addProperty("cape", cape);
-        if (!itemDisplayTransforms.isEmpty()) {
-            final JsonObject display = new JsonObject();
-            itemDisplayTransforms.forEach((key, transform) -> display.add(key, transform.toBedrock()));
-            geometry.add("item_display_transforms", display);
-        }
-        final JsonArray bones = new JsonArray();
-        for (Bone parent : this.bones) {
-            final JsonObject bone = parent.getGeometry().toJson();
-            bone.addProperty("name", parent.getName());
-            if (parent.getParent() != null && !parent.getParent().isEmpty()) bone.addProperty("parent", parent.getParent());
-            bone.add("pivot", parent.getPivot().toJson());
-            bone.add("rotation", parent.getRotation().toJson());
-            final JsonArray cubes = new JsonArray();
-            for (Cube cube : parent.getCubes().values()) cubes.add(compileCube(cube));
-            if (!cubes.isEmpty()) bone.add("cubes", cubes);
-            bones.add(bone);
-        }
-        geometry.add("bones", bones);
-        final JsonArray models = new JsonArray();
-        models.add(geometry);
-        final JsonObject result = new JsonObject();
-        result.addProperty("format_version", itemDisplayTransforms.isEmpty() ? "1.21.0" : "1.21.20");
-        result.add("minecraft:geometry", models);
-        return result;
-    }
-
-    private static JsonObject compileCube(final Cube cube) {
-        final JsonObject element = new JsonObject();
-        element.add("origin", cube.getPosition().toJson());
-        element.add("size", cube.getSize().toJson());
-        element.add("rotation", cube.getRotation().toJson());
-        element.add("pivot", cube.getPivot().toJson());
-        element.addProperty("inflate", cube.getInflate());
-        element.addProperty("mirror", cube.isMirror());
-        final var layout = cube.getUvMap();
-        // Preserve the box layout so a second export does not mirror expanded faces again.
-        final Vec2 origin = layout.boxOrigin();
-        if (origin != null) {
-            element.add("uv", origin.toJson());
-            return element;
-        }
-        final var map = layout.authoredFaces();
-        final JsonObject faces = new JsonObject();
-        map.getUvMap().forEach((side, uv) -> {
-            if (uv == null) return;
-            final JsonObject face = new JsonObject();
-            face.add("uv", new Vec2(uv[0], uv[1]).toJson());
-            face.add("uv_size", new Vec2(uv[2] - uv[0], uv[3] - uv[1]).toJson());
-            if (map.getUvRotation().containsKey(side)) face.addProperty("uv_rotation", map.getUvRotation().get(side));
-            if (map.getMaterialInstances().containsKey(side)) face.addProperty("material_instance", map.getMaterialInstances().get(side));
-            faces.add(side.name().toLowerCase(Locale.ROOT), face);
-        });
-        element.add("uv", faces);
-        return element;
+        return DOCUMENT.encode(this).getAsJsonObject();
     }
 
     public JavaItemModel toJavaItemModel(Map<Direction, String> textureMap, ItemExportOptions options) {

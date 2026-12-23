@@ -89,4 +89,14 @@ class ParticleTest {
         curves.apply(variables);
         assertEquals(Map.of("a", .5F, "b", .5F, "c", 2F), variables);
     }
+
+    @Test
+    void curveAliasesConflictBeforeAnyHostCodeRuns() {
+        var input = JsonParser.parseString("""
+                {"v.Speed":{"type":"linear","nodes":["q.start",1]},
+                 "VARIABLE.speed":{"type":"linear","nodes":[0,1]}}
+                """);
+        assertThrows(IOException.class, () -> ParticleCurves.read(input,
+                (source, fallback) -> fail("Compiled invalid document"), name -> fail("Bound invalid document")));
+    }
 }

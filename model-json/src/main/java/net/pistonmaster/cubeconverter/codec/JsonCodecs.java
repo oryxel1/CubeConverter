@@ -77,6 +77,9 @@ public final class JsonCodecs {
     public static final Numbers<Float> FLOAT = new Numbers<>(primitive("number", JsonPrimitive::isNumber,
             JsonPrimitive::getAsFloat, JsonPrimitive::new).validate(Float::isFinite, "Expected finite number"));
 
+    public static final Numbers<Double> DOUBLE = new Numbers<>(primitive("number", JsonPrimitive::isNumber,
+            JsonPrimitive::getAsDouble, JsonPrimitive::new).validate(Double::isFinite, "Expected finite number"));
+
     public static final JsonCodec<UUID> UUID_VALUE = STRING.comapFlatMap(text -> {
         try {
             return DecodeResult.success(UUID.fromString(text));
