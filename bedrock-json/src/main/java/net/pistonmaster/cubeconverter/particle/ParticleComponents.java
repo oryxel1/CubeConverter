@@ -27,10 +27,10 @@ import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -180,9 +180,8 @@ public record ParticleComponents(JsonObject components) {
                 int span = Math.max(1, values.size() - 1);
                 stops.addAll(JSON.indexedList((i, value) -> new Stop((float) i / span, value)).decode(values));
             } else if (gradient instanceof JsonObject values) {
-                stops.addAll(JSON.keyedEntries(BedrockCodecs.FLOAT_KEY, (key, time, value) -> new Stop(time, value))
+                stops.addAll(Timeline.ordered(BedrockCodecs.FLOAT_KEY, JSON, (key, time, value) -> new Stop(time, value))
                         .decode(values));
-                stops.sort(Comparator.comparingDouble(Stop::time));
             }
             if (stops.isEmpty()) throw new IllegalArgumentException("Missing tint gradient");
             return new Tint(List.copyOf(stops), object.get("interpolant"));

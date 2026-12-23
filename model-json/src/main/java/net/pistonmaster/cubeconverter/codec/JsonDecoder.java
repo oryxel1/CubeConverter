@@ -63,6 +63,11 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
         };
     }
 
+    /** Re-read on access so edits and mutable decoded values never leak between callers. */
+    default JsonDecoder<Supplier<T>> lazyField(String name, T fallback) {
+        return owner -> () -> owner.get(name, this, fallback);
+    }
+
     default JsonDecoder<T> optional(String name) { return defaulted(name, null); }
 
     default JsonDecoder<T> defaulted(String name, T fallback) {

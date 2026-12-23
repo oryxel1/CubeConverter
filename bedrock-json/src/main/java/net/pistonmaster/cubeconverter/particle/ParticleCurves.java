@@ -21,20 +21,20 @@
 
 package net.pistonmaster.cubeconverter.particle;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.function.Function;
 
 /** Bind the four Bedrock particle curve types to the host's MoLang environment. */
@@ -65,30 +65,28 @@ public final class ParticleCurves<C> {
     public static <C> ParticleCurves<C> read(JsonElement value, Compiler<C> compiler,
                                              Function<String, Output<C>> output) throws IOException {
         try {
-            return readDefinitions(value, compiler, output);
+            return DECODER.decode(value).compile(compiler, output);
         } catch (RuntimeException invalid) {
             throw new IOException("Invalid particle curves", invalid);
         }
     }
 
-    private static <C> ParticleCurves<C> readDefinitions(JsonElement value, Compiler<C> compiler,
-                                                        Function<String, Output<C>> output) throws IOException {
-        final Map<String, Curve<C>> curves = new TreeMap<>();
-        if (value != null) {
-            if (!value.isJsonObject())
-                throw new IOException("Invalid particle curves");
-            for (final var entry : value.getAsJsonObject().entrySet()) {
-                final String name = entry.getKey().toLowerCase(Locale.ROOT);
-                if (!name.matches("(?:variable|v)\\.[a-z_][a-z0-9_]*") || !entry.getValue().isJsonObject())
-                    throw new IOException("Invalid particle curve variable");
-                final String variable = name.substring(name.indexOf('.') + 1);
-                if (curves.putIfAbsent(variable, readCurve(entry.getValue().getAsJsonObject(), compiler)) != null)
-                    throw new IOException("Duplicate particle curve variable");
-            }
+    /** Validate the entire document before asking the host to compile or allocate variables. */
+    public static final class Definitions {
+        private final Map<String, Definition> curves;
+
+        private Definitions(Map<String, Definition> curves) {
+            this.curves = curves;
         }
-        var assignments = new ArrayList<Assignment<C>>();
-        curves.forEach((name, curve) -> assignments.add(new Assignment<>(curve, output.apply(name))));
-        return new ParticleCurves<>(assignments);
+
+        public <C> ParticleCurves<C> compile(Compiler<C> compiler, Function<String, Output<C>> output) throws IOException {
+            // Preserve authored script compilation order and assign outputs in variable-name order.
+            var compiled = new TreeMap<String, Curve<C>>();
+            for (var entry : curves.entrySet()) compiled.put(entry.getKey(), compileCurve(entry.getValue(), compiler));
+            var assignments = new ArrayList<Assignment<C>>();
+            compiled.forEach((name, curve) -> assignments.add(new Assignment<>(curve, output.apply(name))));
+            return new ParticleCurves<>(assignments);
+        }
     }
 
     public void apply(C context) {
@@ -98,44 +96,54 @@ public final class ParticleCurves<C> {
         }
     }
 
-    private static <C> Input<C> input(Compiler<C> compiler, JsonElement value, float fallback) throws IOException {
-        if (value == null) return context -> fallback;
-        var primitive = value.getAsJsonPrimitive();
-        if (primitive.isString()) return compiler.compile(primitive.getAsString(), fallback);
-        if (!primitive.isNumber() || !Float.isFinite(primitive.getAsFloat()))
-            throw new IOException("Invalid particle curve input");
-        float constant = primitive.getAsFloat();
-        return context -> constant;
+    private record Parameter(String expression, float constant) {
+        <C> Input<C> bind(Compiler<C> compiler) throws IOException {
+            return expression == null ? context -> constant : compiler.compile(expression, constant);
+        }
     }
 
+    private static JsonDecoder<Parameter> parameter(float fallback) {
+        return JsonCodecs.STRING.map(text -> new Parameter(text, fallback))
+                .when(value -> value instanceof JsonPrimitive p && p.isString(),
+                        JsonCodecs.FLOAT.map(number -> new Parameter(null, number)));
+    }
+
+    private record Definition(String type, Parameter input, Nodes nodes) {}
     private sealed interface Nodes permits ChainNodes, SimpleNodes {}
     private record ChainNodes(List<Node> points) implements Nodes {}
-    private record SimpleNodes(JsonArray values) implements Nodes {}
+    private record SimpleNodes(List<Parameter> values, Parameter range) implements Nodes {}
 
-    private static final JsonDecoder<Float> PARAMETER = in -> {
+    private static final JsonDecoder<Float> COORDINATE = in -> {
         if (!in.value().isJsonPrimitive() || in.value().getAsJsonPrimitive().isBoolean()) throw in.expected("number");
         return JsonCodecs.NUMBER.decode(in);
     };
-    private static final JsonDecoder<List<Node>> POINTS = JsonCodecs.INPUT.keyedEntries(
-            BedrockCodecs.FLOAT_KEY, (key, time, in) -> {
-                float center = in.get("value", PARAMETER, 0F), slope = in.get("slope", PARAMETER, 0F);
-                return new Node(time, in.get("left_value", PARAMETER, center), in.get("right_value", PARAMETER, center),
-                        in.get("left_slope", PARAMETER, slope), in.get("right_slope", PARAMETER, slope));
+    private static final JsonDecoder<List<Node>> POINTS = Timeline.ordered(
+            BedrockCodecs.FLOAT_KEY, JsonCodecs.INPUT, (key, time, in) -> {
+                float center = in.get("value", COORDINATE, 0F), slope = in.get("slope", COORDINATE, 0F);
+                return new Node(time, in.get("left_value", COORDINATE, center), in.get("right_value", COORDINATE, center),
+                        in.get("left_slope", COORDINATE, slope), in.get("right_slope", COORDINATE, slope));
             });
-    private static final JsonDecoder<SimpleNodes> SIMPLE = in -> new SimpleNodes(in.field("nodes").array());
-    private static final JsonDecoder<Nodes> NODES = JsonDecoder.dispatch("type",
-            Map.<String, JsonDecoder<? extends Nodes>>of(
-            "linear", SIMPLE, "catmull_rom", SIMPLE, "bezier", in -> {
-                var nodes = SIMPLE.decode(in);
-                if (nodes.values.size() != 4) throw in.field("nodes").expected("four control points");
-                return nodes;
-            },
-            "bezier_chain", in -> new ChainNodes(in.get("nodes", POINTS).stream()
-                    .sorted(Comparator.comparingDouble(Node::time)).toList())));
+    private static final JsonDecoder<Parameter> INPUT = parameter(0);
+    private static final JsonDecoder<Parameter> RANGE = parameter(1).defaulted("horizontal_range", new Parameter(null, 1));
+    private static final JsonDecoder<SimpleNodes> SIMPLE = JsonDecoder.recordOf(
+            INPUT.list().required("nodes"), RANGE, SimpleNodes::new);
+    private static final JsonDecoder<Nodes> NODES = JsonDecoder.dispatch("type", Map.of(
+            "linear", SIMPLE, "catmull_rom", SIMPLE,
+            "bezier", JsonDecoder.recordOf(INPUT.listOfSize(4).required("nodes"), RANGE, SimpleNodes::new),
+            "bezier_chain", POINTS.required("nodes").map(ChainNodes::new)));
 
-    private static <C> Curve<C> readCurve(JsonObject value, Compiler<C> compiler) throws IOException {
-        var nodes = NODES.decode(value);
-        final var input = input(compiler, value.get("input"), 0);
+    private static final JsonDecoder<String> VARIABLE = JsonCodecs.STRING.normalized(name -> name.toLowerCase(Locale.ROOT))
+            .validate(Pattern.compile("(?:variable|v)\\.[a-z_][a-z0-9_]*").asMatchPredicate(), "Invalid particle curve variable")
+            .map(name -> name.substring(name.indexOf('.') + 1));
+    private static final JsonDecoder<Definition> DEFINITION = JsonDecoder.recordOf(
+            JsonCodecs.STRING.required("type"), INPUT.defaulted("input", new Parameter(null, 0)), NODES, Definition::new);
+
+    public static final JsonDecoder<Definitions> DECODER = DEFINITION.mapKeys(VARIABLE, JsonDecoder.Duplicate.REJECT)
+            .map(Definitions::new).when(value -> value != null, in -> new Definitions(Map.of()));
+
+    private static <C> Curve<C> compileCurve(Definition definition, Compiler<C> compiler) throws IOException {
+        var input = definition.input.bind(compiler);
+        var nodes = definition.nodes;
         if (nodes instanceof ChainNodes chain) {
             var points = chain.points;
             final List<Segment> segments = new ArrayList<>();
@@ -147,9 +155,9 @@ public final class ParticleCurves<C> {
             return new Chain<>(input, List.copyOf(segments));
         }
         final List<Input<C>> programs = new ArrayList<>();
-        for (var node : ((SimpleNodes) nodes).values) programs.add(input(compiler, node, 0));
-        return new Simple<>(value.get("type").getAsString(), input, input(compiler, value.get("horizontal_range"), 1),
-                List.copyOf(programs));
+        var simple = (SimpleNodes) nodes;
+        for (var node : simple.values) programs.add(node.bind(compiler));
+        return new Simple<>(definition.type, input, simple.range.bind(compiler), List.copyOf(programs));
     }
 
     private interface Curve<C> {

@@ -8,7 +8,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Canonical names take precedence. Only the canonical name is written. */
-public final class JsonField<T, V> {
+public final class JsonField<T, V> implements JsonEncoder.Field<T> {
     private final String name;
     private final JsonCodec<V> codec;
     private final Function<T, V> getter;
@@ -29,7 +29,12 @@ public final class JsonField<T, V> {
     }
 
     public static <T, V> JsonField<T, V> field(String name, JsonCodec<V> codec, Function<T, V> getter) {
-        return new JsonField<>(name, codec, getter, null, false, List.of(), false);
+        return new JsonField<>(Objects.requireNonNull(name), codec, getter, null, false, List.of(), false);
+    }
+
+    /** Decode a fragment against the enclosing object and merge its fields on output. */
+    public static <T, V> JsonField<T, V> inline(JsonCodec<V> codec, Function<T, V> getter) {
+        return new JsonField<>(null, codec, getter, null, false, List.of(), false);
     }
 
     public JsonField<T, V> aliases(String... names) {
@@ -54,6 +59,7 @@ public final class JsonField<T, V> {
     }
 
     V read(JsonInput input) {
+        if (name == null) return codec.decode(input);
         String key = name;
         if (!input.has(key)) {
             for (String alias : aliases) if (input.has(alias)) {
@@ -75,7 +81,12 @@ public final class JsonField<T, V> {
         }
     }
 
-    void write(JsonObject target, String path, T owner) {
+    @Override
+    public void write(JsonObject target, String path, T owner) {
+        if (name == null) {
+            codec.inline(getter).write(target, path, owner);
+            return;
+        }
         V value = getter.apply(owner);
         if (omitDefault && Objects.equals(value, fallback.get())) return;
         codec.encode(new JsonOutput(element -> target.add(name, element), path + "." + name), value);

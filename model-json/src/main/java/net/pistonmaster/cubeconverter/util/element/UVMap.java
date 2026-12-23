@@ -7,6 +7,7 @@ import lombok.Getter;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonEncoder;
 import net.pistonmaster.cubeconverter.util.minecraft.UVUtil;
 
 import java.util.Arrays;
@@ -138,6 +139,30 @@ public final class UVMap {
         final UVMap resized = fromBoxUV(size, new Float[]{box.u, box.v}, box.mirror);
         uvMap.putAll(resized.uvMap);
         box = resized.box;
+    }
+
+    private static final JsonEncoder<Face> FACE = JsonEncoder.object(
+            GeometryCodecs.VEC2.field("uv", Face::origin),
+            GeometryCodecs.VEC2.field("uv_size", Face::size),
+            JsonCodecs.FLOAT.optionalField("uv_rotation", Face::rotation),
+            JsonCodecs.STRING.optionalField("material_instance", Face::material));
+
+    private static final JsonEncoder<Map<Direction, Face>> FACES = FACE.keyed(side -> side.name().toLowerCase(Locale.ROOT));
+
+    /** Keep box origins intact so a second export does not mirror expanded faces again. */
+    public static final JsonEncoder<UVMap> ENCODER = (out, layout) -> {
+        Vec2 origin = layout.boxOrigin();
+        if (origin != null) GeometryCodecs.VEC2.encode(out, origin);
+        else FACES.encode(out, layout.authoredFaces().faceDefinitions());
+    };
+
+    private Map<Direction, Face> faceDefinitions() {
+        var faces = new EnumMap<Direction, Face>(Direction.class);
+        uvMap.forEach((side, uv) -> {
+            if (uv != null) faces.put(side, new Face(new Vec2(uv[0], uv[1]), new Vec2(uv[2] - uv[0], uv[3] - uv[1]),
+                    materialInstances.get(side), uvRotation.get(side)));
+        });
+        return faces;
     }
 
     private record Face(Vec2 origin, Vec2 size, String material, Float rotation) {

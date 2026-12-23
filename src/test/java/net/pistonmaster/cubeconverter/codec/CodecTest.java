@@ -4,6 +4,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.animation.AnimationController;
+import net.pistonmaster.cubeconverter.animation.AnimationEvents;
 import net.pistonmaster.cubeconverter.animation.BoneTrackReader;
 import net.pistonmaster.cubeconverter.animation.Expression;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
@@ -190,5 +191,32 @@ class CodecTest {
                 """);
         var error = assertThrows(CodecException.class, () -> BedrockGeometryParser.parse(document));
         assertEquals("$.minecraft:geometry[1].item_display_transforms.gui.scale", error.diagnostic().path());
+    }
+
+    @Test
+    void inlineFragmentsShareTheParentPathAndOmitDefaults() {
+        record Size(int width, int height) {}
+        record Image(String name, Size size) {}
+        var size = JsonCodec.object(INT.fieldOf("width", Size::width),
+                INT.fieldOf("height", Size::height).defaulted(1), Size::new);
+        var image = JsonCodec.object(STRING.fieldOf("name", Image::name),
+                JsonField.inline(size, Image::size), Image::new);
+        var input = json("""
+                {"name":"layer","width":4}
+                """);
+        assertEquals(input, image.encode(image.decode(input)));
+        input.addProperty("height", "bad");
+        assertEquals("$.height", assertThrows(CodecException.class, () -> image.decode(input)).diagnostic().path());
+    }
+
+    @Test
+    void eventGroupsShareOneBudgetAndKeepEqualTimeOrder() {
+        var input = json("""
+                {"timeline":{"2":"end","1.0":["a","b"],"1":"c"}}
+                """);
+        var events = AnimationEvents.read(input, false, 4, 2);
+        assertEquals(List.of("a", "b", "c", "end"), events.scripts().stream().map(AnimationEvents.Script::source).toList());
+        assertThrows(CodecException.class, () -> AnimationEvents.read(input, false, 3, 2));
+        assertThrows(CodecException.class, () -> AnimationEvents.read(input, false, 4, 1));
     }
 }

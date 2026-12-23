@@ -1,5 +1,8 @@
 package net.pistonmaster.cubeconverter;
 
+import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.model.element.BoneGeometry;
+import net.pistonmaster.cubeconverter.model.element.PolygonMesh;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import org.junit.jupiter.api.Test;
@@ -77,5 +80,41 @@ class BoneGeometryTest {
         assertEquals("gold", face.getMaterialInstances().get(Direction.UP));
         assertEquals(90F, face.getUvRotation().get(Direction.UP));
         assertEquals(4F, face.getUvMap().get(Direction.UP)[2]);
+    }
+
+    @Test
+    void joiningUnequalBuffersRebasesEveryIndexAndPreservesPrecision() {
+        var source = JsonParser.parseString("""
+                {"positions":[[0.123456789,0,0],[1,0,0],[0,1,0]],"normals":[[0,0,1]],"uvs":[[0,0],[4,2]],
+                 "polys":[[[0,0,1],[1,0,0],[2,0,1]]]}
+                """).getAsJsonObject();
+        var mesh = PolygonMesh.read(source, 8, 8, 3, 1);
+        var joined = mesh.join(mesh, 6, 2);
+        var saved = joined.toJson();
+        assertEquals(0.123456789, saved.getAsJsonArray("positions").get(3).getAsJsonArray().get(0).getAsDouble());
+        assertEquals(JsonParser.parseString("[3,1,3]"), saved.getAsJsonArray("polys").get(1).getAsJsonArray().get(0));
+        assertEquals(.5F, PolygonMesh.read(saved, 16, 16, 6, 2).polygons().get(1).get(0).u());
+        assertThrows(IllegalArgumentException.class, () -> mesh.join(mesh, 5, 2));
+        assertThrows(IllegalArgumentException.class, () -> mesh.join(mesh, 6, 1));
+    }
+
+    @Test
+    void lazyBonePropertiesFollowEditsAndDeferMalformedMeshErrors() {
+        var bone = new BoneGeometry();
+        bone.read(JsonParser.parseString("""
+                {"poly_mesh":{},"binding":"q.item_slot","texture_meshes":["icon"],"reset":true,"render_group_id":2}
+                """).getAsJsonObject());
+        assertTrue(bone.hasPolygonMesh());
+        assertEquals("q.item_slot", bone.binding());
+        assertTrue(bone.reset());
+        assertEquals(2, bone.renderGroupId());
+        assertTrue(bone.textureMeshes(true).get(0).usePixelDepth());
+        assertFalse(bone.textureMeshes(false).get(0).usePixelDepth());
+        bone.read(JsonParser.parseString("""
+                {"binding":"q.other","reset":false}
+                """).getAsJsonObject());
+        assertEquals("q.other", bone.binding());
+        assertFalse(bone.reset());
+        assertThrows(IllegalArgumentException.class, () -> bone.polygons(16, 16));
     }
 }

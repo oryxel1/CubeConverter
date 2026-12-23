@@ -13,6 +13,7 @@ import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.codec.Timeline;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.List;
@@ -42,18 +43,12 @@ public final class BoneTrackReader {
 
     private static Channel channel(JsonInput source, int fallback, boolean rotation, int limit, float maxTime) {
         if (limit < 1 || !(maxTime >= 0)) throw new IllegalArgumentException("Invalid channel limits");
-        if (!(source.value() instanceof JsonObject keys)) {
+        if (!(source.value() instanceof JsonObject)) {
             var constant = value(source, fallback, rotation);
             return new Channel(List.of(new Frame(0, constant, constant, false)));
         }
-        if (keys.size() > limit) throw new CodecException(source.path(), "Too many keyframes");
-        var frames = JsonCodecs.INPUT.sortedKeys(BedrockCodecs.TIME, JsonDecoder.Duplicate.REJECT).decode(source);
-        return new Channel(frames.entrySet().stream().map(entry -> {
-            var item = entry.getValue();
-            float time = entry.getKey();
-            if (time > maxTime) throw new CodecException(item.path(), "Keyframe exceeds time limit");
-            return frame(item, time, fallback, rotation);
-        }).toList());
+        return new Channel(Timeline.<Frame>frames(BedrockCodecs.TIME,
+                time -> item -> frame(item, time, fallback, rotation), limit, maxTime).decode(source));
     }
 
     private static Frame frame(JsonInput item, float time, float fallback, boolean rotation) {
