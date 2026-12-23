@@ -7,13 +7,13 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.pistonmaster.cubeconverter.codec.GeometryCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonOutput;
 import net.pistonmaster.cubeconverter.model.Model;
 import net.pistonmaster.cubeconverter.model.element.Bone;
 import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
-import net.pistonmaster.cubeconverter.util.element.Vec3;
 import net.pistonmaster.cubeconverter.util.minecraft.Transformation;
 
 import java.util.ArrayList;
@@ -22,6 +22,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Getter
 @Accessors(fluent = true)
@@ -37,8 +38,12 @@ public final class JavaItemModel extends Model {
     @Getter(AccessLevel.NONE)
     final JavaItemReader imported = new JavaItemReader();
 
+    @Getter(AccessLevel.NONE)
+    final JsonCodec<Float[]> uvCoordinates;
+
     private JavaItemModel(Vec2 size) {
         super(size.clone());
+        uvCoordinates = JavaItemReader.uvCoordinates(textureSize);
     }
 
     public static JavaItemModel withTextures(Map<Direction, String> textures, Vec2 size) {
@@ -76,50 +81,17 @@ public final class JavaItemModel extends Model {
         for (Bone group : this.bones()) {
             final JsonObject parent = imported.groupFields(group);
             parent.addProperty("name", group.getName());
-            parent.add("origin", group.getPivot().withJavaOffset().toJson());
+            parent.add("origin", JavaItemReader.PIVOT.encode(group.getPivot()));
             if (!parent.has("color")) parent.addProperty("color", 0);
 
             // Children.
             final JsonArray children = new JsonArray();
             parent.add("children", children);
 
-            for (Map.Entry<Integer, Cube> entry : group.getCubes().entrySet()) {
-                final Cube cube = entry.getValue();
-                final JsonObject faces = compileUV(this.textureSize.getX(), this.textureSize.getY(), cube);
-                if (faces.isEmpty()) {
-                    continue;
-                }
-
-                final JsonObject original = imported.elements.get(cube);
-                final JsonObject element = original == null ? new JsonObject() : original.deepCopy();
-                if (!element.has("name")) element.addProperty("name", elements.size());
-
-                if (original == null || !JavaItemReader.unchangedBounds(cube, original)) {
-                    final Vec3 from = cube.getPosition().asJavaPosition(cube.getSize());
-                    var bounds = new JavaItemReader.Bounds(from, from.add(cube.getSize()));
-                    JavaItemReader.BOUNDS.encode(bounds).getAsJsonObject().entrySet().forEach(e -> element.add(e.getKey(), e.getValue()));
-                }
-                var poseData = new JavaItemReader.Pose(cube.getPivot(), cube.getRotation(), cube.isThereOneAngleOnly() ? cube.getAxis() : null);
-                element.add("rotation", JavaItemReader.Pose.CODEC.encode(poseData));
-                if (original != null) {
-                    if (original.get("rotation") instanceof JsonObject pose && pose.has("rescale")) {
-                        element.getAsJsonObject("rotation").add("rescale", pose.get("rescale"));
-                    }
-                    final JsonObject originalFaces = original.getAsJsonObject("faces");
-                    for (var faceEntry : faces.entrySet()) {
-                        if (originalFaces == null) break;
-                        final JsonObject authored = originalFaces.getAsJsonObject(faceEntry.getKey());
-                        if (authored == null) continue;
-                        final Direction side = Direction.valueOf(faceEntry.getKey().toUpperCase(Locale.ROOT));
-                        final String material = cube.getUvMap().getMaterialInstances().get(side);
-                        authored.entrySet().forEach(field -> {
-                            if (field.getKey().equals("texture") && material != null && materialTextures.containsKey(material)) return;
-                            if (!field.getKey().equals("uv") && !field.getKey().equals("rotation")) {
-                                faceEntry.getValue().getAsJsonObject().add(field.getKey(), field.getValue().deepCopy());
-                            }
-                        });
-                    }
-                }
+            for (Cube cube : group.getCubes().values()) {
+                if (cube.getUvMap().getUvMap().values().stream().allMatch(Objects::isNull)) continue;
+                var element = imported.element(cube, elements.size());
+                var faces = compileUV(cube, element.getAsJsonObject("faces"));
                 element.add("faces", faces);
                 children.add(elements.size());
                 elements.add(element);
@@ -136,7 +108,7 @@ public final class JavaItemModel extends Model {
         return json;
     }
 
-    private JsonObject compileUV(final float textureWidth, final float textureHeight, final Cube element) {
+    private JsonObject compileUV(Cube element, JsonObject original) {
         JsonObject faces = new JsonObject();
 
         for (Map.Entry<Direction, Float[]> entry : element.getUvMap().getUvMap().entrySet()) {
@@ -144,29 +116,22 @@ public final class JavaItemModel extends Model {
                 continue;
             }
 
-            final JsonObject faceDirection = new JsonObject();
-            // Scale into the output so repeated exports see the original Bedrock coordinates.
-            final Float[] uv = entry.getValue();
-            final Float[] automatic = imported.automaticUv(element, entry.getKey(), uv);
-            final JsonArray array = new JsonArray(4);
-            for (int i = 0; i < 4; i++) {
-                final float dimension = i % 2 == 0 ? textureWidth : textureHeight;
-                final float coordinate = automatic == null ? (float) (uv[i] * 16D / dimension) : automatic[i];
-                // Extreme box dimensions can overflow during UV expansion. Keep the finite edge
-                // fallback for those endpoints without clipping valid coordinates.
-                array.add(Float.isFinite(coordinate) ? coordinate : coordinate > 0 ? 16F : 0F);
+            var side = entry.getKey();
+            String key = side.name().toLowerCase(Locale.ROOT);
+            var authored = original == null ? null : original.getAsJsonObject(key);
+            var faceDirection = authored == null ? new JsonObject() : authored;
+            var automatic = imported.automaticUv(element, side, entry.getValue());
+            faceDirection.add("uv", automatic == null ? uvCoordinates.encode(entry.getValue()) : automatic);
+            String material = element.getUvMap().getMaterialInstances().get(side);
+            if (material != null && materialTextures.containsKey(material)) {
+                faceDirection.addProperty("texture", "#material_" + material);
+            } else if (!faceDirection.has("texture")) {
+                faceDirection.addProperty("texture", "#" + side.name());
             }
-
-            faceDirection.add("uv", array);
-            final String material = element.getUvMap().getMaterialInstances().get(entry.getKey());
-            faceDirection.addProperty("texture", material != null && materialTextures.containsKey(material)
-                    ? "#material_" + material : "#" + entry.getKey().name());
-            Float uvRotation = element.getUvMap().getUvRotation().get(entry.getKey());
-            if (uvRotation != null) {
-                faceDirection.addProperty("rotation", uvRotation);
-            }
-
-            faces.add(entry.getKey().name().toLowerCase(), faceDirection);
+            Float rotation = element.getUvMap().getUvRotation().get(side);
+            if (rotation == null) faceDirection.remove("rotation");
+            else faceDirection.addProperty("rotation", rotation);
+            faces.add(key, faceDirection);
         }
 
         return faces;

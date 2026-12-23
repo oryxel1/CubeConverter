@@ -4,7 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
+import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.element.BoneGeometry.Vertex;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
 
@@ -24,74 +25,84 @@ public final class PolygonMesh {
         boolean normalized = source.has("normalized_uvs") && source.get("normalized_uvs").getAsBoolean();
         if (!normalized && (!(width > 0 && height > 0) || !Float.isFinite(width) || !Float.isFinite(height)))
             throw new IllegalArgumentException("Invalid mesh texture size");
-        int[] counts = new int[3];
-        for (int i = 0; i < 3; i++) {
-            if (!(source.get(FIELDS.get(i)) instanceof JsonArray values) || values.size() > maxVertices)
-                throw new IllegalArgumentException("Missing or oversized " + FIELDS.get(i));
-            counts[i] = values.size();
-        }
-        JsonElement layout = source.get("polys");
-        int stride = 0;
-        if (layout instanceof JsonArray faces) {
-            if (faces.size() > maxFaces) throw new IllegalArgumentException("Too many faces");
-        } else {
-            if (!(layout instanceof JsonPrimitive name)) throw new IllegalArgumentException("Missing polygon layout");
-            stride = switch (name.getAsString()) {
-                case "tri_list" -> 3;
-                case "quad_list" -> 4;
-                default -> throw new IllegalArgumentException("Unknown polygon layout");
-            };
-            if (counts[0] != counts[1] || counts[0] != counts[2] || counts[0] % stride != 0 || counts[0] / stride > maxFaces)
-                throw new IllegalArgumentException("Invalid polygon list");
-        }
+        JsonDecoder<int[]> sizes = in -> {
+            int[] counts = new int[FIELDS.size()];
+            for (int i = 0; i < counts.length; i++) {
+                var field = in.field(FIELDS.get(i));
+                counts[i] = field.array().size();
+                if (counts[i] > maxVertices) throw field.expected("at most " + maxVertices + " vertices");
+            }
+            return counts;
+        };
+        // Check the layout against all three buffers before allocating normalized copies.
+        var faces = sizes.<JsonArray>flatMap(counts -> in -> polygons(in.field("polys"), counts, maxFaces)).decode(source);
         var result = new JsonObject();
         result.addProperty("normalized_uvs", true);
         for (String field : FIELDS) {
-            var buffer = new JsonArray();
-            boolean uv = field.equals("uvs");
-            for (var entry : source.getAsJsonArray(field)) {
-                if (!(entry instanceof JsonArray vector) || vector.size() != (uv ? 2 : 3))
-                    throw new IllegalArgumentException("Invalid " + field);
-                var copy = new JsonArray();
-                for (int i = 0; i < vector.size(); i++) {
-                    double value = number(vector.get(i));
-                    if (uv && !normalized) value /= i == 0 ? width : height;
-                    if (!Float.isFinite((float) value)) throw new IllegalArgumentException("Non-finite " + field);
-                    copy.add(value);
-                }
-                buffer.add(copy);
-            }
-            result.add(field, buffer);
+            var values = source.getAsJsonArray(field);
+            result.add(field, buffer(values, field.equals("uvs"), normalized, width, height));
         }
-        var polygons = new JsonArray();
-        if (layout instanceof JsonArray faces) {
-            for (var entry : faces) {
-                if (!(entry instanceof JsonArray face) || (face.size() != 3 && face.size() != 4))
-                    throw new IllegalArgumentException("Expected a triangle or quad");
-                for (var corner : face) {
-                    if (!(corner instanceof JsonArray indices) || indices.size() != 3)
-                        throw new IllegalArgumentException("Expected three indices");
-                    for (int i = 0; i < 3; i++) {
-                        double index = number(indices.get(i));
-                        if (index != (int) index || index < 0 || index >= counts[i])
-                            throw new IllegalArgumentException("Invalid " + FIELDS.get(i) + " index");
-                    }
-                }
-                polygons.add(face.deepCopy());
-            }
-        } else {
-            for (int i = 0; i < counts[0]; i += stride) {
-                var face = new JsonArray();
-                for (int v = i; v < i + stride; v++) {
-                    var indices = new JsonArray();
-                    for (int axis = 0; axis < 3; axis++) indices.add(v);
-                    face.add(indices);
-                }
-                polygons.add(face);
-            }
-        }
-        result.add("polys", polygons);
+        result.add("polys", faces);
         return new PolygonMesh(result);
+    }
+
+    private static JsonArray buffer(JsonArray values, boolean uv, boolean normalized, float width, float height) {
+        var buffer = new JsonArray(values.size());
+        for (var entry : values) {
+            if (!(entry instanceof JsonArray vector) || vector.size() != (uv ? 2 : 3))
+                throw new IllegalArgumentException("Invalid mesh vector");
+            var copy = new JsonArray(vector.size());
+            for (int i = 0; i < vector.size(); i++) {
+                double value = number(vector.get(i));
+                if (uv && !normalized) value /= i == 0 ? width : height;
+                if (!Float.isFinite((float) value)) throw new IllegalArgumentException("Non-finite mesh vector");
+                copy.add(value);
+            }
+            buffer.add(copy);
+        }
+        return buffer;
+    }
+
+    private static JsonArray polygons(JsonInput layout, int[] counts, int maxFaces) {
+        if (layout.value() instanceof JsonArray faces) {
+            if (faces.size() > maxFaces) throw layout.expected("at most " + maxFaces + " faces");
+            for (int i = 0; i < faces.size(); i++) validateFace(layout.index(i), counts);
+            return faces.deepCopy();
+        }
+        if (!(layout.value() instanceof JsonPrimitive name)) throw layout.expected("polygon layout");
+        int stride = switch (name.getAsString()) {
+            case "tri_list" -> 3;
+            case "quad_list" -> 4;
+            default -> throw layout.expected("tri_list or quad_list");
+        };
+        if (counts[0] != counts[1] || counts[0] != counts[2] || counts[0] % stride != 0 || counts[0] / stride > maxFaces)
+            throw layout.expected("matching polygon buffers");
+        var polygons = new JsonArray(counts[0] / stride);
+        for (int i = 0; i < counts[0]; i += stride) {
+            var face = new JsonArray(stride);
+            for (int v = i; v < i + stride; v++) {
+                var indices = new JsonArray(3);
+                for (int axis = 0; axis < 3; axis++) indices.add(v);
+                face.add(indices);
+            }
+            polygons.add(face);
+        }
+        return polygons;
+    }
+
+    private static void validateFace(JsonInput face, int[] counts) {
+        int corners = face.array().size();
+        if (corners != 3 && corners != 4) throw face.expected("triangle or quad");
+        for (int i = 0; i < corners; i++) {
+            var corner = face.index(i);
+            if (corner.array().size() != counts.length) throw corner.expected("three indices");
+            for (int axis = 0; axis < counts.length; axis++) {
+                var field = corner.index(axis);
+                double index = number(field.value());
+                if (index != (int) index || index < 0 || index >= counts[axis])
+                    throw field.expected("valid " + FIELDS.get(axis) + " index");
+            }
+        }
     }
 
     private static double number(JsonElement value) {

@@ -27,9 +27,11 @@ import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
+import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -169,14 +171,11 @@ public record ParticleComponents(JsonObject components) {
             var stops = new ArrayList<Stop>();
             var gradient = object.get("gradient");
             if (gradient instanceof JsonArray values) {
-                for (int i = 0; i < values.size(); i++)
-                    stops.add(new Stop((float) i / Math.max(1, values.size() - 1), values.get(i)));
+                int span = Math.max(1, values.size() - 1);
+                stops.addAll(JSON.indexedList((i, value) -> new Stop((float) i / span, value)).decode(values));
             } else if (gradient instanceof JsonObject values) {
-                for (var entry : values.entrySet()) {
-                    float time = Float.parseFloat(entry.getKey());
-                    if (!Float.isFinite(time)) throw new IllegalArgumentException("Invalid tint stop");
-                    stops.add(new Stop(time, entry.getValue()));
-                }
+                stops.addAll(JSON.keyedEntries(BedrockCodecs.FLOAT_KEY, (key, time, value) -> new Stop(time, value))
+                        .decode(values));
                 stops.sort(Comparator.comparingDouble(Stop::time));
             }
             if (stops.isEmpty()) throw new IllegalArgumentException("Missing tint gradient");
@@ -184,17 +183,22 @@ public record ParticleComponents(JsonObject components) {
         }
     }
 
-    public Shape shape() {
-        ShapeKind kind = null;
-        JsonObject value = new JsonObject();
-        for (var candidate : ShapeKind.values()) {
-            String name = "minecraft:emitter_shape_" + candidate.name().toLowerCase(Locale.ROOT);
-            if (!components.has(name)) continue;
-            if (kind != null) throw new IllegalArgumentException("Ambiguous emitter shape");
-            kind = candidate;
-            value = components.getAsJsonObject(name);
+    private static final JsonDecoder<Shape> SHAPE = shapes();
+
+    private static JsonDecoder<Shape> shapes() {
+        var cases = new LinkedHashMap<String, JsonDecoder<Shape>>();
+        for (var kind : ShapeKind.values()) {
+            String name = "minecraft:emitter_shape_" + kind.name().toLowerCase(Locale.ROOT);
+            cases.put(name, in -> shape(kind, in.object()));
         }
-        if (kind == null) kind = ShapeKind.POINT;
+        return JsonDecoder.exclusive(cases, () -> shape(ShapeKind.POINT, new JsonObject()));
+    }
+
+    public Shape shape() {
+        return SHAPE.decode(input());
+    }
+
+    private static Shape shape(ShapeKind kind, JsonObject value) {
         var direction = value.get("direction");
         boolean point = kind == ShapeKind.POINT || kind == ShapeKind.CUSTOM;
         Direction mode;
@@ -212,14 +216,21 @@ public record ParticleComponents(JsonObject components) {
                 value.get("plane_normal"), mode, mode == Direction.CUSTOM ? direction : null, JsonInput.root(value).flag("surface_only"));
     }
 
+    private record Interval(Duration kind, JsonElement active, JsonElement sleep) {
+        static JsonDecoder<Interval> decoder(Duration kind) {
+            return in -> new Interval(kind, in.raw("active_time"), in.raw("sleep_time"));
+        }
+    }
+
+    private static final JsonDecoder<Interval> INTERVAL = JsonDecoder.exclusive(Map.of(
+            "minecraft:emitter_lifetime_once", Interval.decoder(Duration.ONCE),
+            "minecraft:emitter_lifetime_looping", Interval.decoder(Duration.LOOPING)),
+            () -> new Interval(Duration.DEFAULT, null, null));
+
     public EmitterLifetime emitterLifetime() {
-        var once = components.getAsJsonObject("minecraft:emitter_lifetime_once");
-        var looping = components.getAsJsonObject("minecraft:emitter_lifetime_looping");
-        if (once != null && looping != null) throw new IllegalArgumentException("Ambiguous emitter duration");
-        var duration = once != null ? once : looping;
+        var duration = INTERVAL.decode(input());
         var expression = components.getAsJsonObject("minecraft:emitter_lifetime_expression");
-        return new EmitterLifetime(once != null ? Duration.ONCE : looping != null ? Duration.LOOPING : Duration.DEFAULT, expression != null,
-                duration == null ? null : duration.get("active_time"), duration == null ? null : duration.get("sleep_time"),
+        return new EmitterLifetime(duration.kind(), expression != null, duration.active(), duration.sleep(),
                 expression == null ? null : expression.get("activation_expression"),
                 expression == null ? null : expression.get("expiration_expression"));
     }

@@ -51,12 +51,8 @@ public record AnimationController(String initial, Map<String, State> states) imp
     public static JsonDecoder<AnimationController> decoder(int maxStates, int maxReferences) {
         return in -> {
             var definitions = in.field("states").object();
-            JsonDecoder<Transition> transition = item -> {
-                if (item.object().size() != 1) throw item.expected("one transition");
-                String target = item.object().keySet().iterator().next();
-                if (!definitions.has(target)) throw item.expected("known transition target");
-                return new Transition(target, item.get(target, ExpressionReader.CODEC));
-            };
+            JsonDecoder<Transition> transition = ExpressionReader.CODEC.singletonEntry(Transition::new)
+                    .validate(t -> definitions.has(t.target()), "known transition target");
             JsonDecoder<State> stateDecoder = state -> new State(references(state, maxReferences),
                     state.list("transitions", transition), state.members("variables", VARIABLE),
                     state.get("on_entry", SCRIPTS, List.of()), state.get("on_exit", SCRIPTS, List.of()),

@@ -69,6 +69,11 @@ public record JsonInput(JsonElement value, String path, DecodeContext context) {
         return has(name) ? get(name, decoder) : fallback;
     }
 
+    /** A local field, even when malformed, always shadows its parent. */
+    public <T> T inherited(String name, JsonDecoder<T> decoder, JsonInput parent, T fallback) {
+        return (parent == null || has(name) ? this : parent).get(name, decoder, fallback);
+    }
+
     public <T> T getOrCreate(String name, JsonDecoder<T> decoder, Supplier<T> fallback) {
         return has(name) ? get(name, decoder) : fallback.get();
     }

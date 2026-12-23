@@ -37,6 +37,39 @@ public interface JsonCodec<T> extends Codec<JsonInput, JsonOutput, T>, JsonDecod
         return holder[0];
     }
 
+    /** Keep the authored object until a replacement is explicitly supplied. */
+    default JsonCodec<Preserved<T>> preserving(String... owned) {
+        String[] fields = owned.clone();
+        return of((out, saved) -> {
+            if (!saved.changed()) {
+                out.write(saved.original());
+                return;
+            }
+            encode(new JsonOutput(value -> {
+                if (!(value instanceof JsonObject object)) throw new CodecException(out.path(), "Expected an object");
+                out.write(JsonOutput.edit(saved.source).replace(object, fields).build());
+            }, out.path()), saved.value());
+        }, in -> new Preserved<>(decode(in), in.object().deepCopy(), false));
+    }
+
+    /** Values should be treated as immutable. Use withValue to commit edits. */
+    final class Preserved<V> {
+        private final V value;
+        private final JsonObject source;
+        private final boolean changed;
+
+        private Preserved(V value, JsonObject source, boolean changed) {
+            this.value = value;
+            this.source = source;
+            this.changed = changed;
+        }
+
+        public V value() { return value; }
+        public JsonObject original() { return source.deepCopy(); }
+        public boolean changed() { return changed; }
+        public Preserved<V> withValue(V replacement) { return new Preserved<>(replacement, source, true); }
+    }
+
     @Override
     default <U> JsonCodec<U> xmap(Function<T, U> read, Function<U, T> write) {
         return of((out, value) -> encode(out, write.apply(value)),

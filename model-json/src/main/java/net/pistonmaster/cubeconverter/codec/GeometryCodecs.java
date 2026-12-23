@@ -15,6 +15,5 @@ public final class GeometryCodecs {
 
     /** Read a scalar scale or three axes. Always write explicit axes. */
     public static final JsonCodec<Vec3> UNIFORM_VEC3 = JsonCodec.of(VEC3::encode,
-            VEC3.when(value -> value != null && value.isJsonArray(),
-                    JsonCodecs.NUMBER.map(n -> new Vec3(n, n, n))));
+            JsonCodecs.NUMBER.scalarOrVector(n -> new Vec3(n, n, n), VEC3));
 }

@@ -166,4 +166,19 @@ class CodecTest {
                 """)));
         assertTrue(failure.getMessage().contains("$[1].kind"));
     }
+
+    @Test void replacingOwnedFieldsDropsOmittedDefaultsAndKeepsDetachedExtensions() {
+        var source = json("""
+                {"name":"old","children":[{"name":"leaf"}],"extra":{"flag":true}}
+                """);
+        var codec = Node.CODEC.preserving("name", "children");
+        var saved = codec.decode(source);
+        source.getAsJsonObject("extra").remove("flag");
+        var edited = codec.encode(saved.withValue(new Node("new", List.of()))).getAsJsonObject();
+        assertFalse(edited.has("children"));
+        assertTrue(edited.getAsJsonObject("extra").get("flag").getAsBoolean());
+        edited.remove("extra");
+        assertTrue(codec.encode(saved).getAsJsonObject().has("extra"));
+        assertEquals("old", saved.value().name());
+    }
 }

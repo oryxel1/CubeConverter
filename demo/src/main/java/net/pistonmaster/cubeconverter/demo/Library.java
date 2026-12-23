@@ -9,7 +9,6 @@ import net.pistonmaster.cubeconverter.resource.ResourceLibrary;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -28,7 +27,7 @@ final class Library {
                 for (String kind : List.of("minecraft:client_entity", "minecraft:attachable")) {
                     var value = doc.getAsJsonObject().getAsJsonObject(kind);
                     if (value == null) continue;
-                    String key = kind + "/" + value.getAsJsonObject("description").get("identifier").getAsString();
+                    String key = kind + "/" + ResourceLibrary.identifier(doc.getAsJsonObject(), kind);
                     candidates.computeIfAbsent(key, k -> new ArrayList<>()).add(value);
                 }
             }
@@ -45,24 +44,15 @@ final class Library {
         });
         result.add("actors", entities);
         var files = new LinkedHashMap<String, JsonObject>();
-        var geometries = new LinkedHashSet<String>();
-        var clips = new LinkedHashSet<String>();
         for (var file : documents.getAsJsonArray("files")) {
             var doc = file.getAsJsonObject();
             // ResourceStack sorts paths lexically. Preserve the order of the already layered documents.
             files.put(String.format(Locale.ROOT, "%08d", files.size()), doc);
-            if (doc.get("minecraft:geometry") instanceof JsonArray models) {
-                for (var model : models)
-                    geometries.add(model.getAsJsonObject().getAsJsonObject("description").get("identifier").getAsString());
-            }
-            for (String key : doc.keySet())
-                if (key.startsWith("geometry.")) geometries.add(key.split(":geometry[.]", 2)[0]);
-            if (doc.get("animations") instanceof JsonObject animations) clips.addAll(animations.keySet());
         }
         var manifest = new PackManifest(new PackManifest.Id(UUID.fromString("00000000-0000-0000-0000-000000000000"), "1"), List.of());
         var library = new ResourceLibrary(List.of(new ResourceLibrary.Pack(manifest, files)));
         var resolved = new JsonObject();
-        for (var id : geometries) {
+        for (var id : library.names("geometry")) {
             var doc = library.find("geometry", id).orElseThrow().value();
             if (doc.has("minecraft:geometry") || doc.has(id)) resolved.add(id, doc);
             else library.geometry(id).ifPresent(model -> {
@@ -76,8 +66,8 @@ final class Library {
         var controllers = new JsonObject();
         var renders = new JsonObject();
         var versions = new JsonObject();
+        var clips = new ArrayList<String>();
         if (documents.get("references") instanceof JsonArray references) {
-            clips.clear();
             for (var reference : references) {
                 String id = reference.getAsString();
                 clips.add(id);
@@ -88,7 +78,7 @@ final class Library {
                     versions.addProperty(id, doc.has("format_version") ? doc.get("format_version").getAsString() : "1.10.0");
                 });
             }
-        }
+        } else clips.addAll(library.names("animations"));
         for (var id : clips) library.find("animations", id).ifPresent(def -> animations.add(id, def.value()));
         result.add("clips", animations);
         result.add("controllers", controllers);

@@ -1,6 +1,7 @@
 package net.pistonmaster.cubeconverter.model.element;
 
 import com.google.gson.JsonParser;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,7 +21,8 @@ class PolygonMeshTest {
         assertThrows(IllegalArgumentException.class, () -> a.join(b, 5, 2));
         assertThrows(IllegalArgumentException.class, () -> PolygonMesh.read(source, 4, 2, 3, 0));
         source.getAsJsonArray("normals").remove(0);
-        assertThrows(IllegalArgumentException.class, () -> PolygonMesh.read(source, 4, 2, 3, 1));
+        var failure = assertThrows(CodecException.class, () -> PolygonMesh.read(source, 4, 2, 3, 1));
+        assertEquals("$.polys[0][0][1]", failure.diagnostic().path());
         assertEquals(1, a.toJson().getAsJsonArray("normals").size());
     }
 }

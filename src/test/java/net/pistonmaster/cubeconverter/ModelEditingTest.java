@@ -1,5 +1,6 @@
 package net.pistonmaster.cubeconverter;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
@@ -130,5 +131,52 @@ class ModelEditingTest {
         int index = nested.getAsJsonArray("children").get(0).getAsInt();
         assertEquals(7, saved.getAsJsonArray("elements").get(index).getAsJsonObject().getAsJsonArray("from").get(1).getAsInt());
         assertEquals(saved, JavaItemModel.fromJson(saved).toJson());
+    }
+
+    @Test void editingRotationPreservesUnknownFieldsAndExactBoundsWithoutRestoringDeletedFields() {
+        var input = JsonParser.parseString("""
+                {"elements":[{"from":[0.123456789,0,0],"to":[2,2,2],"rotation":{"origin":[9,1,7],
+                 "axis":"y","angle":22.5,"rescale":true,"extra":{"v":1}},
+                 "faces":{"north":{"texture":"#layer0","rotation":90,"tintindex":4}}}]}
+                """).getAsJsonObject();
+        var model = JavaItemModel.fromJson(input);
+        var cube = model.bones().get(0).getCubes().get(0);
+        cube.getRotation().setX(10);
+        cube.getUvMap().getUvRotation().clear();
+        var element = model.toJson().getAsJsonArray("elements").get(0).getAsJsonObject();
+        assertEquals("0.123456789", element.getAsJsonArray("from").get(0).getAsString());
+        var rotation = element.getAsJsonObject("rotation");
+        assertFalse(rotation.has("axis"));
+        assertTrue(rotation.get("rescale").getAsBoolean());
+        assertEquals(1, rotation.getAsJsonObject("extra").get("v").getAsInt());
+        assertEquals(JsonParser.parseString("[9,1,7]"), rotation.get("origin"));
+        var face = element.getAsJsonObject("faces").getAsJsonObject("north");
+        assertFalse(face.has("rotation"));
+        assertEquals(4, face.get("tintindex").getAsInt());
+        rotation.getAsJsonObject("extra").remove("v");
+        assertTrue(input.getAsJsonArray("elements").get(0).getAsJsonObject()
+                .getAsJsonObject("rotation").getAsJsonObject("extra").has("v"));
+    }
+
+    @Test void nestedGroupsRespectDepthLimitAndFirstOwnerForRepeatedReferences() {
+        var input = JsonParser.parseString("""
+                {"elements":[{"faces":{"north":{}}}],"groups":[{"name":"first","children":[-1,8,0]},
+                 {"name":"second","children":[0]}]}
+                """).getAsJsonObject();
+        var model = JavaItemModel.fromJson(input);
+        assertEquals(1, model.bones().get(0).getCubes().size());
+        assertTrue(model.bones().get(1).getCubes().isEmpty());
+
+        var nested = input.getAsJsonArray("groups").get(0).getAsJsonObject();
+        for (int i = 1; i < 128; i++) {
+            var next = new JsonObject();
+            var children = new JsonArray();
+            children.add(next);
+            nested.add("children", children);
+            nested = next;
+        }
+        assertDoesNotThrow(() -> JavaItemModel.fromJson(input));
+        nested.add("children", JsonParser.parseString("[{}]"));
+        assertThrows(IllegalArgumentException.class, () -> JavaItemModel.fromJson(input));
     }
 }

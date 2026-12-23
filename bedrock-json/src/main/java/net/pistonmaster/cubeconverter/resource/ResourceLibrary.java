@@ -1,9 +1,7 @@
 package net.pistonmaster.cubeconverter.resource;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.DecodeContext;
-import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
@@ -12,7 +10,8 @@ import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryPar
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.LegacyGeometry;
 import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,10 +47,32 @@ public final class ResourceLibrary {
     public static final ResourceType<SoundDefinition> SOUNDS = new ResourceType<>("sound_definitions", SoundDefinition.DECODER);
     public static final ResourceType<BlockEntry> BLOCKS = new ResourceType<>("blocks", BlockEntry.DECODER);
 
-    private static final List<ResourceType<?>> SINGLE = List.of(ITEMS, BIOMES, FOG, CULLING, PARTICLES);
+    private static final List<ResourceDocument> SINGLE = List.of(
+            ResourceDocument.single(ITEMS.section), ResourceDocument.single(BIOMES.section),
+            ResourceDocument.single(FOG.section), ResourceDocument.single(CULLING.section),
+            ResourceDocument.single(PARTICLES.section));
+
+    private static final ResourceDocument SOUND_CATALOG = (in, sink) ->
+            soundDefinitions(in.object()).forEach((name, value) -> sink.add(SOUNDS.section, name, value));
+
+    private static final Map<String, ResourceDocument> FILES = Map.of(
+            "sounds/sound_definitions.json", SOUND_CATALOG,
+            "blocks.json", ResourceDocument.blocks(BLOCKS.section),
+            "biomes_client.json", ResourceDocument.named("biomes"),
+            "textures/item_texture.json", ResourceDocument.whole("atlas", "items"),
+            "textures/terrain_texture.json", ResourceDocument.whole("atlas", "terrain"),
+            "sounds.json", ResourceDocument.whole("document", "sounds.json"),
+            "skins.json", ResourceDocument.whole("document", "skins.json"),
+            "manifest.json", ResourceDocument.whole("document", "manifest.json"));
+
+    private static final List<ResourceDocument> SECTIONS = List.of(
+            ResourceDocument.named("animations"), ResourceDocument.named("animation_controllers"),
+            ResourceDocument.named("render_controllers"), ResourceDocument.actor("minecraft:client_entity"),
+            ResourceDocument.actor("minecraft:attachable"), ResourceDocument::geometries);
+
     private record Key(String section, String name) {}
 
-    private final Map<Key, Definition> index = new HashMap<>();
+    private final Map<Key, Definition> index = new LinkedHashMap<>();
 
     public ResourceLibrary(List<Pack> packs) {
         for (var file : ResourceStack.visible(packs)) {
@@ -59,83 +80,58 @@ public final class ResourceLibrary {
         }
     }
 
+    /** Read metadata without forcing sample decoding. Invalid samples remain isolated to their event. */
+    public record SoundEntry(String name, JsonInput input) {
+        public JsonObject source() { return input.object(); }
+
+        public String category() {
+            var category = input.raw("category");
+            return category != null && category.isJsonPrimitive() ? category.getAsString() : null;
+        }
+
+        public SoundDefinition definition() { return SoundDefinition.DECODER.decode(input); }
+    }
+
+    private static JsonInput soundCatalog(JsonInput root) {
+        return root.has(SOUNDS.section) ? root.field(SOUNDS.section) : root;
+    }
+
+    private static final JsonDecoder<JsonObject> SOUND_SOURCE = in ->
+            in.value() instanceof JsonObject value ? value : new JsonObject();
+
+    public static final JsonDecoder<List<SoundEntry>> SOUND_ENTRIES = root -> {
+        var catalog = soundCatalog(root);
+        var entries = new ArrayList<SoundEntry>();
+        for (String name : catalog.object().keySet()) {
+            if (name.equals("format_version")) continue;
+            var input = catalog.field(name);
+            entries.add(new SoundEntry(name, input.withValue(SOUND_SOURCE.decode(input))));
+        }
+        return List.copyOf(entries);
+    };
+
     /** Decode one catalog without assigning a pack priority or copying its values. */
     public static Map<String, JsonObject> soundDefinitions(JsonObject document) {
-        var root = JsonInput.root(document);
-        JsonDecoder<JsonObject> sound = in -> in.value() instanceof JsonObject value ? value : new JsonObject();
-        return sound.members(key -> !key.equals("format_version"))
-                .decode(root.has("sound_definitions") ? root.field("sound_definitions") : root);
+        return SOUND_SOURCE.members(key -> !key.equals("format_version")).decode(soundCatalog(JsonInput.root(document)));
     }
 
     /** Single-definition documents retain format_version for the typed readers. */
     public static String identifier(JsonObject document, String section) {
-        return identifier(document.getAsJsonObject(section));
+        return ResourceDocument.identifier(JsonInput.root(document).field(section));
+    }
+
+    /** Names in discovery order, with the highest priority definition at each key. */
+    public List<String> names(String section) {
+        return index.keySet().stream().filter(key -> key.section.equals(section)).map(Key::name).toList();
     }
 
     private void index(Definition file) {
-        var json = file.value;
-        for (var type : SINGLE) {
-            if (json.get(type.section) instanceof JsonObject value) {
-                var input = new JsonInput(value, file.path + "." + type.section);
-                put(file, type.section, input.field("description").get("identifier", JsonCodecs.STRING), json);
-            }
-        }
-        if (json.has("sound_definitions") || file.path.equals("sounds/sound_definitions.json")) {
-            soundDefinitions(json).forEach((key, value) -> put(file, SOUNDS.section, key, value));
-            return;
-        }
-        switch (file.path) {
-            case "blocks.json" -> {
-                json.entrySet().forEach(entry -> {
-                    if (!entry.getKey().equals("format_version") && entry.getValue() instanceof JsonObject block)
-                        put(file, BLOCKS.section, entry.getKey(), block);
-                });
-                return;
-            }
-            case "biomes_client.json" -> {
-                if (json.get("biomes") instanceof JsonObject biomes)
-                    biomes.entrySet().forEach(entry -> put(file, "biomes", entry.getKey(), entry.getValue().getAsJsonObject()));
-                return;
-            }
-            case "textures/item_texture.json", "textures/terrain_texture.json" -> {
-                put(file, "atlas", file.path.equals("textures/item_texture.json") ? "items" : "terrain", json);
-                return;
-            }
-            case "sounds.json", "skins.json", "manifest.json" -> {
-                put(file, "document", file.path, json);
-                return;
-            }
-        }
-        for (String section : List.of("animations", "animation_controllers", "render_controllers")) {
-            if (json.get(section) instanceof JsonObject definitions)
-                definitions.entrySet().forEach(entry -> put(file, section, entry.getKey(), entry.getValue().getAsJsonObject()));
-        }
-        for (String section : List.of("minecraft:client_entity", "minecraft:attachable")) {
-            if (json.get(section) instanceof JsonObject actor) put(file, section, identifier(actor), actor);
-        }
-        if (json.get("minecraft:geometry") instanceof JsonArray geometries) {
-            for (var geometry : geometries) {
-                var document = new JsonObject();
-                var array = new JsonArray();
-                array.add(geometry);
-                document.add("minecraft:geometry", array);
-                if (json.has("format_version")) document.add("format_version", json.get("format_version"));
-                put(file, GEOMETRIES.section, identifier(geometry.getAsJsonObject()), document);
-            }
-        }
-        for (var entry : json.entrySet()) {
-            String key = entry.getKey();
-            if (!key.startsWith("geometry.")) continue;
-            int separator = key.indexOf(":geometry.");
-            var document = new JsonObject();
-            document.add(key, entry.getValue());
-            if (json.has("format_version")) document.add("format_version", json.get("format_version"));
-            put(file, GEOMETRIES.section, separator < 0 ? key : key.substring(0, separator), document);
-        }
-    }
-
-    private static String identifier(JsonObject object) {
-        return new JsonInput(object, "$").field("description").get("identifier", JsonCodecs.STRING);
+        var input = new JsonInput(file.value, file.path);
+        ResourceDocument.Sink sink = (section, name, value) -> put(file, section, name, value);
+        for (var single : SINGLE) single.read(input, sink);
+        var document = input.has(SOUNDS.section) ? SOUND_CATALOG : FILES.get(file.path);
+        if (document != null) document.read(input, sink);
+        else for (var section : SECTIONS) section.read(input, sink);
     }
 
     private void put(Definition file, String section, String name, JsonObject value) {

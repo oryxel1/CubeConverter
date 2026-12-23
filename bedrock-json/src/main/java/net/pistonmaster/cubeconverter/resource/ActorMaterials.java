@@ -27,7 +27,8 @@ import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.render.MaterialLibrary;
 
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Later documents replace definitions by name. Missing or cyclic parents resolve to null. */
@@ -76,10 +77,10 @@ public final class ActorMaterials {
     }
 
     private static Set<String> flags(JsonInput fields, String key, Set<String> inherited) {
-        var result = fields.has(key) ? new HashSet<>(fields.list(key, JsonCodecs.TEXT)) : new HashSet<>(inherited);
+        var result = new LinkedHashSet<>(fields.get(key, JsonCodecs.TEXT.orderedSet(), inherited));
         result.removeAll(fields.list("-" + key, JsonCodecs.TEXT));
         result.addAll(fields.list("+" + key, JsonCodecs.TEXT));
-        return Set.copyOf(result);
+        return Collections.unmodifiableSet(result);
     }
 
     public record Effective(String vertexShader, String fragmentShader, String depthFunction, Set<String> defines,
