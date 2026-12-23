@@ -16,7 +16,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -222,9 +224,15 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     }
 
     default JsonDecoder<T> validate(Predicate<T> valid, String requirement) {
+        return validateWithContext(null, (context, value) -> valid.test(value), requirement);
+    }
+
+    default <C> JsonDecoder<T> validateWithContext(C parameters, BiPredicate<CodecContext<C>, T> valid,
+                                                    String requirement) {
         return in -> {
             T value = decode(in);
-            if (!valid.test(value)) throw new CodecException(in.path(), requirement + ", found " + value);
+            if (!valid.test(new CodecContext<>(parameters, in), value))
+                throw new CodecException(in.path(), requirement + ", found " + value);
             return value;
         };
     }
@@ -418,12 +426,42 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     }
 
     static <T> JsonDecoder<List<T>> flatten(JsonDecoder<List<T>> group) {
+        return flattenedList(0, Integer.MAX_VALUE, remaining -> group);
+    }
+
+    /** Give each group the remaining budget before allocating or decoding its members. */
+    static <T> JsonDecoder<List<T>> flattenedList(int min, int max, IntFunction<JsonDecoder<List<T>>> group) {
+        var range = new SizeRange(min, max);
         return in -> {
             var values = new ArrayList<T>();
             int size = in.array().size();
-            for (int i = 0; i < size; i++) values.addAll(group.decode(in.index(i)));
+            for (int i = 0; i < size; i++) {
+                var item = in.index(i);
+                int remaining = max - values.size();
+                var next = group.apply(remaining).decode(item);
+                if (next.size() > remaining) throw item.expected("at most " + remaining + " more entries");
+                values.addAll(next);
+            }
+            range.check(values.size(), in.path());
             return Collections.unmodifiableList(values);
         };
+    }
+
+    default JsonDecoder<Map<String, T>> nonEmptyMap(int max) {
+        return members(1, max);
+    }
+
+    default JsonDecoder<Map<String, T>> singleOrMap(Function<String, T> shorthand, int max) {
+        return in -> {
+            if (max < 1) throw in.expected("fewer entries");
+            if (in.value() instanceof JsonObject) return nonEmptyMap(max).decode(in);
+            String key = JsonCodecs.STRING.decode(in);
+            return Map.of(key, shorthand.apply(key));
+        };
+    }
+
+    default <K> JsonDecoder<List<T>> distinctBy(Function<T, K> key) {
+        return keyedBy(key, Duplicate.REJECT).map(values -> List.copyOf(values.values()));
     }
 
     /** Decode recognized component names in declaration order. Unknown components belong to other readers. */
@@ -440,13 +478,7 @@ public interface JsonDecoder<T> extends Decoder<JsonInput, T> {
     }
 
     static <T> JsonDecoder<T> dispatch(String tag, Map<String, ? extends JsonDecoder<? extends T>> cases) {
-        var variants = Map.copyOf(cases);
-        return in -> {
-            var key = in.field(tag);
-            var decoder = variants.get(JsonCodecs.STRING.decode(key));
-            if (decoder == null) throw key.expected("known " + tag);
-            return decoder.decode(in);
-        };
+        return UnionCodec.dispatchedBy(tag, cases, (name, value) -> value);
     }
 
     /** Validate the object even when the constructor reads only optional fields. */

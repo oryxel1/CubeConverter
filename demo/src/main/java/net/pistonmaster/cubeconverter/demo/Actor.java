@@ -8,18 +8,41 @@ import net.pistonmaster.cubeconverter.animation.AnimationEvents;
 import net.pistonmaster.cubeconverter.animation.AnimationGraph;
 import net.pistonmaster.cubeconverter.animation.ControllerPlayback;
 import net.pistonmaster.cubeconverter.animation.Molang;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
+import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
+import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
+import net.pistonmaster.cubeconverter.parser.bedrock.controller.BedrockControllerParser;
 import net.pistonmaster.cubeconverter.parser.bedrock.data.BedrockDataParser;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Each reference owns its own clock, even when two states refer to the same animation. */
 final class Actor extends AnimationGraph<AnimationController, AnimationClip, RuntimeException> {
+    record Resources(Map<String, Supplier<AnimationController>> controllers, Map<String, Supplier<AnimationClip>> clips,
+                     Map<String, Supplier<Boolean>> deferred, List<BedrockRenderController> render, List<JsonObject> materials) {
+        // Decode only referenced definitions. Packs can contain unrelated unsupported animations.
+        private static <T> JsonDecoder<Map<String, Supplier<T>>> definitions(JsonDecoder<T> decoder) {
+            JsonDecoder<Supplier<T>> lazy = in -> () -> decoder.decode(in);
+            return lazy.members();
+        }
+
+        private static final JsonDecoder<Resources> DECODER = JsonDecoder.object(in -> new Resources(
+                in.get("controllers", definitions(AnimationController.decoder(
+                        new AnimationController.Limits(256, 256, 1024, Float.POSITIVE_INFINITY))), Map.of()),
+                in.get("clips", definitions(AnimationClip.decoder(
+                        new AnimationClip.Limits(1024, 4096, 1024, 3600))), Map.of()),
+                in.get("versions", definitions(JsonCodecs.TEXT.map(ActorPlayback::deferredEntry)), Map.of()),
+                BedrockControllerParser.DECODER.decode(in), in.list("materials", value -> value.object())));
+    }
+
     private final Viewer viewer;
-    private final JsonObject resources;
+    private final Resources resources;
     private final BedrockActorData.Scripts scripts;
     private final List<Root> roots = new ArrayList<>();
     private final Molang.Numbers<RuntimeException> engine;
@@ -34,10 +57,10 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         JsonObject doc = resources.getAsJsonObject("actor");
         BedrockActorData data = BedrockDataParser.parseEntity(doc);
         if (data == null) data = BedrockDataParser.parseAttachable(doc);
-        return new Actor(viewer, resources, data);
+        return new Actor(viewer, Resources.DECODER.decode(resources), data);
     }
 
-    private Actor(Viewer viewer, JsonObject resources, BedrockActorData data) {
+    private Actor(Viewer viewer, Resources resources, BedrockActorData data) {
         super(data.resources().animations());
         this.viewer = viewer;
         this.resources = resources;
@@ -54,7 +77,7 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
     }
 
     @Override protected boolean isController(String name) {
-        return resources.getAsJsonObject("controllers").has(name);
+        return resources.controllers.containsKey(name);
     }
 
     @Override protected AnimationController controller(String name) {
@@ -62,16 +85,16 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
             missing.add(name);
             return null;
         }
-        return AnimationController.read(resources.getAsJsonObject("controllers").getAsJsonObject(name), 256, 256);
+        return resources.controllers.get(name).get();
     }
 
     @Override protected AnimationClip clip(String name) {
-        var body = resources.getAsJsonObject("clips").getAsJsonObject(name);
+        var body = resources.clips.get(name);
         if (body == null) {
             missing.add(name);
             return null;
         }
-        return AnimationClip.read(body, 1024, 4096, 1024, 3600);
+        return body.get();
     }
 
     @Override protected Iterable<String> references(AnimationController controller) {
@@ -148,10 +171,10 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
         Player(String id) {
             this.id = id;
             definition = resolvedController(id);
-            deferred = deferredEntry(resources.getAsJsonObject("versions").get(id).getAsString());
+            deferred = resources.deferred.get(id).get();
         }
 
-        @Override protected Layer createState(String name) { return new Layer(id, name, definition.states().get(name)); }
+        @Override protected Layer createState(String name) { return new Layer(name, definition.states().get(name)); }
         @Override protected Viewer.Pose emptyPose() { return viewer.new Pose(); }
         @Override protected void blend(Viewer.Pose out, Viewer.Pose before, Viewer.Pose after, float progress) {
             out.blend(before, after, progress);
@@ -171,9 +194,8 @@ final class Actor extends AnimationGraph<AnimationController, AnimationClip, Run
 
         final AnimationEvents events;
 
-        Layer(String id, String name, AnimationController.State state) {
-            events = AnimationEvents.read(resources.getAsJsonObject("controllers").getAsJsonObject(id)
-                    .getAsJsonObject("states").getAsJsonObject(name), true, 1024, 3600);
+        Layer(String name, AnimationController.State state) {
+            events = state.events();
             this.name = name;
             this.state = state;
             for (var ref : state.animations()) children.add(new Child(Actor.this.name(ref.name(), false)));

@@ -12,6 +12,7 @@ import net.pistonmaster.cubeconverter.util.element.Direction;
 import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
@@ -92,6 +93,21 @@ public final class BedrockCodecs {
     private static final JsonDecoder<Color> HEX = STRING.map(Color::hex);
     public static final JsonCodec<Color> COLOR = JsonCodec.of(CHANNELS::encode, CHANNELS.when(JsonArray.class::isInstance, HEX));
 
+    static final JsonDecoder<Integer> EXACT_INT = JsonDecoder.of(in -> in.required().getAsBigDecimal().intValueExact());
+
+    /** Entity versions accept one to three decimal components and pad missing components with zero. */
+    public static final JsonDecoder<FormatVersion> ENGINE_VERSION = JsonDecoder.of(in -> {
+        var parts = in.value() instanceof JsonArray ? TEXT.list(1, 3).decode(in)
+                : List.of(TEXT.decode(in).split("\\.", -1));
+        if (parts.size() > 3) throw in.expected("up to three version components");
+        int[] values = new int[3];
+        for (int i = 0; i < parts.size(); i++) {
+            if (!parts.get(i).matches("[0-9]{1,9}")) throw in.expected("decimal engine version");
+            values[i] = Integer.parseInt(parts.get(i));
+        }
+        return new FormatVersion(values[0], values[1], values[2]);
+    });
+
     private static final JsonCodec<Integer> PART = INT.nonNegative();
     private static final JsonDecoder<FormatVersion> TRIPLE = PART.listOfSize(3).map(
             parts -> new FormatVersion(parts.get(0), parts.get(1), parts.get(2)));
@@ -102,7 +118,7 @@ public final class BedrockCodecs {
             COMPONENTS.when(JsonObject.class::isInstance, TRIPLE.when(JsonArray.class::isInstance, STRING.map(FormatVersion::parse))));
 
     /** Manifests also accept opaque version strings and suffixes that do not participate in schema selection. */
-    public static final JsonDecoder<String> VERSION = in -> {
+    public static final JsonDecoder<String> PACK_VERSION = in -> {
         if (in.required().isJsonPrimitive()) return STRING.decode(in);
         String version = FORMAT_VERSION.decode(in).toString();
         if (in.value() instanceof JsonObject) {
@@ -111,6 +127,11 @@ public final class BedrockCodecs {
         }
         return version;
     };
+
+    public static final JsonDecoder<String> VERSION = PACK_VERSION;
+    public static final JsonDecoder<String> MIN_ENGINE_VERSION = PACK_VERSION.when(
+            value -> !value.isJsonArray(),
+            PART.list().map(parts -> parts.stream().map(String::valueOf).collect(Collectors.joining("."))));
 
     /** Sound catalogs have their own legacy conversions. Null uses the field's default. */
     public static final JsonDecoder<String> SOUND_STRING = in -> string(in.value());

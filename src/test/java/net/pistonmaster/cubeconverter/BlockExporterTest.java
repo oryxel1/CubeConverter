@@ -9,6 +9,18 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BlockExporterTest {
+    @Test void skippedCubesDoNotShiftMaterialSources() {
+        var model = FittingTest.model();
+        var cubes = model.bones().get(0).getCubes();
+        var first = cubes.values().iterator().next();
+        cubes.put(7, first.clone());
+        first.getUvMap().getUvMap().clear();
+        var block = BlockExporter.export(model, Map.of(), Map.of("trim", "block/gold"));
+        assertEquals(1, block.model().getAsJsonArray("elements").size());
+        assertEquals(7, block.sources().get(0).cube());
+        assertEquals("trim", block.sources().get(0).materials().get(Direction.NORTH));
+    }
+
     @Test void exportsUnscaledBlocksWithStableMaterialSources() {
         var model = FittingTest.model();
         var result = BlockExporter.export(model, Map.of(), Map.of("trim", "block/gold"));

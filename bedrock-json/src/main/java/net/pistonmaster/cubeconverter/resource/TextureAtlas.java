@@ -20,6 +20,7 @@ package net.pistonmaster.cubeconverter.resource;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.Collections;
@@ -34,18 +35,42 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         tiles = Collections.unmodifiableMap(new LinkedHashMap<>(tiles));
     }
 
-    public record Variation(String path, int weight) {
-        public BedrockCodecs.ResourcePath resourcePath() { return new BedrockCodecs.ResourcePath(path); }
+    /** Preserve authored spelling until the caller requests a normalized pack lookup. */
+    public record TexturePath(String value) {
+        public BedrockCodecs.ResourcePath resourcePath() { return new BedrockCodecs.ResourcePath(value); }
     }
 
-    public record Tile(boolean indexed, List<List<Variation>> variants) {
-        public Tile {
-            variants = variants.stream().map(List::copyOf).toList();
+    public record Variation(TexturePath texture, int weight) {
+        public Variation(String path, int weight) { this(new TexturePath(path), weight); }
+        public String path() { return texture.value(); }
+        public BedrockCodecs.ResourcePath resourcePath() { return texture.resourcePath(); }
+    }
+
+    public record Group(List<Variation> choices) {
+        public Group { choices = List.copyOf(choices); }
+    }
+
+    public sealed interface Textures {
+        List<Group> groups();
+
+        record Single(Group group) implements Textures {
+            public List<Group> groups() { return List.of(group); }
         }
 
+        record Indexed(List<Group> groups) implements Textures {
+            public Indexed { groups = List.copyOf(groups); }
+        }
+    }
+
+    public record Tile(Textures textures) {
+        public boolean indexed() { return textures instanceof Textures.Indexed; }
+        public List<List<Variation>> variants() { return textures.groups().stream().map(Group::choices).toList(); }
+
         public List<Variation> choices(int index) {
-            if (index < 0 || variants.isEmpty() || indexed && index >= variants.size()) return List.of();
-            return variants.get(indexed ? index : 0);
+            if (index < 0) return List.of();
+            if (textures instanceof Textures.Single single) return single.group.choices;
+            var groups = textures.groups();
+            return index < groups.size() ? groups.get(index).choices : List.of();
         }
 
         public Variation select(int index, IntUnaryOperator random) {
@@ -59,18 +84,23 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         }
     }
 
-    private static final JsonDecoder<List<Variation>> VARIATION = JsonDecoder.of(in -> {
-        boolean object = in.value() instanceof JsonObject;
-        var path = object ? in.raw("path") : in.value();
-        int weight = object ? in.get("weight", value -> value.value().getAsBigDecimal().intValueExact(), 1) : 1;
-        return path instanceof JsonPrimitive text && text.isString() && weight >= 0
-                ? List.of(new Variation(text.getAsString(), weight)) : List.of();
-    });
-    private static final JsonDecoder<List<Variation>> CHOICES = in ->
-            in.value() instanceof JsonObject && in.raw("variations") instanceof JsonArray
-                    ? in.get("variations", JsonDecoder.flatten(VARIATION)) : VARIATION.decode(in);
-    private static final JsonDecoder<Tile> TILE = in ->
-            new Tile(in.raw("textures") instanceof JsonArray, in.get("textures", CHOICES.singleOrList()));
+    private static final JsonDecoder<TexturePath> PATH = JsonCodecs.STRING.map(TexturePath::new)
+            .when(value -> value instanceof JsonPrimitive text && text.isString(), in -> null);
+
+    private static List<Variation> choice(TexturePath path, int weight) {
+        return path == null || weight < 0 ? List.of() : List.of(new Variation(path, weight));
+    }
+
+    private static final JsonDecoder<List<Variation>> WEIGHTED = JsonDecoder.recordOf(
+            PATH.optional("path"), BedrockCodecs.EXACT_INT.defaulted("weight", 1), TextureAtlas::choice);
+    private static final JsonDecoder<List<Variation>> VARIATION = WEIGHTED
+            .when(JsonObject.class::isInstance, PATH.map(path -> choice(path, 1)));
+    private static final JsonDecoder<Group> GROUP = JsonDecoder.flatten(VARIATION).required("variations")
+            .when(value -> value instanceof JsonObject object && object.get("variations") instanceof JsonArray, VARIATION)
+            .map(Group::new);
+    private static final JsonDecoder<Textures> TEXTURES = GROUP.list().<Textures>map(Textures.Indexed::new)
+            .when(JsonArray.class::isInstance, GROUP.map(Textures.Single::new));
+    private static final JsonDecoder<Tile> TILE = TEXTURES.required("textures").map(Tile::new);
 
     public static final JsonDecoder<TextureAtlas> DECODER = in -> {
         var data = in.objectOrEmpty("texture_data");

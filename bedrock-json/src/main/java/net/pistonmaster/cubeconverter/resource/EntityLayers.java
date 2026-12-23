@@ -19,11 +19,12 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.pistonmaster.cubeconverter.codec.JsonMerge;
+import net.pistonmaster.cubeconverter.codec.MergeSchema;
 
 /** Select the highest compatible definition within each pack, then inherit across packs. */
 public final class EntityLayers {
     private static final String LEGACY_ROOTS = "animation_controllers";
+    private static final MergeSchema<JsonObject> DESCRIPTION = MergeSchema.recursive(EntityLayers::replaceAnimationRoots);
     private final EntityVersions versions;
     private JsonObject resolved;
 
@@ -47,20 +48,12 @@ public final class EntityLayers {
 
     public static int[] engineVersion(final JsonElement element) {
         if (element == null) return new int[3];
-        final String[] parts = element.isJsonArray()
-                ? element.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toArray(String[]::new)
-                : element.getAsString().split("\\.", -1);
-        if (parts.length < 1 || parts.length > 3) throw new IllegalArgumentException("Invalid entity engine version");
-        final int[] version = new int[3];
-        for (int index = 0; index < parts.length; index++) {
-            if (!parts[index].matches("[0-9]{1,9}")) throw new IllegalArgumentException("Invalid entity engine version");
-            version[index] = Integer.parseInt(parts[index]);
-        }
-        return version;
+        var version = BedrockCodecs.ENGINE_VERSION.decode(element);
+        return new int[]{version.major(), version.minor(), version.patch()};
     }
 
     public static JsonObject mergeDescriptions(final JsonObject lower, final JsonObject higher) {
-        return JsonMerge.recursive(lower, higher, EntityLayers::replaceAnimationRoots);
+        return DESCRIPTION.merge(lower, higher);
     }
 
     private static void replaceAnimationRoots(JsonObject merged, JsonObject higher) {

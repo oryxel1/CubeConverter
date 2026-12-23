@@ -24,11 +24,13 @@ package net.pistonmaster.cubeconverter.resource;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
-import net.pistonmaster.cubeconverter.codec.JsonInput;
-import net.pistonmaster.cubeconverter.codec.JsonMerge;
+import net.pistonmaster.cubeconverter.codec.MergeSchema;
+import net.pistonmaster.cubeconverter.codec.MergeSchema.Field;
 import net.pistonmaster.cubeconverter.render.MaterialLibrary;
 
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Later documents replace definitions by name. Missing or cyclic parents resolve to null. */
 public final class ActorMaterials {
@@ -57,20 +59,24 @@ public final class ActorMaterials {
         }
     }
 
+    private static final Field<String> VERTEX = MergeSchema.replace("vertexShader", JsonCodecs.STRING);
+    private static final Field<String> FRAGMENT = MergeSchema.replace("fragmentShader", JsonCodecs.STRING);
+    private static final Field<String> DEPTH = MergeSchema.replace("depthFunc", JsonCodecs.STRING);
+    private static final Field<Set<String>> DEFINES = MergeSchema.flags("defines", JsonCodecs.TEXT);
+    private static final Field<Set<String>> STATES = MergeSchema.flags("states", JsonCodecs.TEXT);
+    private static final Field<String> SOURCE = MergeSchema.replace("blendSrc", JsonCodecs.STRING);
+    private static final Field<String> DESTINATION = MergeSchema.replace("blendDst", JsonCodecs.STRING);
+    private static final Set<String> KNOWN = Stream.<Field<?>>of(VERTEX, FRAGMENT, DEPTH, DEFINES, STATES, SOURCE, DESTINATION)
+            .flatMap(field -> field.names().stream()).collect(Collectors.toSet());
+
     private static Effective apply(JsonObject source, Effective parent) {
-        var fields = JsonInput.root(source);
         try {
-            boolean verified = parent.verifiedFields;
-            for (String key : source.keySet()) {
-                if (!Set.of("vertexShader", "fragmentShader", "defines", "+defines", "-defines",
-                    "states", "+states", "-states", "msaaSupport", "depthFunc", "blendSrc", "blendDst").contains(key)) verified = false;
-            }
-            return new Effective(fields.get("vertexShader", JsonCodecs.STRING, parent.vertexShader),
-                fields.get("fragmentShader", JsonCodecs.STRING, parent.fragmentShader),
-                fields.get("depthFunc", JsonCodecs.STRING, parent.depthFunction),
-                JsonMerge.flags(fields, "defines", JsonCodecs.TEXT, parent.defines),
-                JsonMerge.flags(fields, "states", JsonCodecs.TEXT, parent.states),
-                fields.get("blendSrc", JsonCodecs.STRING, parent.blendSource), fields.get("blendDst", JsonCodecs.STRING, parent.blendDestination), verified);
+            boolean verified = parent.verifiedFields && source.keySet().stream()
+                    .allMatch(key -> key.equals("msaaSupport") || KNOWN.contains(key));
+            return new Effective(VERTEX.read(source, parent.vertexShader), FRAGMENT.read(source, parent.fragmentShader),
+                    DEPTH.read(source, parent.depthFunction), DEFINES.read(source, parent.defines),
+                    STATES.read(source, parent.states), SOURCE.read(source, parent.blendSource),
+                    DESTINATION.read(source, parent.blendDestination), verified);
         } catch (RuntimeException invalid) {
             return null;
         }

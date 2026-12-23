@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
@@ -38,8 +37,7 @@ public final class PackManifestReader {
             Metadata::new);
 
     private static final JsonDecoder<Boolean> FLAG = JsonDecoder.of(in -> in.required().getAsBoolean());
-    private static final JsonCodec<Integer> PART = INT.nonNegative();
-    public static final JsonDecoder<String> VERSION = BedrockCodecs.VERSION;
+    public static final JsonDecoder<String> VERSION = BedrockCodecs.PACK_VERSION;
     private static final JsonDecoder<Id> ID = input -> new Id(input.get("uuid", UUID_VALUE), input.get("version", VERSION));
     private static final JsonDecoder<Module> MODULE = input -> new Module(input.get("type", STRING, null),
             ID.decode(input), input.get("description", STRING, null), input.get("language", STRING, null),
@@ -58,8 +56,8 @@ public final class PackManifestReader {
         public String packScope() { return headerInput().text("pack_scope"); }
         public Boolean allowRandomSeed() { return headerInput().get("allow_random_seed", FLAG, null); }
         public Boolean lockTemplateOptions() { return headerInput().get("lock_template_options", FLAG, null); }
-        public String minimumEngineVersion() { return headerInput().get("min_engine_version", ENGINE_VERSION, null); }
-        public String baseGameVersion() { return headerInput().get("base_game_version", ENGINE_VERSION, null); }
+        public String minimumEngineVersion() { return headerInput().get("min_engine_version", BedrockCodecs.MIN_ENGINE_VERSION, null); }
+        public String baseGameVersion() { return headerInput().get("base_game_version", BedrockCodecs.MIN_ENGINE_VERSION, null); }
         public List<String> capabilities() { return input().list("capabilities", STRING); }
 
         public List<Module> modules() {
@@ -93,12 +91,5 @@ public final class PackManifestReader {
             folders.put(folder, subpack.get("name", TEXT, folder));
         }
         return Collections.unmodifiableMap(folders);
-    }
-
-    private static final JsonDecoder<String> ENGINE_VERSION = VERSION.when(
-            value -> !value.isJsonArray(), PackManifestReader::versionParts);
-
-    private static String versionParts(JsonInput input) {
-        return PART.list().decode(input).stream().map(String::valueOf).collect(Collectors.joining("."));
     }
 }

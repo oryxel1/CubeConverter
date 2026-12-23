@@ -3,13 +3,13 @@ package net.pistonmaster.cubeconverter.codec;
 import com.google.gson.JsonObject;
 
 import java.util.List;
-import java.util.Set;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Canonical names take precedence. Only the canonical name is written. */
-public final class JsonField<T, V> implements JsonEncoder.Field<T> {
+public final class JsonField<T, V> implements MapCodec<T, V> {
     private final String name;
     private final JsonCodec<V> codec;
     private final Function<T, V> getter;
@@ -34,8 +34,13 @@ public final class JsonField<T, V> implements JsonEncoder.Field<T> {
     }
 
     /** Decode a fragment against the enclosing object and merge its fields on output. */
-    public static <T, V> JsonField<T, V> inline(JsonCodec<V> codec, Function<T, V> getter) {
-        return new JsonField<>(null, codec, getter, null, false, List.of(), false);
+    public static <T, V> MapCodec<T, V> inline(ObjectCodec<V> codec, Function<T, V> getter) {
+        var writer = codec.inline(getter);
+        return new MapCodec<>() {
+            public V read(JsonInput input) { return codec.decode(input); }
+            public void collectNames(Set<String> names) { names.addAll(codec.ownedFields()); }
+            public void write(JsonObject target, String path, T owner) { writer.write(target, path, owner); }
+        };
     }
 
     public JsonField<T, V> aliases(String... names) {
@@ -59,16 +64,12 @@ public final class JsonField<T, V> implements JsonEncoder.Field<T> {
         return new JsonField<>(name, codec, getter, fallback, omitDefault, aliases, true);
     }
 
-    void collectNames(Set<String> names) {
-        if (name == null) names.addAll(codec.ownedFields());
-        else {
-            names.add(name);
-            names.addAll(aliases);
-        }
+    public void collectNames(Set<String> names) {
+        names.add(name);
+        names.addAll(aliases);
     }
 
-    V read(JsonInput input) {
-        if (name == null) return codec.decode(input);
+    public V read(JsonInput input) {
         String key = name;
         if (!input.has(key)) {
             for (String alias : aliases) if (input.has(alias)) {
@@ -92,10 +93,6 @@ public final class JsonField<T, V> implements JsonEncoder.Field<T> {
 
     @Override
     public void write(JsonObject target, String path, T owner) {
-        if (name == null) {
-            codec.inline(getter).write(target, path, owner);
-            return;
-        }
         V value = getter.apply(owner);
         if (omitDefault && Objects.equals(value, fallback.get())) return;
         codec.encode(new JsonOutput(element -> target.add(name, element), path + "." + name), value);
