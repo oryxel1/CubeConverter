@@ -30,7 +30,14 @@ public record AnimationController(String initial, Map<String, State> states) imp
 
     public record State(List<Reference> animations, List<Transition> transitions, Map<String, Variable> variables,
                         List<String> entry, List<String> exit, float blend, boolean shortestPath,
-                        AnimationEvents events) implements ControllerPlayback.State {}
+                        AnimationEvents events) implements ControllerPlayback.State {
+        /** States constructed through the 2.0 API have no authored effects. */
+        public State(List<Reference> animations, List<Transition> transitions, Map<String, Variable> variables,
+                     List<String> entry, List<String> exit, float blend, boolean shortestPath) {
+            this(animations, transitions, variables, entry, exit, blend, shortestPath,
+                    new AnimationEvents(List.of(), List.of(), List.of()));
+        }
+    }
 
     /** State and per-state reference limits. Each event category has its own budget. */
     public record Limits(int states, int references, int events, float seconds) {

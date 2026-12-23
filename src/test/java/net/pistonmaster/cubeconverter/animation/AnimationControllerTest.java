@@ -4,9 +4,22 @@ import com.google.gson.JsonParser;
 import net.pistonmaster.cubeconverter.codec.CodecException;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class AnimationControllerTest {
+    @Test
+    void programmaticStatesMatchDecodedStatesWithoutEffects() {
+        var state = new AnimationController.State(List.of(), List.of(), Map.of(), List.of("v.x=1;"),
+                List.of(), 0.5F, true);
+        var source = JsonParser.parseString("""
+                {"states":{"idle":{"on_entry":"v.x=1;","blend_transition":0.5,"blend_via_shortest_path":true}}}
+                """);
+        assertEquals(state, AnimationController.decoder(1, 0).decode(source).states().get("idle"));
+    }
+
     @Test
     void groupsShareTheReferenceBudgetAndEventsHaveIndependentLimits() {
         var source = JsonParser.parseString("""
