@@ -6,10 +6,26 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class BoneTransforms {
     private BoneTransforms() {}
+
+    public record NamedAttachment(String bone, Attachment attachment) {}
+
+    /** Resolve each locator in its owning bone's local space. Ambiguous names cannot be bound. */
+    public static Map<String, NamedAttachment> locators(Iterable<Bone> bones, boolean modern) {
+        var result = new LinkedHashMap<String, NamedAttachment>();
+        for (var bone : bones) {
+            bone.getGeometry().locators().forEach((name, locator) -> {
+                var value = new NamedAttachment(bone.getName(), resolve(bone.getPivot(), locator, modern));
+                if (result.putIfAbsent(name, value) != null)
+                    throw new IllegalArgumentException("Duplicate model locator: " + name);
+            });
+        }
+        return Map.copyOf(result);
+    }
 
     /** Java export space (reflected X). Missing parents end a chain. */
     public static Matrix4d javaPose(Bone start, final Map<String, Bone> bones) {

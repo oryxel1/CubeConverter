@@ -73,9 +73,18 @@ or pass `view.source()` to `BedrockPackIO.write` to preserve the other variants.
 For untrusted archives, `PackArchive(bytes, maxExpandedBytes)` checks declared sizes before reading entries.
 Call `materialize()` to validate all entries before accepting the archive.
 
+Use `DirectoryFiles` for unpacked files. Pass the layers to `PackResources` in order of increasing priority.
+Call `terrainTextures().find(name)` to inspect the winning tile, its pack, path and format version.
+Use `animations().bind(actor)` to resolve clip and controller aliases. Call `resolve(alias, false)` on the
+graph for each animation root you need. The host owns playback state, queries and rendering.
+
+Add `image-io` to either distribution on a JVM with `java.desktop`. Supply a pixel limit to `PackImage`.
+Call `image()` to decode a PNG, JPEG or TGA, or `png(false)` to pass through an existing PNG.
+
 Use `json-ui` or `vv-json-ui` for JSON UI declarations. Read the paths from `UiDefinitions.paths`,
 then add the documents in load order. Call `templates().resolve("namespace.control")` to get an editable
-copy with inheritance and modifications applied. Your application supplies bindings and renders the result.
+copy with inheritance and modifications applied. Use `UiBindings` to resolve variables and collection bindings and `UiExpressions`
+to evaluate conditions. Your application supplies values and renders the result.
 
 ### Modules
 

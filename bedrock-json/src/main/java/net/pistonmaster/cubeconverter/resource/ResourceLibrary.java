@@ -67,11 +67,11 @@ public final class ResourceLibrary {
             (in, library, id) -> BlockEntry.DECODER.decode(in));
 
     public static ResourceSchema<AnimationClip> clips(AnimationClip.Limits limits) {
-        return ResourceSchema.named("animations", AnimationClip.decoder(limits));
+        return ResourceIndex.Type.named("animations/", "animations", AnimationClip.decoder(limits)).schema();
     }
 
     public static ResourceSchema<AnimationController> controllers(AnimationController.Limits limits) {
-        return ResourceSchema.named("animation_controllers", AnimationController.decoder(limits));
+        return ResourceIndex.Type.named("animation_controllers/", "animation_controllers", AnimationController.decoder(limits)).schema();
     }
 
     private static final List<ResourceSchema<?>> SINGLE = List.of(ITEMS, BIOMES, FOG, CULLING, PARTICLES);

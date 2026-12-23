@@ -48,6 +48,20 @@ public record SkinPack(String localizationName, String name, List<Skin> skins) {
         skins = List.copyOf(skins);
     }
 
+    /** Require a single directory containing both the manifest and the skin catalog. */
+    public static String root(PackFiles<?> files) {
+        String found = null;
+        for (String path : files.files()) {
+            if (!path.equals("manifest.json") && !path.endsWith("/manifest.json")) continue;
+            String root = path.substring(0, path.length() - "manifest.json".length());
+            if (!files.contains(root + "skins.json")) continue;
+            if (found != null) throw new IllegalArgumentException("Ambiguous skin pack");
+            found = root;
+        }
+        if (found == null) throw new IllegalArgumentException("Missing skin pack manifest or skins.json");
+        return found;
+    }
+
     public static boolean matches(JsonObject manifest) {
         if (!(manifest.get("modules") instanceof JsonArray modules)) return false;
         for (var module : modules)

@@ -18,6 +18,7 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.ActorRenderContext;
 import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.pistonmaster.cubeconverter.molang.MoLangEngine;
@@ -213,5 +214,60 @@ class PackResourcesTest {
     void roundTripsPackKeysWithUnderscoresInTheVersion() {
         String key = "12345678-1234-1234-1234-123456789abc_1.2.3_test";
         assertEquals(key, PackManifest.Id.parse(key).toString());
+    }
+
+    @Test
+    void defersValueErrorsAndReportsTheWinningLayer() {
+        var base = PackFiles.of(Map.of("samples/root.json", bytes("""
+                {"format_version":"1.0", "entries":{"one":{"value":4},"two":{"value":2}}}
+                """)));
+        var overlay = PackFiles.of(Map.of("samples/top.json", bytes("""
+                {"format_version":"1.1", "entries":{"one":{},"two":{"value":5}}}
+                """)));
+        var packs = resources(base, overlay);
+        var type = ResourceIndex.Type.<Integer>named("samples/", "entries", in -> in.get("value", JsonCodecs.INT));
+        var index = packs.index(type);
+        assertEquals(5, index.get("two"));
+        assertTrue(problems.isEmpty());
+        var first = index.find("one").orElseThrow();
+        assertEquals(4, first.value());
+        assertEquals("1.0", first.source().formatVersion());
+        assertEquals("layer0", first.source().layer().name());
+        assertEquals("samples/top.json", problems.get(0).path());
+        assertEquals(4, packs.index(type).get("one"));
+        assertEquals(1, problems.size());
+    }
+
+    @Test
+    void bindsAnAnimationAliasWithoutDecodingUnusedClips() {
+        var packs = resources(PackFiles.of(Map.of("animations/test.json", bytes("""
+                {"animations":{"animation.walk":{"loop":true},"animation.bad":{"bones":false}}}
+                """))));
+        var graph = packs.animations().bind(Map.of("walk", "animation.walk"));
+        assertTrue(graph.resolve("walk", false));
+        assertNotNull(graph.resolvedClip("animation.walk"));
+        assertTrue(problems.isEmpty());
+    }
+
+    @Test
+    void selectsFilesByLayerBeforeFormatAndPreservesTheOriginalPath() {
+        var packs = resources(PackFiles.of(Map.of("sounds/test.fsb", bytes("base"), "font/glyph_AF.png", bytes("old"))),
+                PackFiles.of(Map.of("sounds/test.ogg", bytes("top"), "font/glyph_af.png", bytes("new"))));
+        var extensions = List.of("fsb", "ogg");
+        assertEquals("sounds/test.ogg", packs.soundFile("sounds/test", extensions).path());
+        assertEquals("sounds/test.fsb", packs.soundFile("sounds/test", extensions, layer -> layer.name().equals("layer0")).path());
+        assertEquals("font/glyph_af.png", packs.glyphPages().get(175).path());
+    }
+
+    @Test
+    void requiresAnUnambiguousSkinPackPairAndSubstitutesLiteralArgumentsOnce() {
+        var files = new LinkedHashMap<String, byte[]>();
+        files.put("wrapped/manifest.json", bytes("{}"));
+        files.put("wrapped/skins.json", bytes("{}"));
+        assertEquals("wrapped/", SkinPack.root(PackFiles.of(files)));
+        files.put("manifest.json", bytes("{}"));
+        files.put("skins.json", bytes("{}"));
+        assertThrows(IllegalArgumentException.class, () -> SkinPack.root(PackFiles.of(files)));
+        assertEquals("B %d B %%3", LanguageTable.format("%%2 %s %d %%3", List.of("%d", "B")));
     }
 }

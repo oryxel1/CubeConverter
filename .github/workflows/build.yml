@@ -30,6 +30,7 @@ jobs:
           path: |
             build/libs/*.jar
             vv-json/build/libs/*.jar
+            image-io/build/libs/*.jar
             pack-io/build/libs/*.jar
             vv-pack-io/build/libs/*.jar
             json-ui/build/libs/*.jar

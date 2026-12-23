@@ -1,7 +1,5 @@
 package net.pistonmaster.cubeconverter.resource;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
@@ -55,26 +53,9 @@ public interface ResourceDocument {
     }
 
     static void geometries(JsonInput root, Sink sink) {
-        String section = "minecraft:geometry";
-        if (root.raw(section) instanceof JsonArray) {
-            var models = JsonCodecs.INPUT.keyedBy(ResourceDocument::identifier, JsonDecoder.Duplicate.LAST);
-            root.get(section, models).forEach((id, model) -> {
-                var array = new JsonArray(1);
-                array.add(model.value());
-                sink.add("geometry", id, versioned(root, section, array));
-            });
+        var document = root.object();
+        for (var source : GeometrySource.discover(document)) {
+            sink.add("geometry", source.identifier(), source.select(document));
         }
-        for (String key : root.object().keySet()) {
-            if (!key.startsWith("geometry.")) continue;
-            String name = root.key(key, BedrockCodecs.GEOMETRY_KEY).name();
-            sink.add("geometry", name, versioned(root, key, root.raw(key)));
-        }
-    }
-
-    private static JsonObject versioned(JsonInput root, String key, JsonElement value) {
-        var document = new JsonObject();
-        document.add(key, value);
-        if (root.has("format_version")) document.add("format_version", root.raw("format_version"));
-        return document;
     }
 }

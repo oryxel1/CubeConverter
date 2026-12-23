@@ -18,9 +18,14 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
+import net.pistonmaster.cubeconverter.animation.AnimationClip;
+import net.pistonmaster.cubeconverter.animation.AnimationController;
+import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
+import net.pistonmaster.cubeconverter.data.bedrock.controller.ModelBindings;
+import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
-import net.pistonmaster.cubeconverter.codec.JsonInput;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockAttachableData;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityData;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.BedrockRenderController;
@@ -31,6 +36,7 @@ import net.pistonmaster.cubeconverter.parser.bedrock.data.impl.BedrockEntityPars
 import net.pistonmaster.cubeconverter.parser.bedrock.geometry.BedrockGeometryParser;
 import net.pistonmaster.cubeconverter.util.GsonUtil;
 
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -39,9 +45,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -90,11 +98,156 @@ public final class PackResources {
     private final Supplier<Map<String, FogSettings>> fogs = lazy(() -> definitions("fogs/", FogSettings.DECODER, FogSettings::identifier));
     private final Supplier<Map<String, BlockEntry>> blocks = lazy(this::loadBlocks);
     private final Supplier<Map<String, TextureAtlas.Tile>> itemTextures = lazy(this::loadItemTextures);
+    private final Supplier<ResourceIndex<ParticleDefinition>> particleDefinitions = lazy(this::loadParticleDefinitions);
     private final Supplier<Map<String, JsonObject>> particles = lazy(this::loadParticles);
     private final Supplier<Map<String, BedrockRenderController>> controllers = lazy(this::loadControllers);
     private final Supplier<Map<String, BedrockAttachableData>> attachables = lazy(this::loadAttachables);
     private final Supplier<Entities> entities = lazy(this::loadEntities);
     private final Supplier<Geometry> geometry = lazy(this::loadGeometry);
+    private final Supplier<Map<String, BedrockGeometryModel>> entityModels = lazy(() -> geometry.get().entities.values());
+    private final Supplier<Map<String, BedrockGeometryModel>> models = lazy(() -> geometry.get().all.values());
+    private final Supplier<ResourceIndex<TextureAtlas.Tile>> terrain = lazy(this::loadTerrain);
+    private final Supplier<Map<FlipbookKey, Flipbook>> flipbooks = lazy(this::loadFlipbooks);
+    private final Supplier<List<LegacyBiomes>> legacy = lazy(this::loadLegacy);
+    private final Supplier<Map<Integer, Texture>> glyphs = lazy(this::loadGlyphs);
+    private final Map<ResourceIndex.Type<?>, ResourceIndex<?>> indexes = new ConcurrentHashMap<>();
+    private final Supplier<PackAnimations> animations = lazy(() -> animations(
+            new AnimationClip.Limits(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Float.MAX_VALUE),
+            new AnimationController.Limits(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Float.MAX_VALUE)));
+
+    public record FlipbookKey(String tile, int atlasIndex, int variant) {}
+    public record LegacyBiomes(Layer layer, Map<String, ClientBiome.Legacy> biomes) {}
+    public record BoundModel(ModelBindings.Binding binding, BedrockGeometryModel model, String texture) {}
+
+    public ResourceIndex<TextureAtlas.Tile> terrainTextures() { return terrain.get(); }
+    public Map<FlipbookKey, Flipbook> flipbooks() { return flipbooks.get(); }
+    public List<LegacyBiomes> legacyBiomes() { return legacy.get(); }
+    public Map<Integer, Texture> glyphPages() { return glyphs.get(); }
+    public PackAnimations animations() { return animations.get(); }
+
+    public PackAnimations animations(AnimationClip.Limits clips, AnimationController.Limits controllers) {
+        return new PackAnimations(index(ResourceIndex.Type.named("animations/", "animations", AnimationClip.decoder(clips))),
+                index(ResourceIndex.Type.named("animation_controllers/", "animation_controllers", AnimationController.decoder(controllers))));
+    }
+
+    /** Index the matching documents once per type. Each winning value is decoded at first lookup. */
+    @SuppressWarnings("unchecked")
+    public <T> ResourceIndex<T> index(ResourceIndex.Type<T> type) {
+        return (ResourceIndex<T>) indexes.computeIfAbsent(type, ignored -> {
+            var result = new ResourceIndex<T>(report);
+            scan(type.directory(), file -> {
+                var document = file.json();
+                result.index(type, source(file, document), document);
+            });
+            return result;
+        });
+    }
+
+    private static ResourceIndex.Source source(File file, JsonObject document) {
+        var version = document.get("format_version");
+        return new ResourceIndex.Source(file.pack, file.path,
+                version instanceof JsonPrimitive primitive ? primitive.getAsString() : null);
+    }
+
+    /** Resolve alias pairs chosen by the caller, preserving their order and original model keys. */
+    public List<BoundModel> bind(BedrockActorData actor, Iterable<ModelBindings.Binding> bindings) {
+        var result = new ArrayList<BoundModel>();
+        for (var pair : bindings) {
+            var geometry = actor.resources().geometries().get(pair.geometry());
+            var texture = actor.resources().textures().get(pair.texture());
+            if (geometry == null || texture == null) continue;
+            var model = entityModel(geometry);
+            if (model != null) result.add(new BoundModel(pair, model, texture));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Pair geometry and texture aliases by name for exports without controller evaluation. */
+    public List<BoundModel> matchingModels(BedrockActorData actor) {
+        return bind(actor, actor.resources().geometries().keySet().stream()
+                .map(name -> new ModelBindings.Binding(name, name)).toList());
+    }
+
+    public List<BoundModel> bind(BedrockActorData actor) {
+        return bind(actor, ModelBindings.collect(actor, renderControllers()::get));
+    }
+
+    private ResourceIndex<TextureAtlas.Tile> loadTerrain() {
+        var result = new ResourceIndex<TextureAtlas.Tile>(report);
+        catalog("textures/terrain_texture.json", file -> {
+            var document = file.json();
+            var source = source(file, document);
+            TextureAtlas.read(document).tiles().forEach((name, tile) -> {
+                if (tile.path(0) != null) result.add(name, source, () -> tile);
+            });
+        });
+        return result;
+    }
+
+    private Map<FlipbookKey, Flipbook> loadFlipbooks() {
+        var result = new LinkedHashMap<FlipbookKey, Flipbook>();
+        catalog("textures/flipbook_textures.json", file -> {
+            var entries = GsonUtil.getGson().fromJson(file.text(), JsonArray.class);
+            for (var entry : entries) read(file, () -> {
+                var tile = Flipbook.read(entry.getAsJsonObject());
+                result.put(new FlipbookKey(tile.tile(), tile.atlasIndex(), tile.variant()), tile);
+            });
+        });
+        return Collections.unmodifiableMap(result);
+    }
+
+    /** Apply authored fog inheritance in layer order. Hosts decide which legacy layers participate. */
+    public Map<String, List<String>> legacyFog(Predicate<Layer> include) {
+        var result = new LinkedHashMap<String, List<String>>();
+        for (var layer : legacyBiomes()) {
+            if (!include.test(layer.layer)) continue;
+            read(new File(layer.layer, "biomes_client.json"), () -> {
+                var defaults = layer.biomes.get("default");
+                if (defaults != null && defaults.removePriorFog()) result.clear();
+                layer.biomes.forEach((id, biome) -> {
+                    if (biome.fogIdentifier() == null) return;
+                    String name = id.equals("default") ? id : key(id);
+                    var fog = new ArrayList<String>();
+                    if (biome.inheritFog()) fog.addAll(result.getOrDefault(name, List.of()));
+                    fog.add(key(biome.fogIdentifier()));
+                    result.put(name, List.copyOf(fog));
+                });
+            });
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private List<LegacyBiomes> loadLegacy() {
+        var result = new ArrayList<LegacyBiomes>();
+        catalog("biomes_client.json", file -> result.add(new LegacyBiomes(file.pack, ClientBiome.legacy(file.json()))));
+        return List.copyOf(result);
+    }
+
+    private Map<Integer, Texture> loadGlyphs() {
+        var pages = new LinkedHashMap<Integer, Texture>();
+        for (var layer : layers) {
+            for (var path : layer.files.files("font/", ".png"))
+                BitmapFont.glyphPage(path).ifPresent(page -> pages.put(page, new Texture(layer, path)));
+        }
+        return Collections.unmodifiableMap(pages);
+    }
+
+    /** Search each layer in the host's format order. The empty extension denotes an exact path. */
+    public SoundFile soundFile(String name, List<String> extensions) {
+        return soundFile(name, extensions, layer -> true);
+    }
+
+    public SoundFile soundFile(String name, List<String> extensions, Predicate<Layer> include) {
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            var layer = layers.get(i);
+            if (!include.test(layer)) continue;
+            for (var extension : extensions) {
+                String path = extension.isEmpty() ? name : name + "." + extension;
+                if (layer.files.contains(path)) return new SoundFile(layer, path);
+            }
+        }
+        return null;
+    }
 
     public List<MaterialDocument> materialDocuments() { return materialDocuments.get(); }
     public ActorMaterials materials() { return materials.get(); }
@@ -122,6 +275,8 @@ public final class PackResources {
 
     public PackSounds sounds() { return sounds.get(); }
 
+    public LanguageTable language(String locale) { return new LanguageTable(translations(locale)); }
+
     public Map<String, String> translations(String locale) {
         return translations.computeIfAbsent(locale, name -> LanguageFile.merge(layers, layer -> {
             String path = "texts/" + name + ".lang";
@@ -133,6 +288,10 @@ public final class PackResources {
             }
             return Map.of();
         }));
+    }
+
+    public record SoundFile(Layer layer, String path) {
+        public byte[] bytes() { return layer.files.get(path); }
     }
 
     public record Texture(Layer layer, String path) {
@@ -162,8 +321,11 @@ public final class PackResources {
     public Map<String, BedrockRenderController> renderControllers() { return controllers.get(); }
     public Map<String, BedrockAttachableData> attachables() { return attachables.get(); }
     public Map<String, BedrockEntityData> entities() { return entities.get().data; }
-    public Map<String, BedrockGeometryModel> entityModels() { return geometry.get().entities; }
-    public Map<String, BedrockGeometryModel> models() { return geometry.get().all; }
+    public Map<String, BedrockGeometryModel> entityModels() { return entityModels.get(); }
+    public Map<String, BedrockGeometryModel> models() { return models.get(); }
+
+    public BedrockGeometryModel entityModel(String name) { return geometry.get().entities.get(name); }
+    public BedrockGeometryModel model(String name) { return geometry.get().all.get(name); }
 
     public Optional<TextureAtlas.Tile> itemIcon(String identifier, String variant) {
         var item = items().get(key(identifier));
@@ -280,20 +442,33 @@ public final class PackResources {
         return Collections.unmodifiableMap(result);
     }
 
+    public ResourceIndex<ParticleDefinition> particleDefinitions() { return particleDefinitions.get(); }
+
+    private ResourceIndex<ParticleDefinition> loadParticleDefinitions() {
+        var result = new ResourceIndex<ParticleDefinition>(report);
+        eachParticle((file, document) -> {
+            var name = key(ResourceLibrary.identifier(document, "particle_effect"));
+            result.add(name, source(file, document), () -> ParticleDefinition.DECODER.decode(document, file.path));
+        });
+        return result;
+    }
+
     private Map<String, JsonObject> loadParticles() {
         var result = new LinkedHashMap<String, JsonObject>();
+        eachParticle((file, document) -> result.put(key(ResourceLibrary.identifier(document, "particle_effect")),
+                document.getAsJsonObject("particle_effect")));
+        return Collections.unmodifiableMap(result);
+    }
+
+    private void eachParticle(BiConsumer<File, JsonObject> action) {
         for (var files : documents.get()) {
             for (var directory : List.of("particles/", "__brarchive/particles/")) {
                 for (var file : files) {
                     if (!file.path.startsWith(directory)) continue;
-                    read(file, () -> {
-                        var document = file.json();
-                        result.put(key(ResourceLibrary.identifier(document, "particle_effect")), document.getAsJsonObject("particle_effect"));
-                    });
+                    read(file, () -> action.accept(file, file.json()));
                 }
             }
         }
-        return Collections.unmodifiableMap(result);
     }
 
     private Map<String, BedrockRenderController> loadControllers() {
@@ -363,34 +538,55 @@ public final class PackResources {
         return new Entities(Collections.unmodifiableMap(data), descriptions);
     }
 
-    private record Geometry(Map<String, BedrockGeometryModel> entities, Map<String, BedrockGeometryModel> all) {}
-    private record Model(File file, String name, JsonObject document) {}
+    private record Geometry(ResourceIndex<BedrockGeometryModel> entities, ResourceIndex<BedrockGeometryModel> all) {}
+
+    private record Model(GeometryFile file, GeometrySource pointer, ResourceIndex.Source source) {
+        JsonObject document() { return pointer.select(file.read()); }
+    }
+
+    /** Multiple geometries in the same file share a parse without pinning its entire tree. */
+    private static final class GeometryFile {
+        private final File file;
+        private WeakReference<JsonObject> last = new WeakReference<>(null);
+
+        GeometryFile(File file) { this.file = file; }
+
+        synchronized JsonObject read() {
+            var document = last.get();
+            if (document == null) {
+                document = BedrockGeometryParser.document(file.text());
+                last = new WeakReference<>(document);
+            }
+            return document;
+        }
+    }
 
     private Geometry loadGeometry() {
-        var parents = new LinkedHashMap<String, JsonObject>();
+        var parents = new LinkedHashMap<String, Model>();
         var sources = new ArrayList<Model>();
         scan("models/", file -> {
-            var document = BedrockGeometryParser.document(file.text());
-            ResourceDocument.geometries(JsonInput.root(document), (section, name, model) -> {
-                // A legacy bind pose can be referenced from another file even when a modern copy also exists.
-                var previous = parents.get(name);
-                if (previous == null || previous.has("minecraft:geometry") || !model.has("minecraft:geometry")) {
-                    parents.put(name, model);
-                }
-                sources.add(new Model(file, name, model));
-            });
+            var geometry = new GeometryFile(file);
+            var document = geometry.read();
+            var origin = source(file, document);
+            for (var pointer : GeometrySource.discover(document)) {
+                var model = new Model(geometry, pointer, origin);
+                var previous = parents.get(pointer.identifier());
+                if (previous == null || previous.pointer.modern() || !pointer.modern()) parents.put(pointer.identifier(), model);
+                sources.add(model);
+            }
         });
-        var entities = new LinkedHashMap<String, BedrockGeometryModel>();
-        var all = new LinkedHashMap<String, BedrockGeometryModel>();
-        for (var source : sources) {
-            if (source.document.has("minecraft:geometry") && !parents.get(source.name).has("minecraft:geometry")) continue;
-            read(source.file, () -> {
-                for (var model : BedrockGeometryParser.parse(source.document, parents::get)) {
-                    all.put(model.identifier(), model);
-                    if (source.file.path.startsWith("models/entity/")) entities.put(model.identifier(), model);
-                }
-            });
+        var entities = new ResourceIndex<BedrockGeometryModel>(report);
+        var all = new ResourceIndex<BedrockGeometryModel>(report);
+        for (var model : sources) {
+            String name = model.pointer.identifier();
+            if (model.pointer.modern() && !parents.get(name).pointer.modern()) continue;
+            var read = lazy(() -> BedrockGeometryParser.parse(model.document(), id -> {
+                var parent = parents.get(id);
+                return parent == null ? null : parent.document();
+            }).stream().filter(value -> name.equals(value.identifier())).findFirst().orElse(null));
+            all.add(name, model.source, read);
+            if (model.source.path().startsWith("models/entity/")) entities.add(name, model.source, read);
         }
-        return new Geometry(Collections.unmodifiableMap(entities), Collections.unmodifiableMap(all));
+        return new Geometry(entities, all);
     }
 }

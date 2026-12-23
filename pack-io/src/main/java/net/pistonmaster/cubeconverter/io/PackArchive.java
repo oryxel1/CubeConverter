@@ -25,8 +25,10 @@ import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashSet;
+import java.util.function.Predicate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,7 +38,7 @@ import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 import java.util.zip.ZipException;
 
-/** An in-memory ZIP with a writable overlay. Reads inflate each requested entry at most once. */
+/** A ZIP with a writable overlay. Reads inflate each requested entry at most once. */
 public final class PackArchive implements PackFiles<byte[]>, AutoCloseable {
     private final ZipFile zip;
     private final Map<String, ZipArchiveEntry> entries = new LinkedHashMap<>();
@@ -48,17 +50,42 @@ public final class PackArchive implements PackFiles<byte[]>, AutoCloseable {
     }
 
     public PackArchive(byte[] bytes, long maxExpandedBytes) throws IOException {
-        if (maxExpandedBytes < 0) throw new IllegalArgumentException("Negative expansion limit");
-        var channel = new SeekableInMemoryByteChannel(bytes.clone());
-        zip = ZipFile.builder().setSeekableByteChannel(channel).get();
+        this(ZipFile.builder().setSeekableByteChannel(new SeekableInMemoryByteChannel(bytes.clone())).get(),
+                maxExpandedBytes, Integer.MAX_VALUE, null);
+    }
+
+    /** File-backed input. Validate every original entry name, including directories, before reading data. */
+    public PackArchive(Path path, long maxExpandedBytes, int maxEntries, Predicate<String> accept) throws IOException {
+        this(open(path, accept), maxExpandedBytes, maxEntries, accept);
+    }
+
+    private static ZipFile open(Path path, Predicate<String> accept) throws IOException {
+        Objects.requireNonNull(accept);
+        return ZipFile.builder().setPath(path).get();
+    }
+
+    private PackArchive(ZipFile archive, long maxExpandedBytes, int maxEntries, Predicate<String> accept) throws IOException {
+        zip = archive;
         try {
+            if (maxExpandedBytes < 0 || maxEntries < 0) throw new IllegalArgumentException("Negative archive limit");
             long remaining = maxExpandedBytes;
-            for (var entry : Collections.list(zip.getEntriesInPhysicalOrder())) {
-                if (entry.isDirectory()) continue;
+            var names = new HashSet<String>();
+            var enumeration = zip.getEntriesInPhysicalOrder();
+            while (enumeration.hasMoreElements()) {
+                var entry = enumeration.nextElement();
+                if (maxEntries-- == 0) throw new ZipException("Too many archive entries");
+                if (accept != null) {
+                    String name = entry.getName();
+                    String path = entry.isDirectory() && name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+                    if (!accept.test(path) || !names.add(PackLayout.normalize(name)))
+                        throw new ZipException("Invalid or duplicate archive path");
+                }
+                if (entry.isDirectory() && accept == null) continue;
                 if (entry.getSize() < 0 || entry.getSize() > Integer.MAX_VALUE - 8)
                     throw new ZipException("ZIP entry size is unknown or exceeds the array limit");
                 if (entry.getSize() > remaining) throw new ZipException("ZIP entries expand beyond the archive size limit");
                 remaining -= entry.getSize();
+                if (entry.isDirectory()) continue;
                 var previous = entries.put(PackLayout.normalize(entry.getName()), entry);
                 if (previous != null) shadowed.add(previous);
             }
