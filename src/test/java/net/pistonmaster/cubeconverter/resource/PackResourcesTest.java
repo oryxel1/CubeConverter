@@ -165,6 +165,22 @@ class PackResourcesTest {
     }
 
     @Test
+    void numericIconValuesDoNotResolveStringAtlasKeys() {
+        var packs = resources(PackFiles.of(Map.of(
+                "items/brick.json", bytes("""
+                    {"minecraft:item":{"description":{"identifier":"brick"},"components":{"minecraft:icon":42}}}
+                    """),
+                "items/feather.json", bytes("""
+                    {"minecraft:item":{"description":{"identifier":"feather"},"components":{"minecraft:icon":"42"}}}
+                    """),
+                "textures/item_texture.json", bytes("""
+                    {"texture_name":"atlas.items","texture_data":{"42":{"textures":"textures/items/custom"}}}
+                    """))));
+        assertTrue(packs.itemIcon("minecraft:brick", "default").isEmpty());
+        assertEquals("textures/items/custom", packs.itemIcon("minecraft:feather", "default").orElseThrow().path(0));
+    }
+
+    @Test
     void keepsItemIconsWhenIndividualGameplayComponentsFail() {
         var pack = resources(PackFiles.of(Map.of(
                 "items/stick.json", bytes("""
@@ -364,6 +380,18 @@ class PackResourcesTest {
         assertEquals(new SoundEvents.Range(0.2F, 0.5F), step.fallback().volume());
         assertEquals(step.fallback(), SoundEvents.Sound.read(step.fallback().toJson()));
         assertTrue(sounds.individual().get("hit").silent());
+    }
+
+    @Test
+    void searchesEveryLocalizedLayerBeforeFallingBackToEnglish() {
+        var pack = resources(PackFiles.of(Map.of("texts/de_DE.lang", bytes("key=Deutsch\nempty=\n"))),
+                PackFiles.of(Map.of("texts/en_US.lang", bytes("key=English\nonly=Fallback\nempty=Hidden\n"))));
+        var german = pack.language("de_DE");
+        assertEquals("Deutsch", german.get("key"));
+        assertEquals("Fallback", german.get("only"));
+        assertEquals("Hidden", german.get("empty"));
+        assertEquals("Fallback", pack.language("fr_FR").get("only"));
+        assertFalse(pack.translations("de_DE").containsKey("only"));
     }
 
     @Test

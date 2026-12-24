@@ -19,6 +19,8 @@ public final class PackManifestReader {
     public record Module(String type, Id id, String description, String language, String entry) {}
     public record ScriptDependency(String moduleName, String version) {}
     public record Subpack(String folder, String name, Integer memoryTier, Integer memoryPerformanceTier) {
+        private Integer selectionTier() { return memoryTier == null ? memoryPerformanceTier : null; }
+
         public Subpack(String folder, String name, Integer memoryTier) { this(folder, name, memoryTier, null); }
     }
     public sealed interface Setting permits Label, Slider, Toggle, Dropdown, MultiSelect {
@@ -101,18 +103,18 @@ public final class PackManifestReader {
         public List<ScriptDependency> scripts() { return dependencies(input(), true, SCRIPT); }
         public List<Setting> settings() { return input().list("settings", SETTING); }
 
-        /** Prefer the highest supported performance tier. Legacy packs default to the last entry. */
+        /** Legacy declarations take precedence even when the pack also supplies performance tiers. */
         public Subpack preferredSubpack(int deviceTier) {
             Subpack best = null;
             var choices = subpacks();
-            if (!choices.isEmpty() && choices.stream().noneMatch(choice -> choice.memoryPerformanceTier() != null))
-                return choices.get(choices.size() - 1);
+            boolean legacy = true;
             for (var candidate : choices) {
-                Integer tier = candidate.memoryPerformanceTier();
-                if (tier != null && tier <= deviceTier && (best == null || tier >= best.memoryPerformanceTier()))
-                    best = candidate;
+                Integer tier = candidate.selectionTier();
+                if (tier == null) continue;
+                legacy = false;
+                if (tier <= deviceTier && (best == null || tier >= best.selectionTier())) best = candidate;
             }
-            return best;
+            return legacy && !choices.isEmpty() ? choices.get(choices.size() - 1) : best;
         }
 
         public List<Subpack> subpacks() { return input().list("subpacks", SUBPACK); }

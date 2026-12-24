@@ -19,6 +19,7 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.CodecException;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
@@ -46,10 +47,14 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
             UseModifiers::new);
 
     private static final JsonDecoder<String> VALUE = TEXT.primitiveOrDefault(null).wrappedOrDirect("value");
-    private static final JsonDecoder<Map<String, String>> ICONS = TEXT.membersWhere(JsonElement::isJsonPrimitive)
+    private static final JsonDecoder<Map<String, String>> ICONS = STRING.membersWhere(ClientItem::isIconName)
             .required("textures").when(value -> value instanceof JsonObject object && object.get("textures") instanceof JsonObject,
-                    TEXT.primitiveOrDefault(null).wrappedOrDirect("texture")
+                    STRING.when(ClientItem::isIconName, in -> null).wrappedOrDirect("texture")
                             .map(path -> path == null ? Map.of() : Map.of("default", path)));
+
+    private static boolean isIconName(JsonElement value) {
+        return value instanceof JsonPrimitive name && name.isString();
+    }
 
     public static final JsonDecoder<ClientItem> DECODER = decoder(COOLDOWN, USE_MODIFIERS);
 

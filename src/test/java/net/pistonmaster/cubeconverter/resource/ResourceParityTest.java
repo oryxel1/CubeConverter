@@ -107,6 +107,32 @@ class ResourceParityTest {
         assertEquals("last", doc.preferredSubpack(5).folder());
     }
 
+    @Test void serverSelectionOverridesAutomaticSubpacksAndLegacyTiersTakePrecedence() {
+        var files = PackFiles.of(Map.of("manifest.json", """
+                {"format_version":2,"header":{"uuid":"00000000-0000-0000-0000-000000000001","version":[1,0,0]},
+                 "subpacks":[{"folder_name":"one","memory_tier":1,"memory_performance_tier":1},
+                             {"folder_name":"two","memory_tier":1,"memory_performance_tier":0}]}
+                """, "label", "base", "subpacks/one/label", "first", "subpacks/two/label", "second"));
+        var pack = BedrockResourcePack.open(files, PackJson::object);
+        assertEquals("second", pack.selectForDevice("", 4).get("label"));
+        assertEquals("second", pack.selectForDevice("ghost", 4).get("label"));
+        assertEquals("first", pack.selectForDevice("one", 4).get("label"));
+        assertEquals("base", pack.selectOrBase("").get("label"));
+    }
+
+    @Test void automaticSelectionUsesTheHighestSupportedTierUnlessTheServerNamesAFolder() {
+        var files = PackFiles.of(Map.of("manifest.json", """
+                {"format_version":2,"header":{"uuid":"00000000-0000-0000-0000-000000000001","version":[1,0,0]},
+                 "subpacks":[{"folder_name":"one","memory_performance_tier":1},
+                             {"folder_name":"two","memory_performance_tier":0}]}
+                """));
+        var pack = BedrockResourcePack.open(files, PackJson::object);
+        assertEquals("one", pack.selectForDevice("", 4).selectedSubpack());
+        assertEquals("one", pack.selectForDevice("ghost", 4).selectedSubpack());
+        assertEquals("two", pack.selectForDevice("two", 4).selectedSubpack());
+        assertEquals("two", pack.selectForDevice("", 0).selectedSubpack());
+    }
+
     @Test void performanceTiersDoNotOverwriteLegacyTiers() {
         var doc = PackManifestReader.DOCUMENT.decode(PackJson.object("""
                 {"format_version":3,"settings":[{"type":"toggle","name":"demo:enabled","text":"Enable","default":true}],

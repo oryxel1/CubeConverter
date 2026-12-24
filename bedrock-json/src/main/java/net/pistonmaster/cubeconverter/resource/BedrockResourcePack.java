@@ -1,6 +1,7 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,20 @@ public final class BedrockResourcePack<T> {
     public List<PackManifest.Id> dependencies() { return graph.dependencies(); }
     public Map<String, String> subpacks() { return subpacks; }
 
-    /** Use the base files for a stale selection from a server or saved world. */
+    /** Honor an explicit server choice, otherwise let the manifest select a variant for this device. */
+    public PackView<T> selectForDevice(String folder, int deviceTier) {
+        if (subpacks.isEmpty()) return select("");
+        if (!folder.isEmpty() && hasSubpack(folder)) return select(folder);
+        try {
+            var preferred = manifest.preferredSubpack(deviceTier);
+            return preferred == null ? select("") : selectOrBase(preferred.folder());
+        } catch (CodecException invalidTier) {
+            // Optional tier metadata must not prevent a server pack from loading.
+            return select("");
+        }
+    }
+
+    /** Use the base files for an empty or stale selection without applying device preferences. */
     public PackView<T> selectOrBase(String folder) {
         return select(hasSubpack(folder) ? folder : "");
     }

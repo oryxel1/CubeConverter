@@ -95,6 +95,7 @@ public final class PackResources {
     });
     private final Supplier<Map<String, BlockCulling>> culling = lazy(() -> blockCulling(Integer.MAX_VALUE));
     private final Supplier<PackSounds> sounds = lazy(this::loadSounds);
+    private final Map<String, Map<String, String>> translations = new ConcurrentHashMap<>();
     private final Map<String, LanguageTable> languages = new ConcurrentHashMap<>();
     private final Supplier<List<List<File>>> documents = lazy(this::discover);
     private final Supplier<Map<String, ClientItem>> items = lazy(this::loadItems);
@@ -312,11 +313,25 @@ public final class PackResources {
 
     public PackSounds sounds() { return sounds.get(); }
 
-    public Map<String, String> translations(String locale) { return language(locale).entries(); }
-
+    /** Resolve the requested locale across the entire stack before falling back to English. */
     public LanguageTable language(String locale) {
-        return languages.computeIfAbsent(locale, name -> new LanguageTable(LanguageFile.merge(layers, layer -> {
-            String path = "texts/" + name + ".lang";
+        return languages.computeIfAbsent(locale, name -> {
+            var local = translations(name);
+            if (name.equals("en_US")) return new LanguageTable(local);
+            var merged = new LinkedHashMap<>(translations("en_US"));
+            merged.putAll(local);
+            return new LanguageTable(merged);
+        });
+    }
+
+    /** Raw entries for one locale, without fallback. */
+    public Map<String, String> translations(String locale) {
+        return translations.computeIfAbsent(locale, this::loadTranslations);
+    }
+
+    private Map<String, String> loadTranslations(String locale) {
+        String path = "texts/" + locale + ".lang";
+        return LanguageFile.merge(layers, layer -> {
             try {
                 byte[] bytes = layer.files.get(path);
                 if (bytes != null) return LanguageFile.parse(bytes).translations();
@@ -324,7 +339,7 @@ public final class PackResources {
                 report.accept(new Problem(layer.name, path, error));
             }
             return Map.of();
-        })));
+        });
     }
 
     public record MusicDefinition(String eventName, Integer minDelay, Integer maxDelay) {}
