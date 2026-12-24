@@ -96,6 +96,20 @@ class PackDocumentsTest {
         assertEquals(List.of("water"), components.expireInBlocks());
     }
 
+    @Test void incompleteDistanceDoesNotOverrideTheActiveFogColor() {
+        var fog = FogSettings.settings(json("""
+                {"description":{"identifier":"demo:fog"},"distance":{
+                    "air":{"fog_color":"#abcdef","fog_start":0,"fog_end":8,"render_distance_type":"fixed"},
+                    "water":{"fog_color":"#abcdef","fog_start":0,"fog_end":8,"render_distance_type":"invalid"},
+                    "weather":{"fog_color":"#abcdef","fog_end":8,"render_distance_type":"fixed"},
+                    "lava":{"fog_color":"#abcdef","fog_start":0,"render_distance_type":"fixed"},
+                    "lava_resistance":{"fog_color":"#abcdef","fog_start":0,"fog_end":8}}}
+                """));
+        assertEquals(0xabcdef, fog.color("air", 0));
+        for (String medium : List.of("water", "weather", "lava", "lava_resistance"))
+            assertEquals(0x112233, fog.color(medium, 0x112233));
+    }
+
     @Test void partialFogAndFaceVariantsSurviveParsing() {
         var fog = FogSettings.settings(json("""
                 {"description":{"identifier":"demo:fog"},"distance":{"air":{"fog_color":"#abcdef"}},

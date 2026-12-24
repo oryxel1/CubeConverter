@@ -56,11 +56,8 @@ public record TextureSet(Channel color, Channel normal, Channel heightmap, Chann
     /** Referenced images belong to the same pack and directory as the definition. */
     public record Resolved(TextureSet definition, PackResources.Layer layer, String path) {
         public Resolved {
-            for (Channel channel : new Channel[]{definition.color, definition.normal, definition.heightmap,
-                    definition.metalnessEmissiveRoughness, definition.metalnessEmissiveRoughnessSubsurface}) {
-                if (channel instanceof Image image && layer.files().resolveTexture(imagePath(path, image)) == null)
-                    throw new IllegalArgumentException("Missing local texture " + image.name());
-            }
+            if (definition.color instanceof Image image && layer.files().resolveTexture(imagePath(path, image)) == null)
+                throw new IllegalArgumentException("Missing local texture " + image.name());
         }
 
         public PackResources.Texture texture(Image image) {

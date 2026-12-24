@@ -10,19 +10,26 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PackManifestTest {
-    @Test void serverOrderKeepsPriorityAndOnlyRequiresNegotiatedDependencies() {
+    @Test void serverOrderIsAuthoritativeEvenWhenABasePrecedesItsDependent() {
         var a = new PackManifest.Id(new UUID(0, 1), "1");
         var b = new PackManifest.Id(new UUID(0, 2), "1");
         var c = new PackManifest.Id(new UUID(0, 3), "1");
         var base = new PackManifest(a, List.of());
         var child = new PackManifest(b, List.of(a, a, b, new PackManifest.Id(c.uuid(), "2")));
         var unrelated = new PackManifest(c, List.of());
-        assertEquals(List.of(child, base, unrelated),
+        assertEquals(List.of(base, child, unrelated),
                 PackManifest.orderTopToBottom(List.of(base, child, unrelated), pack -> pack));
         assertEquals(List.of(unrelated, child),
                 PackManifest.orderTopToBottom(List.of(unrelated, child), pack -> pack));
-        assertThrows(IllegalStateException.class, () -> PackManifest.orderTopToBottom(
-                List.of(new PackManifest(a, List.of(b)), child), pack -> pack));
+    }
+
+    @Test void cyclicDependenciesDoNotDisplaceOtherServerPacks() {
+        var a = new PackManifest.Id(new UUID(0, 1), "1");
+        var b = new PackManifest.Id(new UUID(0, 2), "1");
+        var stack = List.of(new PackManifest(a, List.of(b)),
+                new PackManifest(new PackManifest.Id(new UUID(0, 3), "1"), List.of()),
+                new PackManifest(b, List.of(a)));
+        assertEquals(stack, PackManifest.orderTopToBottom(stack, pack -> pack));
     }
 
     @Test void ordersLongDependencyChainsWithoutARecursionLimit() {

@@ -101,10 +101,13 @@ public final class PackManifestReader {
         public List<ScriptDependency> scripts() { return dependencies(input(), true, SCRIPT); }
         public List<Setting> settings() { return input().list("settings", SETTING); }
 
-        /** Last declared subpack at the highest supported performance tier. */
+        /** Prefer the highest supported performance tier. Legacy packs default to the last entry. */
         public Subpack preferredSubpack(int deviceTier) {
             Subpack best = null;
-            for (var candidate : subpacks()) {
+            var choices = subpacks();
+            if (!choices.isEmpty() && choices.stream().noneMatch(choice -> choice.memoryPerformanceTier() != null))
+                return choices.get(choices.size() - 1);
+            for (var candidate : choices) {
                 Integer tier = candidate.memoryPerformanceTier();
                 if (tier != null && tier <= deviceTier && (best == null || tier >= best.memoryPerformanceTier()))
                     best = candidate;

@@ -99,6 +99,14 @@ class ResourceParityTest {
         assertEquals(2F, resources.environment(biome).lighting().sun().illuminance().keys().firstEntry().getValue());
     }
 
+    @Test void legacySubpacksDefaultToTheLastDeclaredFolder() {
+        var doc = PackManifestReader.DOCUMENT.decode(PackJson.object("""
+                {"format_version":2,"subpacks":[{"folder_name":"first","memory_tier":1},
+                                                {"folder_name":"last","memory_tier":0}]}
+                """));
+        assertEquals("last", doc.preferredSubpack(5).folder());
+    }
+
     @Test void performanceTiersDoNotOverwriteLegacyTiers() {
         var doc = PackManifestReader.DOCUMENT.decode(PackJson.object("""
                 {"format_version":3,"settings":[{"type":"toggle","name":"demo:enabled","text":"Enable","default":true}],

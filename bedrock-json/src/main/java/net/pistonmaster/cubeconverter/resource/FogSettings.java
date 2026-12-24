@@ -85,7 +85,8 @@ public record FogSettings(String identifier, Map<String, Distance> distances, Ma
 
     public int color(String medium, int fallback) {
         var distance = distances.get(medium);
-        if (distance == null || distance.color() == null) return fallback;
+        if (distance == null || distance.color() == null || distance.start() == null || distance.end() == null
+                || !("fixed".equals(distance.type()) || "render".equals(distance.type()))) return fallback;
         var color = BedrockCodecs.COLOR.tryDecode(new JsonPrimitive(distance.color()));
         return color.successful() ? color.value().rgb() : fallback;
     }

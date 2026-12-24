@@ -375,7 +375,7 @@ class PackResourcesTest {
         assertEquals(Map.of("key", "changed", "other", "kept"), pack.translations("en_US"));
         assertTrue(pack.translations("de_DE").isEmpty());
         assertEquals("textures/a.tga", pack.texture("textures/a").path());
-        assertEquals("textures/a.png", pack.texture("textures/a", (layer, path) -> path.endsWith(".png") ? path : null));
+        assertNull(pack.texture("textures/a", (layer, path) -> path.endsWith(".png") ? path : null));
         assertNull(pack.texture("textures/absent"));
     }
 

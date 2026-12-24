@@ -13,15 +13,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PackImageTest {
     @Test
-    void materialRequiresValidAuxiliaryImagesAndCanUseSiblingFormats() throws Exception {
+    void classicColorIgnoresAuxiliaryImagesButNeverRetriesAnotherColorFormat() throws Exception {
         var files = new HashMap<String, byte[]>();
         var color = new TextureSet.Image("color");
         var normal = new TextureSet.Image("normal");
         files.put("textures/color.tga", new byte[]{1, 2});
         files.put("textures/color.png", PackImage.png(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
-        files.put("textures/normal.png", new byte[]{1, 2});
         var set = new TextureSet.Resolved(new TextureSet(color, normal, null, null, null),
                 new PackResources.Layer("pack", PackFiles.of(files)), "textures/test.texture_set.json");
+        assertThrows(IOException.class, () -> PackImage.materialImages(set, 1));
+        assertThrows(IOException.class, () -> PackImage.materialColor(set, 1));
+        files.remove("textures/color.tga");
+        assertNotNull(PackImage.materialColor(set, 1));
+        assertThrows(IOException.class, () -> PackImage.materialImages(set, 1));
+        files.put("textures/normal.png", new byte[]{1, 2});
+        assertNotNull(PackImage.materialColor(set, 1));
         assertThrows(IOException.class, () -> PackImage.materialImages(set, 1));
         files.put("textures/normal.png", PackImage.png(new BufferedImage(1, 1, BufferedImage.TYPE_BYTE_GRAY)));
         assertThrows(IOException.class, () -> PackImage.materialImages(set, 1));

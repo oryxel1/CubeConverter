@@ -53,6 +53,16 @@ public final class PackImage {
         return path.endsWith(".tga") ? "tga" : null;
     }
 
+    /** Classic rendering only needs color, even when a PBR channel is missing or corrupt. */
+    public static BufferedImage materialColor(TextureSet.Resolved set, long maxPixels) throws IOException {
+        if (set.definition().color() instanceof TextureSet.Image image)
+            return materialImage(set.layer().files(), set.imagePath(image), 3, maxPixels);
+        var rgba = ((TextureSet.Uniform) set.definition().color()).channels();
+        var color = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        color.setRGB(0, 0, rgba.get(3) << 24 | rgba.get(0) << 16 | rgba.get(1) << 8 | rgba.get(2));
+        return color;
+    }
+
     /** Decode all referenced images before exposing a usable material. Uniform channels need no image. */
     public static Map<TextureSet.Image, BufferedImage> materialImages(TextureSet.Resolved set, long maxPixels) throws IOException {
         var images = new LinkedHashMap<TextureSet.Image, BufferedImage>();
@@ -67,19 +77,13 @@ public final class PackImage {
     }
 
     private static BufferedImage materialImage(PackFiles<byte[]> files, String name, int minChannels, long maxPixels) throws IOException {
-        if (files.contains(name)) return decodeLayer(name, files.get(name), minChannels, maxPixels);
-        IOException failure = null;
-        for (String extension : PackFiles.TEXTURE_EXTENSIONS) {
-            String path = name + "." + extension;
-            if (!files.contains(path)) continue;
-            try {
-                return decodeLayer(path, files.get(path), minChannels, maxPixels);
-            } catch (IOException | IllegalArgumentException invalid) {
-                failure = new IOException("Invalid material image " + path, invalid);
-            }
+        String path = files.resolveTexture(name);
+        if (path == null) throw new IOException("Missing texture " + name);
+        try {
+            return decodeLayer(path, files.get(path), minChannels, maxPixels);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid material image " + path, invalid);
         }
-        if (failure != null) throw failure;
-        throw new IOException("Missing texture " + name);
     }
 
     private static BufferedImage decodeLayer(String path, byte[] data, int minChannels, long maxPixels) throws IOException {
