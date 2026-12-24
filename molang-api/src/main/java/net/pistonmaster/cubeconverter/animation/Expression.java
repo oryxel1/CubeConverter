@@ -8,5 +8,12 @@ public sealed interface Expression {
         }
     }
 
-    record Script(String source) implements Expression {}
+    record Script(String source, Integer version) implements Expression {
+        public Script(String source) { this(source, null); }
+
+        public Script {
+            if (version != null && (version < Short.MIN_VALUE || version > Short.MAX_VALUE))
+                throw new IllegalArgumentException("MoLang version must fit a signed 16-bit integer");
+        }
+    }
 }

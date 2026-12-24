@@ -7,15 +7,31 @@ import net.pistonmaster.cubeconverter.animation.BoneTrack.Components;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.FLOAT;
+import static net.pistonmaster.cubeconverter.codec.JsonCodecs.INT;
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.STRING;
 
 public final class ExpressionReader {
     private ExpressionReader() {}
 
-    public static final JsonCodec<Expression> MOLANG = JsonCodec.either(
-            value -> value instanceof JsonPrimitive primitive && primitive.isNumber(),
-            Expression.Constant.class, FLOAT.xmap(Expression.Constant::new, Expression.Constant::value),
-            Expression.Script.class, STRING.xmap(Expression.Script::new, Expression.Script::source));
+    private static final JsonCodec<Expression.Script> VERSIONED = JsonCodec.object(
+            STRING.fieldOf("expression", Expression.Script::source),
+            INT.range((int) Short.MIN_VALUE, (int) Short.MAX_VALUE).fieldOf("version", Expression.Script::version),
+            Expression.Script::new);
+
+    public static final JsonCodec<Expression> MOLANG = JsonCodec.of((out, expression) -> {
+        if (expression instanceof Expression.Constant constant) FLOAT.encode(out, constant.value());
+        else if (expression instanceof Expression.Script script) {
+            if (script.version() == null) STRING.encode(out, script.source());
+            else VERSIONED.encode(out, script);
+        }
+    }, in -> {
+        if (in.required().isJsonObject()) return VERSIONED.decode(in);
+        if (in.value() instanceof JsonPrimitive p) {
+            if (p.isBoolean()) return new Expression.Constant(p.getAsBoolean() ? 1 : 0);
+            if (p.isNumber()) return new Expression.Constant(FLOAT.decode(in));
+        }
+        return new Expression.Script(STRING.decode(in));
+    });
 
     public static final JsonCodec<Expression> CODEC = MOLANG;
     public static final JsonCodec<Components> COMPONENTS = JsonCodec.tuple(

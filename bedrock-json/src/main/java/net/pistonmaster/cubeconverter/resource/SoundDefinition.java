@@ -36,7 +36,12 @@ import static net.pistonmaster.cubeconverter.resource.BedrockCodecs.*;
 
 /** One sound_definitions.json entry with the effective positional flag of each sample. */
 public record SoundDefinition(String category, String subtitle, Float minDistance, Float maxDistance,
-                              List<Sample> samples, boolean legacyMaxDistance) {
+                              List<Sample> samples, boolean legacyMaxDistance, Float volume, Float pitch) {
+    public SoundDefinition(String category, String subtitle, Float minDistance, Float maxDistance,
+                           List<Sample> samples, boolean legacyMaxDistance) {
+        this(category, subtitle, minDistance, maxDistance, samples, legacyMaxDistance, null, null);
+    }
+
     public record Sample(String name, float volume, float pitch, int weight, boolean stream, Boolean positional,
                          boolean interruptible, boolean concurrent) {
         public Sample(String name, float volume, float pitch, int weight, boolean stream, Boolean positional) {
@@ -62,7 +67,8 @@ public record SoundDefinition(String category, String subtitle, Float minDistanc
         return new SoundDefinition(category, in.get("subtitle", SOUND_STRING, null),
                 in.get("min_distance", SOUND_FLOAT, null), in.get("max_distance", SOUND_FLOAT, null),
                 samples(!group.equals("music") && !group.equals("ui")).decode(in.field("sounds")),
-                in.get("__use_legacy_max_distance", SOUND_BOOLEAN, false));
+                in.get("__use_legacy_max_distance", SOUND_BOOLEAN, false),
+                in.get("volume", SOUND_FLOAT, null), in.get("pitch", SOUND_FLOAT, null));
     };
 
     public static SoundDefinition read(JsonObject definition) { return DECODER.decode(definition); }

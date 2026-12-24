@@ -18,7 +18,37 @@ public final class PackManifestReader {
 
     public record Module(String type, Id id, String description, String language, String entry) {}
     public record ScriptDependency(String moduleName, String version) {}
-    public record Subpack(String folder, String name, Integer memoryTier) {}
+    public record Subpack(String folder, String name, Integer memoryTier, Integer memoryPerformanceTier) {
+        public Subpack(String folder, String name, Integer memoryTier) { this(folder, name, memoryTier, null); }
+    }
+    public sealed interface Setting permits Label, Slider, Toggle, Dropdown, MultiSelect {
+        String text();
+    }
+    public record Label(String text) implements Setting {}
+    public record Slider(String name, String text, float min, float max, float step, float defaultValue) implements Setting {}
+    public record Toggle(String name, String text, boolean defaultValue) implements Setting {}
+    public record Option(String name, String text) {}
+    public record Dropdown(String name, String text, List<Option> options, String defaultValue) implements Setting {}
+    public record MultiSelect(String name, String text, List<Option> options, List<String> defaults,
+                              String selectionText) implements Setting {}
+
+    private static final JsonDecoder<Option> OPTION = in -> new Option(in.get("name", STRING), in.get("text", STRING));
+    private static final JsonDecoder<Setting> SETTING = in -> {
+        String text = in.get("text", STRING);
+        String type = in.get("type", STRING);
+        if (type.equals("label")) return new Label(text);
+        String name = in.get("name", STRING);
+        return switch (type) {
+            case "toggle" -> new Toggle(name, text, in.get("default", BOOLEAN));
+            case "slider" -> new Slider(name, text, in.get("min", FLOAT), in.get("max", FLOAT),
+                    in.get("step", FLOAT), in.get("default", FLOAT));
+            case "dropdown" -> new Dropdown(name, text, in.get("options", OPTION.list(2, 20)), in.get("default", STRING));
+            case "multiselect" -> new MultiSelect(name, text, in.get("options", OPTION.list(2, 20)),
+                    in.get("defaults", STRING.list(0, 20)), in.get("selection_text", STRING, ""));
+            default -> throw in.field("type").expected("manifest setting type");
+        };
+    };
+
     public record Metadata(List<String> authors, String license, String url, String productType,
                            Map<String, List<String>> generatedWith) {}
 
@@ -26,6 +56,7 @@ public final class PackManifestReader {
             STRING.optionalFieldOf("folder_name", Subpack::folder),
             STRING.optionalFieldOf("name", Subpack::name),
             INT.optionalFieldOf("memory_tier", Subpack::memoryTier),
+            INT.range(0, 5).optionalFieldOf("memory_performance_tier", Subpack::memoryPerformanceTier),
             Subpack::new);
 
     public static final JsonCodec<Metadata> METADATA = JsonCodec.object(
@@ -54,6 +85,9 @@ public final class PackManifestReader {
         public String name() { return headerInput().text("name"); }
         public String description() { return headerInput().text("description"); }
         public String packScope() { return headerInput().text("pack_scope"); }
+        public Boolean platformLocked() { return headerInput().get("platform_locked", BOOLEAN, null); }
+        public Boolean hasEducationMetadata() { return input().get("has_education_metadata", BOOLEAN, null); }
+        public String packOptimizationVersion() { return headerInput().get("pack_optimization_version", TEXT, null); }
         public Boolean allowRandomSeed() { return headerInput().get("allow_random_seed", FLAG, null); }
         public Boolean lockTemplateOptions() { return headerInput().get("lock_template_options", FLAG, null); }
         public String minimumEngineVersion() { return headerInput().get("min_engine_version", BedrockCodecs.MIN_ENGINE_VERSION, null); }
@@ -65,6 +99,19 @@ public final class PackManifestReader {
         }
 
         public List<ScriptDependency> scripts() { return dependencies(input(), true, SCRIPT); }
+        public List<Setting> settings() { return input().list("settings", SETTING); }
+
+        /** Last declared subpack at the highest supported performance tier. */
+        public Subpack preferredSubpack(int deviceTier) {
+            Subpack best = null;
+            for (var candidate : subpacks()) {
+                Integer tier = candidate.memoryPerformanceTier();
+                if (tier != null && tier <= deviceTier && (best == null || tier >= best.memoryPerformanceTier()))
+                    best = candidate;
+            }
+            return best;
+        }
+
         public List<Subpack> subpacks() { return input().list("subpacks", SUBPACK); }
         public Metadata metadata() { return METADATA.decode(input().objectOrEmpty("metadata")); }
     }

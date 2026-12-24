@@ -30,7 +30,10 @@ import java.util.Map;
 import java.util.function.IntUnaryOperator;
 
 /** An item or terrain atlas. Indexed textures and weighted alternatives are separate dimensions. */
-public record TextureAtlas(String name, Map<String, Tile> tiles) {
+public record TextureAtlas(String name, Map<String, Tile> tiles, String resourcePackName,
+                           Integer padding, Integer mipLevels) {
+    public TextureAtlas(String name, Map<String, Tile> tiles) { this(name, tiles, null, null, null); }
+
     public TextureAtlas {
         tiles = Collections.unmodifiableMap(new LinkedHashMap<>(tiles));
     }
@@ -62,7 +65,9 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
         }
     }
 
-    public record Tile(Textures textures) {
+    public record Tile(Textures textures, Integer quad) {
+        public Tile(Textures textures) { this(textures, null); }
+
         public boolean indexed() { return textures instanceof Textures.Indexed; }
         public List<List<Variation>> variants() { return textures.groups().stream().map(Group::choices).toList(); }
 
@@ -100,7 +105,8 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
             .map(Group::new);
     private static final JsonDecoder<Textures> TEXTURES = GROUP.list().<Textures>map(Textures.Indexed::new)
             .when(JsonArray.class::isInstance, GROUP.map(Textures.Single::new));
-    private static final JsonDecoder<Tile> TILE = TEXTURES.required("textures").map(Tile::new);
+    private static final JsonDecoder<Tile> TILE = in -> new Tile(in.get("textures", TEXTURES),
+            in.get("quad", JsonCodecs.INT, null));
 
     static final JsonDecoder<Tile> OPTIONAL_TILE = TILE.when(
             value -> value instanceof JsonObject tile && tile.has("textures"), in -> null);
@@ -108,7 +114,9 @@ public record TextureAtlas(String name, Map<String, Tile> tiles) {
     public static final JsonDecoder<TextureAtlas> DECODER = in -> {
         var data = in.objectOrEmpty("texture_data");
         return new TextureAtlas(in.text("texture_name"), TILE.members(key ->
-                data.raw(key) instanceof JsonObject tile && tile.has("textures")).decode(data));
+                data.raw(key) instanceof JsonObject tile && tile.has("textures")).decode(data),
+                in.text("resource_pack_name"), in.get("padding", JsonCodecs.INT, null),
+                in.get("num_mip_levels", JsonCodecs.INT, null));
     };
 
     public static TextureAtlas read(JsonObject document) { return DECODER.decode(document); }

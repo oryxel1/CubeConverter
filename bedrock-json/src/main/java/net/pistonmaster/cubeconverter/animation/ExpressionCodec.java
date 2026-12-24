@@ -1,19 +1,16 @@
 package net.pistonmaster.cubeconverter.animation;
 
-import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.List;
 
-/** Particle fields opt into boolean coercion or vector shorthand individually. */
+/** Shared scalar and vector forms for particle expressions. */
 public final class ExpressionCodec {
     private ExpressionCodec() {}
 
     public static final JsonCodec<Expression> SCALAR = ExpressionReader.CODEC;
-    public static final JsonCodec<Expression> FLAG = JsonCodec.of(SCALAR::encode, in ->
-            in.value() instanceof JsonPrimitive p && p.isBoolean()
-                    ? new Expression.Constant(p.getAsBoolean() ? 1 : 0) : SCALAR.decode(in));
+    public static final JsonCodec<Expression> FLAG = SCALAR;
 
     public static JsonCodec<List<Expression>> vector(int size) {
         return SCALAR.listOfSize(size);

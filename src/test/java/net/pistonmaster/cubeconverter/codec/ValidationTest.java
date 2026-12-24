@@ -102,7 +102,7 @@ class ValidationTest {
 
     @Test void preservesSourcePathsAcrossAnimationBudgetsAndNestedExpressions() {
         var clip = AnimationClip.decoder(new AnimationClip.Limits(1, 2, 1, 10));
-        var input = JsonParser.parseString("{\"bones\":{\"body\":{\"position\":{\"1\":[0,false,0]}}}}");
+        var input = JsonParser.parseString("{\"bones\":{\"body\":{\"position\":{\"1\":[0,[],0]}}}}");
         assertEquals("walk.bones.body.position.1[1]", clip.tryDecode(input, "walk", DecodeContext.DEFAULT).errors().get(0).path());
         assertThrows(CodecException.class, () -> clip.decode(JsonParser.parseString("{\"bones\":{\"a\":{},\"b\":{}}}")));
     }

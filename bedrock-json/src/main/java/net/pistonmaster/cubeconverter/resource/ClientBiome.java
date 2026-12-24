@@ -38,11 +38,62 @@ public record ClientBiome(String identifier, JsonObject components) {
     private JsonInput component(String name) { return JsonInput.root(components).objectOrEmpty(name); }
 
     public String fogIdentifier() { return component("minecraft:fog_appearance").text("fog_identifier"); }
-    public BedrockCodecs.Color skyRgb() { return component("minecraft:sky_color").get("sky_color", BedrockCodecs.COLOR, null); }
-    public BedrockCodecs.Color waterRgb() { return component("minecraft:water_appearance").get("surface_color", BedrockCodecs.COLOR, null); }
+    public BedrockCodecs.Color skyRgb() { return component("minecraft:sky_color").get("sky_color", BedrockCodecs.COLOR_255, null); }
+    public BedrockCodecs.Color waterRgb() { return component("minecraft:water_appearance").get("surface_color", BedrockCodecs.COLOR_255, null); }
     public String skyColor() { return component("minecraft:sky_color").text("sky_color"); }
     public String waterColor() { return component("minecraft:water_appearance").text("surface_color"); }
-    public Float waterOpacity() { return component("minecraft:water_appearance").get("surface_opacity", NUMBER, null); }
+    public Float waterOpacity() { return component("minecraft:water_appearance").get("surface_opacity", FLOAT.range(0F, 1F), null); }
+
+    public record Addition(String asset, float chance) {}
+    public record Ambience(String loop, String mood, Addition addition) {}
+    public record Music(String definition, Float volumeMultiplier, boolean underwaterMusic) {}
+    public record Vegetation(BedrockCodecs.Color color, String colorMap, boolean shaded) {}
+    public record Precipitation(float ash, float whiteAsh, float redSpores, float blueSpores) {}
+
+    private static final JsonDecoder<Addition> ADDITION = in -> new Addition(in.get("asset", STRING),
+            in.get("chance", FLOAT.range(0F, 1F)));
+
+    public Ambience ambience(boolean underwater) {
+        var sounds = component("minecraft:ambient_sounds");
+        String prefix = underwater ? "underwater_" : "";
+        return new Ambience(sounds.text(prefix + "loop"), sounds.text(prefix + "mood"),
+                sounds.get(prefix + "addition", ADDITION, null));
+    }
+
+    public Music music() {
+        var music = component("minecraft:biome_music");
+        return new Music(music.text("music_definition"), music.get("volume_multiplier", FLOAT.range(0F, 1F), null),
+                music.get("underwater_music", BOOLEAN, false));
+    }
+
+    public Vegetation grass() { return vegetation("minecraft:grass_appearance"); }
+    public Vegetation foliage() { return vegetation("minecraft:foliage_appearance"); }
+    public Vegetation dryFoliage() { return vegetation("minecraft:dry_foliage_color"); }
+
+    private Vegetation vegetation(String name) {
+        var value = component(name);
+        boolean shaded = value.get("grass_is_shaded", BOOLEAN, false);
+        if (value.raw("color") instanceof JsonObject)
+            return new Vegetation(null, value.field("color").get("color_map", STRING), shaded);
+        return new Vegetation(value.get("color", BedrockCodecs.COLOR_255, null), null, shaded);
+    }
+
+    public Precipitation precipitation() {
+        var value = component("minecraft:precipitation");
+        if (value.object().keySet().stream().filter(key -> switch (key) {
+            case "ash", "white_ash", "red_spores", "blue_spores" -> true;
+            default -> false;
+        }).count() > 1) throw value.expected("at most one precipitation type");
+        return new Precipitation(value.get("ash", FLOAT, 0F), value.get("white_ash", FLOAT, 0F),
+                value.get("red_spores", FLOAT, 0F), value.get("blue_spores", FLOAT, 0F));
+    }
+
+    private String reference(String name) { return component("minecraft:" + name).text(name); }
+    public String atmosphereIdentifier() { return reference("atmosphere_identifier"); }
+    public String lightingIdentifier() { return reference("lighting_identifier"); }
+    public String waterIdentifier() { return reference("water_identifier"); }
+    public String colorGradingIdentifier() { return reference("color_grading_identifier"); }
+    public String cubemapIdentifier() { return reference("cubemap_identifier"); }
 
     public record Legacy(JsonObject source) {
         public String fogIdentifier() { return JsonInput.root(source).text("fog_identifier"); }

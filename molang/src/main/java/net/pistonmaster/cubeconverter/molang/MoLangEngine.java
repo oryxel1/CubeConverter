@@ -89,7 +89,11 @@ public final class MoLangEngine {
     }
 
     public static List<Expression> parse(final String expression) throws IOException {
-        return compile(MoLangParser.parse(expression));
+        return parse(expression, MoLangParser.Rules.MODERN);
+    }
+
+    public static List<Expression> parse(String expression, MoLangParser.Rules rules) throws IOException {
+        return compile(MoLangParser.parseSyntax(expression, rules).expressions());
     }
 
     /** Compiles parsed source after consumer-specific validation and query binding. */
@@ -164,6 +168,14 @@ public final class MoLangEngine {
     /** Caller-owned compiled source. Evaluation state always belongs to the supplied scope. */
     public static final class CompiledExpressions {
 
+        private final MoLangParser.Rules rules;
+
+        public CompiledExpressions() { this(MoLangParser.Rules.MODERN); }
+
+        public CompiledExpressions(MoLangParser.Rules rules) {
+            this.rules = rules;
+        }
+
         private final Map<String, List<Expression>> expressions = new HashMap<>();
         private final Map<List<String>, Script> scripts = new HashMap<>();
         // Bedrock rejects invalid source once when it loads and skips it afterwards.
@@ -177,7 +189,7 @@ public final class MoLangEngine {
                     throw failure;
                 }
                 try {
-                    compiled = parse(source);
+                    compiled = parse(source, rules);
                 } catch (final IOException invalid) {
                     this.failures.put(source, invalid);
                     throw invalid;
@@ -197,7 +209,7 @@ public final class MoLangEngine {
             Script script = this.scripts.get(sources);
             final boolean firstRun = script == null;
             if (firstRun) {
-                script = new Script(sources);
+                script = new Script(sources, rules);
                 this.scripts.put(List.copyOf(sources), script);
             }
             final Evaluation frame = new Evaluation(scope, false);
@@ -211,7 +223,10 @@ public final class MoLangEngine {
         private IOException failure;
 
         // Only a complete entry is a recovery boundary. A semicolon within a branch never is.
-        Script(final List<String> lines) throws IOException {
+        private final MoLangParser.Rules rules;
+
+        Script(final List<String> lines, MoLangParser.Rules rules) throws IOException {
+            this.rules = rules;
             int start = 0;
             final var closing = new ArrayDeque<TokenKind>();
             boolean guarded = false;
@@ -260,7 +275,7 @@ public final class MoLangEngine {
 
         private void add(final List<String> lines) {
             try {
-                parts.add(MoLangControlFlow.lower(MoLangParser.parse(String.join("\n", lines))));
+                parts.add(MoLangControlFlow.lower(MoLangParser.parseSyntax(String.join("\n", lines), rules).expressions()));
             } catch (final IOException invalid) {
                 if (failure == null) failure = invalid;
             }

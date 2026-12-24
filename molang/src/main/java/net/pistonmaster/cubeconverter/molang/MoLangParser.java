@@ -43,7 +43,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Builds Mocha expressions with assignment precedence and modern nested Molang conditionals. */
+/** Builds Mocha expressions with assignment precedence and pack-specific operator rules. */
 public final class MoLangParser {
 
     // A JVM recursion guard, not a limit on the number of terms in a script.
@@ -55,6 +55,34 @@ public final class MoLangParser {
     private static final int UNARY = 1100;
     private static final Pattern FLOAT_SUFFIX =
             Pattern.compile("(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?[fF](?![\\w.])");
+    /** Operator changes are keyed by the authoring pack, independently of the client target. */
+    public enum Rules {
+        LEGACY, V1_18_10, MODERN;
+
+        public static Rules forPack(String minimumEngineVersion) {
+            if (minimumEngineVersion == null || minimumEngineVersion.isEmpty()) return MODERN;
+            String[] parts = minimumEngineVersion.split("[.+-]", 4);
+            int major = Integer.parseInt(parts[0]);
+            int minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+            int patch = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
+            if (major != 1) return major > 1 ? MODERN : LEGACY;
+            if (minor != 18) return minor > 18 ? MODERN : LEGACY;
+            return patch >= 20 ? MODERN : patch >= 10 ? V1_18_10 : LEGACY;
+        }
+
+        int precedence(BinaryExpression.Op op) {
+            if (this == MODERN) return op.precedence();
+            return switch (op) {
+                case AND -> BinaryExpression.Op.OR.precedence();
+                case OR -> BinaryExpression.Op.AND.precedence();
+                case LT, LTE, GT, GTE -> BinaryExpression.Op.EQ.precedence();
+                case EQ, NEQ -> BinaryExpression.Op.LT.precedence();
+                default -> op.precedence();
+            };
+        }
+    }
+
+    private final Rules rules;
     private final MolangLexer lexer;
     private final String source;
     private final Set<Expression> parenthesized = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -62,7 +90,8 @@ public final class MoLangParser {
     private boolean complex;
     private TokenKind previous;
 
-    private MoLangParser(final MolangLexer lexer, final String source) {
+    private MoLangParser(final MolangLexer lexer, final String source, Rules rules) {
+        this.rules = rules;
         this.lexer = lexer;
         this.source = source;
     }
@@ -83,10 +112,14 @@ public final class MoLangParser {
 
     /** Retain compound-node grouping for consumers whose admission rules depend on it. */
     public static Syntax parseSyntax(final String source) throws IOException {
+        return parseSyntax(source, Rules.MODERN);
+    }
+
+    public static Syntax parseSyntax(String source, Rules rules) throws IOException {
         final String expression = numericSuffixes(source);
         try (MolangLexer lexer = MolangLexer.lexer(expression)) {
             lexer.next();
-            final MoLangParser parser = new MoLangParser(lexer, expression);
+            final MoLangParser parser = new MoLangParser(lexer, expression, rules);
             if (parser.kind() == TokenKind.SEMICOLON) {
                 throw parser.error("An expression cannot begin with a semicolon");
             }
@@ -208,7 +241,7 @@ public final class MoLangParser {
                         this.next();
                         left =
                                 new TernaryConditionalExpression(
-                                        left, selected, this.expression(0));
+                                        left, selected, this.expression(rules == Rules.LEGACY ? CONDITIONAL : 0));
                     } else {
                         left =
                                 new BinaryExpression(
@@ -224,7 +257,7 @@ public final class MoLangParser {
                             case ASSIGN -> ASSIGNMENT;
                             case CONDITIONAL -> CONDITIONAL;
                             case NULL_COALESCE -> COALESCE;
-                            default -> operation.precedence();
+                            default -> rules.precedence(operation);
                         };
                     if (minimum >= precedence) {
                         return left;

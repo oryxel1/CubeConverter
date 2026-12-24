@@ -108,7 +108,7 @@ class CodecTest {
 
     @Test void keepsTheChannelAndTimestampInKeyframeErrors() {
         var track = json("""
-                {"rotation":{"0.5":{"pre":[0,0,0],"post":[0,false,2]}}}
+                {"rotation":{"0.5":{"pre":[0,0,0],"post":[0,[],2]}}}
                 """);
         var error = assertThrows(CodecException.class, () ->
                 BoneTrackReader.decoder(10, 1).decode(track, "walk.animation.json"));

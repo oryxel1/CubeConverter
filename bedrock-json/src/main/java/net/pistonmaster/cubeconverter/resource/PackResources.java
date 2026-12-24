@@ -24,6 +24,7 @@ import net.pistonmaster.cubeconverter.data.bedrock.BedrockActorData;
 import net.pistonmaster.cubeconverter.data.bedrock.controller.ModelBindings;
 import net.pistonmaster.cubeconverter.particle.ParticleDefinition;
 import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockAttachableData;
 import net.pistonmaster.cubeconverter.data.bedrock.BedrockEntityData;
@@ -57,7 +58,16 @@ import java.util.function.Supplier;
  * first access. Finish editing the files before constructing the library and treat results as shared.
  */
 public final class PackResources {
-    public record Layer(String name, PackFiles<byte[]> files) {}
+    public record Layer(String name, PackFiles<byte[]> files) {
+        /** Use the winning resource's layer, even when it comes from a dependency. */
+        public String minimumEngineVersion() {
+            String path = PackLayout.manifest(files);
+            if (path == null) return null;
+            byte[] data = files.get(path);
+            var manifest = PackJson.object(new String(data, StandardCharsets.UTF_8));
+            return PackManifestReader.DOCUMENT.decode(manifest).minimumEngineVersion();
+        }
+    }
     public record Problem(String pack, String path, RuntimeException cause) {}
 
     private record File(Layer pack, String path) {
@@ -308,6 +318,73 @@ public final class PackResources {
             }
             return Map.of();
         })));
+    }
+
+    public record MusicDefinition(String eventName, Integer minDelay, Integer maxDelay) {}
+
+    private static final JsonDecoder<MusicDefinition> MUSIC = in -> new MusicDefinition(
+            in.get("event_name", JsonCodecs.STRING), in.get("min_delay", JsonCodecs.INT, null),
+            in.get("max_delay", JsonCodecs.INT, null));
+
+    private final Supplier<ResourceIndex<MusicDefinition>> music = lazy(this::loadMusic);
+
+    private ResourceIndex<MusicDefinition> loadMusic() {
+        var index = new ResourceIndex<MusicDefinition>(report);
+        catalog("sounds/music_definitions.json", file -> {
+            var document = file.json();
+            var origin = source(file, document);
+            for (var entry : document.entrySet()) {
+                if (entry.getKey().equals("format_version")) continue;
+                index.add(entry.getKey(), origin, () -> MUSIC.decode(entry.getValue(), file.path + "/" + entry.getKey()));
+            }
+        });
+        return index;
+    }
+
+    public ResourceIndex<MusicDefinition> musicDefinitions() { return music.get(); }
+
+    private final Supplier<ResourceIndex<TextureSet>> textureSets = lazy(this::loadTextureSets);
+
+    private ResourceIndex<TextureSet> loadTextureSets() {
+        var index = new ResourceIndex<TextureSet>(report);
+        String suffix = ".texture_set.json";
+        scan("textures/", file -> {
+            if (!file.path.endsWith(suffix)) return;
+            String name = file.path.substring(0, file.path.length() - suffix.length());
+            index.add(name, new ResourceIndex.Source(file.pack, file.path, null),
+                    () -> TextureSet.read(file.json()));
+        });
+        return index;
+    }
+
+    /** Look up by extensionless texture path. Never merge channels across layers. */
+    public ResourceIndex<TextureSet> textureSets() { return textureSets.get(); }
+
+    /** Resolve all images against the winning definition. A missing image invalidates the whole set. */
+    public TextureSet.Resolved textureSet(String name) {
+        var entry = textureSets().find(name).orElse(null);
+        if (entry == null) return null;
+        var source = entry.source();
+        try {
+            return new TextureSet.Resolved(entry.value(), source.layer(), source.path());
+        } catch (RuntimeException error) {
+            report.accept(new Problem(source.layer().name(), source.path(), error));
+            return null;
+        }
+    }
+
+    public record Environment(EnvironmentSettings.Atmosphere atmosphere, EnvironmentSettings.Lighting lighting,
+                              EnvironmentSettings.Water water, EnvironmentSettings.ColorGrading colorGrading) {}
+
+    public Environment environment(ClientBiome biome) {
+        return new Environment(environmentValue(EnvironmentSettings.ATMOSPHERE, biome.atmosphereIdentifier()),
+                environmentValue(EnvironmentSettings.LIGHTING, biome.lightingIdentifier()),
+                environmentValue(EnvironmentSettings.WATER, biome.waterIdentifier()),
+                environmentValue(EnvironmentSettings.COLOR_GRADING, biome.colorGradingIdentifier()));
+    }
+
+    private <T> T environmentValue(ResourceIndex.Type<T> type, String reference) {
+        return reference == null ? null : index(type).get(reference);
     }
 
     public record SoundFile(Layer layer, String path) {

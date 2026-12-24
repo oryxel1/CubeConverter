@@ -75,10 +75,22 @@ Call `materialize()` to validate all entries before accepting the archive.
 
 Use `DirectoryFiles` for unpacked files. Pass the layers to `PackResources` in order of increasing priority.
 Call `terrainTextures().find(name)` to inspect the winning tile, its pack, path and format version.
+Use `textureSets().get("textures/blocks/stone")` to read a material definition without loading images.
+Call `textureSet("textures/blocks/stone")` to resolve its images in the pack that supplied the definition.
+Use `environment(biome)` to resolve atmosphere, lighting, water and color grading references.
+Look up a biome music name with `musicDefinitions().get(name)` to read the event and delays.
+
 Use `animations().bind(actor)` to resolve clip and controller aliases. Call `resolve(alias, false)` on the
 graph for each animation root you need. The host owns playback state, queries and rendering.
 
+For older packs, use the layer that supplied the expression. For example, take the layer from
+`animations().clips().find(id).orElseThrow().source().layer()`. Pass its `minimumEngineVersion()` to
+`MoLangParser.Rules.forPack` and construct one `MoLangEngine.CompiledExpressions` per rule set.
+The no-argument constructor uses modern precedence. The numeric version on an authored
+`Expression.Script` is separate from the pack version and survives a JSON round trip.
+
 Add `image-io` to either distribution on a JVM with `java.desktop`. Supply a pixel limit to `PackImage`.
+Call `PackImage.materialImages(resolved, maxPixels)` to decode and validate the images of a texture set.
 Call `image()` to decode a PNG, JPEG or TGA, or `png(false)` to pass through an existing PNG.
 
 Use `json-ui` or `vv-json-ui` for JSON UI declarations. Read the paths from `UiDefinitions.paths`,

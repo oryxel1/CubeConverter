@@ -24,6 +24,7 @@ import net.pistonmaster.cubeconverter.converter.BlockExporter;
 import net.pistonmaster.cubeconverter.util.element.Direction;
 
 import java.util.List;
+import java.util.Set;
 
 /** Rules in authored order. The selected face and the neighbor direction are independent. */
 public record BlockCulling(String identifier, List<Rule> rules) {
@@ -44,11 +45,15 @@ public record BlockCulling(String identifier, List<Rule> rules) {
 
     private static final JsonDecoder<Direction> DIRECTION = BedrockCodecs.DIRECTION;
 
+    private static final JsonDecoder<String> CONDITION = JsonCodecs.STRING.validate(
+            Set.of("same_block", "same_block_permutation", "same_culling_layer")::contains,
+            "Unknown culling condition");
+
     private static final JsonDecoder<Rule> RULE = input -> {
         var part = input.field("geometry_part");
-        return new Rule(part.get("bone", JsonCodecs.STRING), part.get("cube", JsonCodecs.INT.range(-1, Integer.MAX_VALUE), -1),
+        return new Rule(part.get("bone", JsonCodecs.STRING), part.get("cube", JsonCodecs.INT.range(0, Integer.MAX_VALUE), -1),
                 part.get("face", DIRECTION, null), input.get("direction", DIRECTION),
-                input.get("condition", JsonCodecs.STRING, null), input.get("cull_against_full_and_opaque", JsonCodecs.BOOLEAN, true));
+                input.get("condition", CONDITION, null), input.get("cull_against_full_and_opaque", JsonCodecs.BOOLEAN, true));
     };
 
     public static final JsonDecoder<BlockCulling> DECODER = decoder(Integer.MAX_VALUE);

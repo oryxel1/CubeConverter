@@ -91,6 +91,10 @@ public final class BedrockCodecs {
             parts -> new Color(parts.get(0), parts.get(1), parts.get(2)),
             color -> List.of(color.red, color.green, color.blue));
     private static final JsonDecoder<Color> HEX = STRING.map(Color::hex);
+    /** Biomes and visual settings store byte channels, unlike normalized animation colors. */
+    public static final JsonDecoder<Color> COLOR_255 = INT.range(0, 255).listOfSize(3)
+            .map(rgb -> new Color(rgb.get(0) / 255F, rgb.get(1) / 255F, rgb.get(2) / 255F))
+            .when(JsonArray.class::isInstance, HEX);
     public static final JsonCodec<Color> COLOR = JsonCodec.of(CHANNELS::encode, CHANNELS.when(JsonArray.class::isInstance, HEX));
 
     static final JsonDecoder<Integer> EXACT_INT = JsonDecoder.of(in -> in.required().getAsBigDecimal().intValueExact());

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.animation.Expression;
 import net.pistonmaster.cubeconverter.animation.ExpressionCodec;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
 
@@ -15,7 +16,9 @@ import java.util.List;
 public record ParticleBillboard(List<Expression> size, String facing, Direction direction, List<Expression> uv,
                                 List<Expression> uvSize, int width, int height, Flipbook flipbook, List<String> diagnostics) {
     // Billboard numeric literals can overflow a float. Animation constants require finite values.
-    public record Operand(float number, String script) {}
+    public record Operand(float number, String script, Integer version) {
+        public Operand(float number, String script) { this(number, script, null); }
+    }
     public record Direction(boolean custom, List<Operand> vector, float thresholdSquared, boolean readUv,
                             List<String> diagnostics) {}
     public record Flipbook(List<Operand> base, List<Float> size, List<Float> step, Operand maxFrame,
@@ -101,7 +104,15 @@ public record ParticleBillboard(List<Expression> size, String facing, Direction 
     }
 
     private static Operand operand(JsonInput in, float fallback, List<String> issues, String message) {
-        if (in.value() instanceof JsonPrimitive p && p.isString()) return new Operand(0, p.getAsString());
+        if (!missing(in) && (in.value().isJsonObject() || in.value() instanceof JsonPrimitive p && p.isString())) {
+            try {
+                var script = (Expression.Script) ExpressionCodec.SCALAR.decode(in);
+                return new Operand(0, script.source(), script.version());
+            } catch (CodecException invalid) {
+                issues.add(message);
+                return new Operand(fallback, null);
+            }
+        }
         if (missing(in)) issues.add(message);
         return new Operand(number(in, fallback, issues, message), null);
     }

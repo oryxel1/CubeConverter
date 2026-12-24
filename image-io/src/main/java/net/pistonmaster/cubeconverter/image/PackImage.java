@@ -17,6 +17,7 @@
  */
 package net.pistonmaster.cubeconverter.image;
 
+import net.pistonmaster.cubeconverter.resource.TextureSet;
 import net.pistonmaster.cubeconverter.resource.TgaTexture;
 
 import javax.imageio.ImageIO;
@@ -27,6 +28,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Decodes on demand and keeps original PNG bytes unless the caller requests a fresh encoding. */
 public final class PackImage {
@@ -47,6 +50,29 @@ public final class PackImage {
         if (bytes.length > PNG.length && Arrays.equals(bytes, 0, PNG.length, PNG, 0, PNG.length)) return "png";
         if (bytes.length >= 3 && bytes[0] == -1 && bytes[1] == -40 && bytes[2] == -1) return "jpg";
         return path.endsWith(".tga") ? "tga" : null;
+    }
+
+    /** Decode all referenced images before exposing a usable material. Uniform channels need no image. */
+    public static Map<TextureSet.Image, BufferedImage> materialImages(TextureSet.Resolved set, long maxPixels) throws IOException {
+        var images = new LinkedHashMap<TextureSet.Image, BufferedImage>();
+        var definition = set.definition();
+        for (var channel : new TextureSet.Channel[]{definition.color(), definition.normal(), definition.heightmap(),
+                definition.metalnessEmissiveRoughness(), definition.metalnessEmissiveRoughnessSubsurface()}) {
+            if (!(channel instanceof TextureSet.Image image)) continue;
+            var file = set.texture(image);
+            if (file == null) throw new IOException("Missing texture " + image.name());
+            byte[] data = file.bytes();
+            String format = format(file.path(), data);
+            if (format == null) throw new IOException("Unknown image format for " + file.path());
+            BufferedImage decoded = new PackImage(data, format, maxPixels).image();
+            int channels = decoded.getColorModel().getNumComponents();
+            // The TGA decoder expands both grayscale and color inputs to ARGB.
+            if (format.equals("tga") && (data[2] == 3 || data[2] == 11)) channels = (data[16] & 255) / 8;
+            if (channel == definition.heightmap() ? channels != 1 : channels < 3 || channels > 4)
+                throw new IOException("Invalid channel count for " + file.path());
+            images.put(image, decoded);
+        }
+        return Map.copyOf(images);
     }
 
     public synchronized BufferedImage image() throws IOException {
