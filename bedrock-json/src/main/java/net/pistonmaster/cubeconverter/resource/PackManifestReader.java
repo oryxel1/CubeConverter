@@ -1,6 +1,8 @@
 package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import net.pistonmaster.cubeconverter.codec.FormatVersion;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 import net.pistonmaster.cubeconverter.codec.JsonInput;
@@ -14,12 +16,17 @@ import java.util.Map;
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
 public final class PackManifestReader {
+    public static final int MAX_PERFORMANCE_TIER = 5;
+
     private PackManifestReader() {}
 
     public record Module(String type, Id id, String description, String language, String entry) {}
     public record ScriptDependency(String moduleName, String version) {}
     public record Subpack(String folder, String name, Integer memoryTier, Integer memoryPerformanceTier) {
-        private Integer selectionTier() { return memoryTier == null ? memoryPerformanceTier : null; }
+        private Integer selectionTier() {
+            if (memoryTier != null || memoryPerformanceTier == null) return null;
+            return Math.min(memoryPerformanceTier, MAX_PERFORMANCE_TIER);
+        }
 
         public Subpack(String folder, String name, Integer memoryTier) { this(folder, name, memoryTier, null); }
     }
@@ -58,7 +65,7 @@ public final class PackManifestReader {
             STRING.optionalFieldOf("folder_name", Subpack::folder),
             STRING.optionalFieldOf("name", Subpack::name),
             INT.optionalFieldOf("memory_tier", Subpack::memoryTier),
-            INT.range(0, 5).optionalFieldOf("memory_performance_tier", Subpack::memoryPerformanceTier),
+            INT.range(0, Integer.MAX_VALUE).optionalFieldOf("memory_performance_tier", Subpack::memoryPerformanceTier),
             Subpack::new);
 
     public static final JsonCodec<Metadata> METADATA = JsonCodec.object(
@@ -92,6 +99,11 @@ public final class PackManifestReader {
         public String packOptimizationVersion() { return headerInput().get("pack_optimization_version", TEXT, null); }
         public Boolean allowRandomSeed() { return headerInput().get("allow_random_seed", FLAG, null); }
         public Boolean lockTemplateOptions() { return headerInput().get("lock_template_options", FLAG, null); }
+        public boolean supportsEngine(FormatVersion target) {
+            String minimum = minimumEngineVersion();
+            return minimum == null || BedrockCodecs.ENGINE_VERSION.decode(new JsonPrimitive(minimum)).compareTo(target) <= 0;
+        }
+
         public String minimumEngineVersion() { return headerInput().get("min_engine_version", BedrockCodecs.MIN_ENGINE_VERSION, null); }
         public String baseGameVersion() { return headerInput().get("base_game_version", BedrockCodecs.MIN_ENGINE_VERSION, null); }
         public List<String> capabilities() { return input().list("capabilities", STRING); }

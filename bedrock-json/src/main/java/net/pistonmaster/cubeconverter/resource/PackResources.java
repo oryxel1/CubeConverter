@@ -41,6 +41,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,11 +62,16 @@ public final class PackResources {
     public record Layer(String name, PackFiles<byte[]> files) {
         /** Use the winning resource's layer, even when it comes from a dependency. */
         public String minimumEngineVersion() {
+            var document = manifest();
+            return document == null ? null : document.minimumEngineVersion();
+        }
+
+        private PackManifestReader.Document manifest() {
             String path = PackLayout.manifest(files);
             if (path == null) return null;
             byte[] data = files.get(path);
             var manifest = PackJson.object(new String(data, StandardCharsets.UTF_8));
-            return PackManifestReader.DOCUMENT.decode(manifest).minimumEngineVersion();
+            return PackManifestReader.DOCUMENT.decode(manifest);
         }
     }
     public record Problem(String pack, String path, RuntimeException cause) {}
@@ -80,8 +86,20 @@ public final class PackResources {
     private final Consumer<Problem> report;
 
     public PackResources(List<Layer> layers, String engineVersion, Consumer<Problem> report) {
-        this.layers = List.copyOf(layers);
-        this.target = EntityLayers.engineVersion(new JsonPrimitive(engineVersion));
+        var version = BedrockCodecs.ENGINE_VERSION.decode(new JsonPrimitive(engineVersion));
+        this.target = new int[]{version.major(), version.minor(), version.patch()};
+        this.layers = layers.stream().filter(layer -> {
+            try {
+                var document = layer.manifest();
+                if (document == null || document.supportsEngine(version)) return true;
+            } catch (RuntimeException error) {
+                report.accept(new Problem(layer.name, "manifest.json", error));
+                return true;
+            }
+            report.accept(new Problem(layer.name, PackLayout.manifest(layer.files),
+                    new IllegalArgumentException("Pack requires a newer engine than " + version)));
+            return false;
+        }).toList();
         this.report = report;
     }
 
@@ -212,11 +230,14 @@ public final class PackResources {
 
     private ResourceIndex<TextureAtlas.Tile> loadTerrain() {
         var result = new ResourceIndex<TextureAtlas.Tile>(report);
+        var tiles = new LinkedHashMap<String, TextureAtlas.Tile>();
         catalog("textures/terrain_texture.json", file -> {
             var document = file.json();
             var source = source(file, document);
             packAtlas(file, document).tiles().forEach((name, tile) -> {
-                if (tile.path(0) != null) result.add(name, source, () -> tile);
+                if (tile.path(0) == null) return;
+                var merged = tiles.merge(name, tile, TextureAtlas.Tile::overlay);
+                result.add(name, source, () -> merged);
             });
         });
         return result;
@@ -438,8 +459,8 @@ public final class PackResources {
      */
     public Map<String, ClientItem> itemsWithOverrides(Iterable<String> removed, Iterable<ClientItem> replacements) {
         var result = new LinkedHashMap<>(items());
-        for (String id : removed) result.remove(key(id));
-        for (ClientItem item : replacements) result.put(key(item.identifier()), item);
+        for (String id : removed) result.remove(itemKey(id));
+        for (ClientItem item : replacements) result.put(itemKey(item.identifier()), item);
         return Collections.unmodifiableMap(result);
     }
 
@@ -458,7 +479,7 @@ public final class PackResources {
     public BedrockGeometryModel model(String name) { return geometry.get().all.get(name); }
 
     public Optional<TextureAtlas.Tile> itemIcon(String identifier, String variant) {
-        var item = items().get(key(identifier));
+        var item = items().get(itemKey(identifier));
         if (item == null) return Optional.empty();
         String icon = item.icons().getOrDefault(variant, item.icon());
         return icon == null ? Optional.empty() : Optional.ofNullable(itemTextures().get(icon));
@@ -521,6 +542,8 @@ public final class PackResources {
         }
     }
 
+    private static String itemKey(String id) { return key(BedrockNames.lowercase(id)); }
+
     private static String key(String id) { return BedrockCodecs.Identifier.parse(id).toString(); }
 
     private <T> Map<String, T> definitions(String directory, JsonDecoder<T> decoder, Function<T, String> id) {
@@ -534,11 +557,17 @@ public final class PackResources {
 
     private Map<String, ClientItem> loadItems() {
         var result = new LinkedHashMap<String, ClientItem>();
-        scan("items/", file -> {
-            var decoder = ClientItem.recovering(error -> report.accept(new Problem(file.pack.name, file.path, error)));
-            var item = decoder.decode(file.json(), file.path);
-            result.put(key(item.identifier()), item);
-        });
+        for (var files : documents.get()) {
+            var items = new LinkedHashMap<String, ClientItem>();
+            files.stream().filter(file -> file.path.startsWith("items/"))
+                    .sorted(Comparator.comparing(File::path))
+                    .forEach(file -> read(file, () -> {
+                        var decoder = ClientItem.recovering(error -> report.accept(new Problem(file.pack.name, file.path, error)));
+                        var item = decoder.decode(file.json(), file.path);
+                        items.putIfAbsent(itemKey(item.identifier()), item);
+                    }));
+            result.putAll(items);
+        }
         return Collections.unmodifiableMap(result);
     }
 
@@ -577,7 +606,9 @@ public final class PackResources {
         var result = new LinkedHashMap<String, TextureAtlas.Tile>();
         catalog("textures/item_texture.json", file -> {
             var atlas = packAtlas(file, file.json());
-            if (atlas.name() == null || atlas.name().equals("atlas.items")) result.putAll(atlas.tiles());
+            if (atlas.name() == null || atlas.name().equals("atlas.items")) {
+                atlas.tiles().forEach((name, tile) -> result.merge(name, tile, TextureAtlas.Tile::overlay));
+            }
         });
         return Collections.unmodifiableMap(result);
     }

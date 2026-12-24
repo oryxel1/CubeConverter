@@ -52,6 +52,62 @@ class PackResourcesTest {
     }
 
     @Test
+    void shortAtlasArraysKeepUnchangedLowerSlots() {
+        var base = bytes("""
+                {"texture_data":{"crop":{"textures":["seed","grown"]},"tool":{"textures":["a","b"]}}}
+                """);
+        var top = bytes("""
+                {"texture_data":{"crop":{"textures":["new"]},"tool":{"textures":"single"}}}
+                """);
+        var packs = resources(PackFiles.of(Map.of("textures/terrain_texture.json", base, "textures/item_texture.json", base)),
+                PackFiles.of(Map.of("textures/terrain_texture.json", top, "textures/item_texture.json", top)));
+        assertEquals("new", packs.terrainTextures().get("crop").path(0));
+        assertEquals("grown", packs.terrainTextures().get("crop").path(1));
+        assertEquals("grown", packs.itemTextures().get("crop").path(1));
+        assertEquals("single", packs.itemTextures().get("tool").path(1));
+    }
+
+    @Test
+    void firstItemPathWinsWithinEachPackRegardlessOfArchiveOrder() {
+        String item = """
+                {"minecraft:item":{"description":{"identifier":"minecraft:RaBBiT_HiDe"},"components":{"minecraft:icon":"%s"}}}
+                """;
+        var files = new LinkedHashMap<String, byte[]>();
+        files.put("items/z.json", bytes(item.formatted("last")));
+        files.put("items/a.json", bytes(item.formatted("First")));
+        var lower = PackFiles.of(Map.of("items/0.json", bytes(item.formatted("base"))));
+        for (int i = 0; i < 2; i++) {
+            var packs = resources(lower, PackFiles.of(files));
+            assertEquals("First", packs.items().get("minecraft:rabbit_hide").icon());
+            assertTrue(packs.itemsWithOverrides(List.of("RABBIT_HIDE"), List.of()).isEmpty());
+            files.put("items/z.json", files.remove("items/z.json"));
+        }
+    }
+
+    @Test
+    void onlyCompatibleLayersContributeResources() {
+        var base = PackFiles.of(Map.of("manifest.json", bytes("""
+                {"header":{"min_engine_version":[1,21,0]}}
+                """), "texts/en_US.lang", bytes("key=base")));
+        var future = PackFiles.of(Map.of("manifest.json", bytes("""
+                {"header":{"min_engine_version":[1,21,1]}}
+                """), "texts/en_US.lang", bytes("key=future")));
+        assertEquals("base", resources(base, future).language("en_US").get("key"));
+        assertEquals(List.of("layer1"), problems.stream().map(PackResources.Problem::pack).toList());
+    }
+
+    @Test
+    void performanceTiersAboveFiveTieAtTheHighestProfile() {
+        var doc = PackManifestReader.DOCUMENT.decode(PackJson.object("""
+                {"subpacks":[{"folder_name":"first","memory_performance_tier":7},
+                             {"folder_name":"second","memory_performance_tier":6},
+                             {"folder_name":"low","memory_performance_tier":4}]}
+                """));
+        assertEquals("second", doc.preferredSubpack(5).folder());
+        assertEquals("low", doc.preferredSubpack(4).folder());
+    }
+
+    @Test
     void malformedAtlasTilesDoNotHideOtherTilesOrValidLowerDefinitions() {
         var lower = PackFiles.of(Map.of("textures/item_texture.json", bytes("""
                 {"texture_data":{"tool":{"textures":"textures/base"}}}

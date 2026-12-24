@@ -23,6 +23,7 @@ import com.google.gson.JsonPrimitive;
 import net.pistonmaster.cubeconverter.codec.JsonCodecs;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +71,16 @@ public record TextureAtlas(String name, Map<String, Tile> tiles, String resource
 
         public boolean indexed() { return textures instanceof Textures.Indexed; }
         public List<List<Variation>> variants() { return textures.groups().stream().map(Group::choices).toList(); }
+
+        static Tile overlay(Tile lower, Tile upper) {
+            if (lower == null || !lower.indexed() || !upper.indexed()) return upper;
+            var base = lower.textures.groups();
+            var prefix = upper.textures.groups();
+            if (prefix.size() >= base.size()) return upper;
+            var groups = new ArrayList<>(prefix);
+            groups.addAll(base.subList(prefix.size(), base.size()));
+            return new Tile(new Textures.Indexed(groups), upper.quad);
+        }
 
         public List<Variation> choices(int index) {
             if (index < 0) return List.of();
