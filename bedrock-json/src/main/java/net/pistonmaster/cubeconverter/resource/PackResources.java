@@ -591,8 +591,7 @@ public final class PackResources {
             var origin = source(file, document);
             for (var pointer : GeometrySource.discover(document)) {
                 var model = new Model(geometry, pointer, origin);
-                var previous = parents.get(pointer.identifier());
-                if (previous == null || previous.pointer.modern() || !pointer.modern()) parents.put(pointer.identifier(), model);
+                parents.put(pointer.identifier(), model);
                 sources.add(model);
             }
         });
@@ -600,7 +599,6 @@ public final class PackResources {
         var all = new ResourceIndex<BedrockGeometryModel>(report);
         for (var model : sources) {
             String name = model.pointer.identifier();
-            if (model.pointer.modern() && !parents.get(name).pointer.modern()) continue;
             var read = lazy(() -> BedrockGeometryParser.parse(model.document(), id -> {
                 var parent = parents.get(id);
                 return parent == null ? null : parent.document();

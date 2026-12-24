@@ -52,7 +52,7 @@ class PackResourcesTest {
     }
 
     @Test
-    void rawGeometryKeepsLegacyPrecedenceAndIsolatesConflictingDefinitions() {
+    void rawGeometryUsesTheUpperLayerAndIsolatesConflictingDefinitions() {
         var lower = new GeometryCatalog(null, List.of(PackFiles.of(Map.of(
                 "models/base.json", bytes("{\"geometry.a\":{\"bones\":[]}}")))));
         var upper = new GeometryCatalog(lower, List.of(PackFiles.of(Map.of(
@@ -61,8 +61,9 @@ class PackResourcesTest {
                          "geometry.b":{"texturewidth":16}}
                         """),
                 "models/conflict.json", bytes("{\"geometry.b\":{\"texturewidth\":32}}")))));
-        assertTrue(upper.shares("geometry.a", lower));
-        assertTrue(upper.model("geometry.a").has("geometry.a"));
+        assertFalse(upper.shares("geometry.a", lower));
+        assertTrue(upper.model("geometry.a").has("minecraft:geometry"));
+        assertTrue(lower.model("geometry.a").has("geometry.a"));
         assertThrows(IllegalArgumentException.class, () -> upper.model("geometry.b"));
         assertNull(lower.model("geometry.b"));
     }
@@ -247,6 +248,28 @@ class PackResourcesTest {
         pack.entityDescription("minecraft:pig").remove("animations");
         assertTrue(pack.entityDescription("minecraft:pig").has("animations"));
         assertEquals(List.of("entity/bad.json"), problems.stream().map(PackResources.Problem::path).toList());
+    }
+
+    @Test
+    void mixedGeometryFormatsFollowPackOrderForEntitiesAndInheritedModels() {
+        var legacy = PackFiles.of(Map.of("models/entity/base.json", bytes("""
+                {"format_version":"1.8.0","geometry.base":{"texturewidth":32,"bones":[]}}
+                """)));
+        var modern = PackFiles.of(Map.of("models/entity/override.json", bytes("""
+                {"format_version":"1.12.0","minecraft:geometry":[
+                  {"description":{"identifier":"geometry.base","texture_width":64},"bones":[]}]}
+                """)));
+        var child = PackFiles.of(Map.of("models/entity/child.json", bytes("""
+                {"geometry.child:geometry.base":{}}
+                """)));
+
+        var modernOnTop = resources(legacy, modern, child);
+        var legacyOnTop = resources(modern, legacy, child);
+        for (String id : List.of("geometry.base", "geometry.child")) {
+            assertEquals(64F, modernOnTop.entityModel(id).textureSize().getX());
+            assertEquals(32F, legacyOnTop.entityModel(id).textureSize().getX());
+        }
+        assertTrue(problems.isEmpty(), problems::toString);
     }
 
     @Test

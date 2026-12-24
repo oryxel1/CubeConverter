@@ -34,7 +34,6 @@ public final class GeometryCatalog {
 
     private record Model(Document file, GeometrySource pointer) {
         JsonObject select() { return pointer.select(file.read()); }
-        boolean modern() { return pointer.modern(); }
     }
 
     public GeometryCatalog(GeometryCatalog base, List<PackFiles<byte[]>> layers) {
@@ -52,12 +51,7 @@ public final class GeometryCatalog {
                         group.add(model);
                 }
             }
-            local.forEach((name, values) -> {
-                // A legacy definition takes precedence even over a modern definition in a higher layer.
-                var lower = index.get(name);
-                if (lower == null || lower.stream().anyMatch(Model::modern) || !values.stream().allMatch(Model::modern))
-                    index.put(name, List.copyOf(values));
-            });
+            local.forEach((name, values) -> index.put(name, List.copyOf(values)));
         }
         models = Map.copyOf(index);
     }
