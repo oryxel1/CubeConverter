@@ -17,6 +17,7 @@
  */
 package net.pistonmaster.cubeconverter.image;
 
+import net.pistonmaster.cubeconverter.resource.PackFiles;
 import net.pistonmaster.cubeconverter.resource.TextureSet;
 import net.pistonmaster.cubeconverter.resource.TgaTexture;
 
@@ -59,20 +60,38 @@ public final class PackImage {
         for (var channel : new TextureSet.Channel[]{definition.color(), definition.normal(), definition.heightmap(),
                 definition.metalnessEmissiveRoughness(), definition.metalnessEmissiveRoughnessSubsurface()}) {
             if (!(channel instanceof TextureSet.Image image)) continue;
-            var file = set.texture(image);
-            if (file == null) throw new IOException("Missing texture " + image.name());
-            byte[] data = file.bytes();
-            String format = format(file.path(), data);
-            if (format == null) throw new IOException("Unknown image format for " + file.path());
-            BufferedImage decoded = new PackImage(data, format, maxPixels).image();
-            int channels = decoded.getColorModel().getNumComponents();
-            // The TGA decoder expands both grayscale and color inputs to ARGB.
-            if (format.equals("tga") && (data[2] == 3 || data[2] == 11)) channels = (data[16] & 255) / 8;
-            if (channel == definition.heightmap() ? channels != 1 : channels < 3 || channels > 4)
-                throw new IOException("Invalid channel count for " + file.path());
-            images.put(image, decoded);
+            int min = channel == definition.heightmap() ? 1 : channel == definition.metalnessEmissiveRoughnessSubsurface() ? 4 : 3;
+            images.put(image, materialImage(set.layer().files(), set.imagePath(image), min, maxPixels));
         }
         return Map.copyOf(images);
+    }
+
+    private static BufferedImage materialImage(PackFiles<byte[]> files, String name, int minChannels, long maxPixels) throws IOException {
+        if (files.contains(name)) return decodeLayer(name, files.get(name), minChannels, maxPixels);
+        IOException failure = null;
+        for (String extension : PackFiles.TEXTURE_EXTENSIONS) {
+            String path = name + "." + extension;
+            if (!files.contains(path)) continue;
+            try {
+                return decodeLayer(path, files.get(path), minChannels, maxPixels);
+            } catch (IOException | IllegalArgumentException invalid) {
+                failure = new IOException("Invalid material image " + path, invalid);
+            }
+        }
+        if (failure != null) throw failure;
+        throw new IOException("Missing texture " + name);
+    }
+
+    private static BufferedImage decodeLayer(String path, byte[] data, int minChannels, long maxPixels) throws IOException {
+        String format = format(path, data);
+        if (format == null) throw new IOException("Unknown image format for " + path);
+        BufferedImage decoded = new PackImage(data, format, maxPixels).image();
+        int channels = decoded.getColorModel().getNumComponents();
+        // The TGA decoder expands both grayscale and color inputs to ARGB.
+        if (format.equals("tga") && (data[2] == 3 || data[2] == 11)) channels = (data[16] & 255) / 8;
+        if (minChannels == 1 ? channels != 1 : channels < minChannels || channels > 4)
+            throw new IOException("Invalid channel count for " + path);
+        return decoded;
     }
 
     public synchronized BufferedImage image() throws IOException {

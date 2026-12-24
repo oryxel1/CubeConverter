@@ -52,6 +52,27 @@ class PackResourcesTest {
     }
 
     @Test
+    void malformedAtlasTilesDoNotHideOtherTilesOrValidLowerDefinitions() {
+        var lower = PackFiles.of(Map.of("textures/item_texture.json", bytes("""
+                {"texture_data":{"tool":{"textures":"textures/base"}}}
+                """)));
+        var atlas = bytes("""
+                {"padding":null,"texture_data":{
+                  "tool":{"textures":"textures/bad","quad":false},
+                  "icon":{"textures":"textures/icon"},
+                  "broken":{"textures":[{"path":"textures/other","weight":1.5}]}
+                }}
+                """);
+        var packs = resources(lower, PackFiles.of(Map.of("textures/item_texture.json", atlas,
+                "textures/terrain_texture.json", atlas)));
+        assertEquals("textures/base", packs.itemTextures().get("tool").path(0));
+        assertEquals("textures/icon", packs.itemTextures().get("icon").path(0));
+        assertEquals("textures/icon", packs.terrainTextures().get("icon").path(0));
+        assertFalse(packs.itemTextures().containsKey("broken"));
+        assertTrue(problems.stream().anyMatch(problem -> problem.cause().getMessage().contains("tool.quad")));
+    }
+
+    @Test
     void rawGeometryUsesTheUpperLayerAndIsolatesConflictingDefinitions() {
         var lower = new GeometryCatalog(null, List.of(PackFiles.of(Map.of(
                 "models/base.json", bytes("{\"geometry.a\":{\"bones\":[]}}")))));

@@ -111,6 +111,13 @@ public record TextureAtlas(String name, Map<String, Tile> tiles, String resource
     static final JsonDecoder<Tile> OPTIONAL_TILE = TILE.when(
             value -> value instanceof JsonObject tile && tile.has("textures"), in -> null);
 
+    // Pack lookup only needs the atlas name and tiles. Layout metadata must not hide valid entries.
+    static final JsonDecoder<TextureAtlas> PACK = in -> {
+        var data = in.objectOrEmpty("texture_data");
+        var tiles = TILE.recoveringMembers(key -> data.raw(key) instanceof JsonObject tile && tile.has("textures"));
+        return new TextureAtlas(in.text("texture_name"), tiles.decode(data));
+    };
+
     public static final JsonDecoder<TextureAtlas> DECODER = in -> {
         var data = in.objectOrEmpty("texture_data");
         return new TextureAtlas(in.text("texture_name"), TILE.members(key ->

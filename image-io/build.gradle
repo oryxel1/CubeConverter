@@ -5,4 +5,5 @@ description = 'JVM image codecs for CubeConverter packs'
 dependencies {
     compileOnly files(rootProject.tasks.named('jar'))
     testImplementation files(rootProject.tasks.named('jar'))
+    testRuntimeOnly 'com.google.code.gson:gson:2.15.0'
 }

@@ -58,20 +58,24 @@ public record TextureSet(Channel color, Channel normal, Channel heightmap, Chann
         public Resolved {
             for (Channel channel : new Channel[]{definition.color, definition.normal, definition.heightmap,
                     definition.metalnessEmissiveRoughness, definition.metalnessEmissiveRoughnessSubsurface}) {
-                if (channel instanceof Image image && resolve(layer, path, image) == null)
+                if (channel instanceof Image image && layer.files().resolveTexture(imagePath(path, image)) == null)
                     throw new IllegalArgumentException("Missing local texture " + image.name());
             }
         }
 
         public PackResources.Texture texture(Image image) {
-            String file = resolve(layer, path, image);
+            String file = layer.files().resolveTexture(imagePath(image));
             return file == null ? null : new PackResources.Texture(layer, file);
         }
 
-        private static String resolve(PackResources.Layer layer, String path, Image image) {
+        public String imagePath(Image image) {
+            return imagePath(path, image);
+        }
+
+        private static String imagePath(String path, Image image) {
             String name = image.name();
             String directory = path.substring(0, path.lastIndexOf('/') + 1);
-            return layer.files().resolveTexture(name.startsWith("textures/") ? name : directory + name);
+            return name.startsWith("textures/") ? name : directory + name;
         }
     }
 }

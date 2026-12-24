@@ -202,12 +202,19 @@ public final class PackResources {
         return bind(actor, ModelBindings.collect(actor, renderControllers()::get));
     }
 
+    private TextureAtlas packAtlas(File file, JsonObject document) {
+        var atlas = TextureAtlas.PACK.tryDecode(document, file.path);
+        atlas.errors().forEach(error -> report.accept(new Problem(file.pack.name, file.path,
+                new IllegalArgumentException(error.toString()))));
+        return atlas.value() != null ? atlas.value() : new TextureAtlas(null, Map.of());
+    }
+
     private ResourceIndex<TextureAtlas.Tile> loadTerrain() {
         var result = new ResourceIndex<TextureAtlas.Tile>(report);
         catalog("textures/terrain_texture.json", file -> {
             var document = file.json();
             var source = source(file, document);
-            TextureAtlas.read(document).tiles().forEach((name, tile) -> {
+            packAtlas(file, document).tiles().forEach((name, tile) -> {
                 if (tile.path(0) != null) result.add(name, source, () -> tile);
             });
         });
@@ -545,7 +552,7 @@ public final class PackResources {
     private Map<String, TextureAtlas.Tile> loadItemTextures() {
         var result = new LinkedHashMap<String, TextureAtlas.Tile>();
         catalog("textures/item_texture.json", file -> {
-            var atlas = TextureAtlas.read(file.json());
+            var atlas = packAtlas(file, file.json());
             if (atlas.name() == null || atlas.name().equals("atlas.items")) result.putAll(atlas.tiles());
         });
         return Collections.unmodifiableMap(result);
