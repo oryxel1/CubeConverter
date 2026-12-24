@@ -97,7 +97,7 @@ public final class PackResources {
     private final Supplier<PackSounds> sounds = lazy(this::loadSounds);
     private final Map<String, LanguageTable> languages = new ConcurrentHashMap<>();
     private final Supplier<List<List<File>>> documents = lazy(this::discover);
-    private final Supplier<Map<String, ClientItem>> items = lazy(() -> definitions("items/", ClientItem.DECODER, ClientItem::identifier));
+    private final Supplier<Map<String, ClientItem>> items = lazy(this::loadItems);
     private final Supplier<Map<String, ClientBiome>> biomes = lazy(() -> definitions("biomes/", input -> {
         var biome = ClientBiome.DECODER.decode(input);
         biome.skyRgb();
@@ -514,6 +514,16 @@ public final class PackResources {
         scan(directory, file -> {
             T value = decoder.decode(file.json(), file.path);
             result.put(key(id.apply(value)), value);
+        });
+        return Collections.unmodifiableMap(result);
+    }
+
+    private Map<String, ClientItem> loadItems() {
+        var result = new LinkedHashMap<String, ClientItem>();
+        scan("items/", file -> {
+            var decoder = ClientItem.recovering(error -> report.accept(new Problem(file.pack.name, file.path, error)));
+            var item = decoder.decode(file.json(), file.path);
+            result.put(key(item.identifier()), item);
         });
         return Collections.unmodifiableMap(result);
     }

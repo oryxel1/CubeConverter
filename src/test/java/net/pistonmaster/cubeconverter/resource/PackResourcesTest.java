@@ -165,6 +165,29 @@ class PackResourcesTest {
     }
 
     @Test
+    void keepsItemIconsWhenIndividualGameplayComponentsFail() {
+        var pack = resources(PackFiles.of(Map.of(
+                "items/stick.json", bytes("""
+                    {"minecraft:item":{"description":{"identifier":"minecraft:stick"},"components":{
+                        "minecraft:icon":"diamond","minecraft:cooldown":{"duration":2},
+                        "minecraft:use_modifiers":{"use_duration":3}}}}
+                    """),
+                "items/carrot.json", bytes("""
+                    {"minecraft:item":{"description":{"identifier":"minecraft:carrot"},"components":{
+                        "minecraft:icon":"emerald","minecraft:use_modifiers":{"use_duration":"oops"}}}}
+                    """))));
+        var stick = pack.items().get("minecraft:stick");
+        assertEquals("diamond", stick.icon());
+        assertNull(stick.cooldown());
+        assertEquals(3F, stick.useModifiers().useDuration());
+        var carrot = pack.items().get("minecraft:carrot");
+        assertEquals("emerald", carrot.icon());
+        assertNull(carrot.useModifiers());
+        assertEquals(List.of("items/carrot.json", "items/stick.json"),
+                problems.stream().map(PackResources.Problem::path).sorted().toList());
+    }
+
+    @Test
     void resolvesReplacementItemsWithoutChangingOtherSessions() {
         var pack = resources(PackFiles.of(Map.of("items/base.json", bytes("""
                 {"minecraft:item":{"description":{"identifier":"base"},"components":{"minecraft:icon":"old"}}}

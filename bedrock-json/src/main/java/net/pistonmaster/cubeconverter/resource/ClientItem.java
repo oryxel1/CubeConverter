@@ -19,10 +19,12 @@ package net.pistonmaster.cubeconverter.resource;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.pistonmaster.cubeconverter.codec.CodecException;
 import net.pistonmaster.cubeconverter.codec.JsonCodec;
 import net.pistonmaster.cubeconverter.codec.JsonDecoder;
 
 import java.util.Map;
+import java.util.function.Consumer;
 
 import static net.pistonmaster.cubeconverter.codec.JsonCodecs.*;
 
@@ -49,16 +51,35 @@ public record ClientItem(String identifier, Map<String, String> icons, String di
                     TEXT.primitiveOrDefault(null).wrappedOrDirect("texture")
                             .map(path -> path == null ? Map.of() : Map.of("default", path)));
 
-    public static final JsonDecoder<ClientItem> DECODER = JsonDecoder.of(input -> {
-        var item = input.field("minecraft:item");
-        var components = item.objectOrEmpty("components");
-        return new ClientItem(item.field("description").get("identifier", STRING),
-                components.get("minecraft:icon", ICONS, Map.of()),
-                components.get("minecraft:display_name", VALUE, null),
-                Boolean.parseBoolean(components.get("minecraft:hand_equipped", VALUE, null)),
-                components.get("minecraft:cooldown", COOLDOWN, null),
-                components.get("minecraft:use_modifiers", USE_MODIFIERS, null));
-    });
+    public static final JsonDecoder<ClientItem> DECODER = decoder(COOLDOWN, USE_MODIFIERS);
+
+    static JsonDecoder<ClientItem> recovering(Consumer<CodecException> report) {
+        return decoder(component(COOLDOWN, report), component(USE_MODIFIERS, report));
+    }
+
+    private static <T> JsonDecoder<T> component(JsonDecoder<T> decoder, Consumer<CodecException> report) {
+        return input -> {
+            try {
+                return decoder.decode(input);
+            } catch (CodecException failure) {
+                report.accept(failure);
+                return null;
+            }
+        };
+    }
+
+    private static JsonDecoder<ClientItem> decoder(JsonDecoder<Cooldown> cooldown, JsonDecoder<UseModifiers> useModifiers) {
+        return JsonDecoder.of(input -> {
+            var item = input.field("minecraft:item");
+            var components = item.objectOrEmpty("components");
+            return new ClientItem(item.field("description").get("identifier", STRING),
+                    components.get("minecraft:icon", ICONS, Map.of()),
+                    components.get("minecraft:display_name", VALUE, null),
+                    Boolean.parseBoolean(components.get("minecraft:hand_equipped", VALUE, null)),
+                    components.get("minecraft:cooldown", cooldown, null),
+                    components.get("minecraft:use_modifiers", useModifiers, null));
+        });
+    }
 
     public ClientItem {
         icons = Map.copyOf(icons);
