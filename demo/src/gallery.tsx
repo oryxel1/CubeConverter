@@ -1,3 +1,4 @@
+import mit from "../../LICENSE?raw";
 import { strToU8, zipSync } from "fflate";
 import { colors, gallery as originals } from "./example";
 import { samples } from "./samples";
@@ -84,8 +85,9 @@ function downloadPack(id: ExampleId) {
               },
             },
           }),
+          "LICENSE.txt": strToU8(mit),
           "CREDITS.txt": strToU8(
-            "CubeConverter contributors · GPL-3.0\nhttps://github.com/AlexProgrammerDE/CubeConverter/tree/main/demo",
+            "CubeConverter contributors · MIT\nhttps://github.com/AlexProgrammerDE/CubeConverter/tree/main/demo",
           ),
         },
   );
@@ -145,7 +147,7 @@ export function Gallery({ pack, open }: { pack: Pack; open: (pack: Pack) => void
               <>
                 CubeConverter contributors ·{" "}
                 <a href="https://github.com/AlexProgrammerDE/CubeConverter/blob/main/LICENSE">
-                  GPL-3.0
+                  MIT
                 </a>
               </>
             )}

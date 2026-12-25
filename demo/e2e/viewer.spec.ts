@@ -1,4 +1,4 @@
-import { strToU8, zipSync, unzipSync } from "fflate";
+import { strFromU8, strToU8, zipSync, unzipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { Viewer } from "../src/runtime";
@@ -198,6 +198,9 @@ test("share, export and reopen gallery models", async ({ page }) => {
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download .mcpack" }).click();
   const file = await download;
+  const files = unzipSync(await readFile(await file.path()));
+  expect(strFromU8(files["LICENSE.txt"])).toBe(await readFile("../LICENSE", "utf8"));
+  expect(strFromU8(files["CREDITS.txt"])).toContain("CubeConverter contributors · MIT");
   await gallery.getByText("Pip").click();
   await page.locator("input[type=file]").setInputFiles({
     name: file.suggestedFilename(),
@@ -291,6 +294,11 @@ test("preview and export the seven third-party packs", async ({ page }) => {
         true,
       );
     expect(files["LICENSE.txt"].length).toBeGreaterThan(0);
+    if (id === "bow") {
+      expect(strFromU8(files["GPL-3.0.txt"])).toContain("GNU GENERAL PUBLIC LICENSE");
+    } else {
+      expect(strFromU8(files["LICENSE.txt"])).toContain("Microsoft Corporation");
+    }
     expect(Object.keys(files)).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/^animations\//),

@@ -9,3 +9,10 @@ dependencies {
     api project(':render')
     api project(':resources')
 }
+
+// The bundled distributions already include this notice through their own resources.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('src/main/resources')) {
+        include 'META-INF/licenses/brarchive-extractor.txt'
+    }
+}

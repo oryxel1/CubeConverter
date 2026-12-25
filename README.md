@@ -5,6 +5,11 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 > This is the official successor to [Oryxel/CubeConverter](https://github.com/Oryxel/CubeConverter).
 > Oryxel transferred ownership and maintenance of CubeConverter to [AlexProgrammerDE](https://github.com/AlexProgrammerDE).
 
+## License
+
+CubeConverter is available under the [MIT License](LICENSE). Third-party code and sample assets retain their own licenses.
+The model studio includes the applicable license files in each example pack.
+
 ## Browser demo
 
 Use the [model studio](https://cubeconverter.pistonmaster.net) to preview a Bedrock model, sample an animation and export a Java item.

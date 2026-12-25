@@ -1,7 +1,7 @@
 import { collect } from "./actors";
 import mit from "../samples/Microsoft-LICENSE.txt?raw";
 import shareAlike from "../samples/bow/LICENSE?raw";
-import gpl from "../../LICENSE?raw";
+import gpl from "../../LICENSES/GPL-3.0.txt?raw";
 import { strToU8 } from "fflate";
 import type { Pack } from "./files";
 

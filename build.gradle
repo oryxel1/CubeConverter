@@ -27,6 +27,13 @@ allprojects {
         withSourcesJar()
     }
 
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file('LICENSE')) {
+            into 'META-INF'
+            rename { 'LICENSE-CubeConverter.txt' }
+        }
+    }
+
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
         options.release = 17
@@ -44,6 +51,15 @@ allprojects {
         publications {
             maven(MavenPublication) {
                 from components.java
+                pom {
+                    licenses {
+                        license {
+                            name = 'MIT License'
+                            url = 'https://opensource.org/license/mit'
+                            distribution = 'repo'
+                        }
+                    }
+                }
             }
         }
 
