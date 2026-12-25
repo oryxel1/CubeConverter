@@ -41,7 +41,7 @@ function icon(id: ExampleId) {
   );
 }
 
-function downloadPack(id: ExampleId) {
+export function galleryFile(id: ExampleId) {
   const pack = gallery[id];
   const json = (data: unknown) => strToU8(JSON.stringify(data, null, 2));
   const version = [1, 0, 0];
@@ -91,8 +91,11 @@ function downloadPack(id: ExampleId) {
           ),
         },
   );
+  return new File([files.slice()], id + ".mcpack", { type: "application/zip" });
+}
+function downloadPack(id: ExampleId) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([files.slice()], { type: "application/zip" }));
+  a.href = URL.createObjectURL(galleryFile(id));
   a.download = id + ".mcpack";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

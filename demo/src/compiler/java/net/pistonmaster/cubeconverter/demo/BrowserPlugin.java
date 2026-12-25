@@ -2,7 +2,9 @@ package net.pistonmaster.cubeconverter.demo;
 
 import org.teavm.model.ClassHolder;
 import org.teavm.model.ClassHolderTransformerContext;
+import org.teavm.model.MethodReference;
 import org.teavm.model.emit.ProgramEmitter;
+import org.teavm.model.instructions.InvokeInstruction;
 import org.teavm.vm.spi.TeaVMHost;
 import org.teavm.vm.spi.TeaVMPlugin;
 
@@ -15,6 +17,20 @@ public final class BrowserPlugin implements TeaVMPlugin {
 
     private void transform(ClassHolder cls, ClassHolderTransformerContext context) {
         for (var method : cls.getMethods()) {
+            if (cls.getName().equals("net.pistonmaster.cubeconverter.resource.EnvironmentSettings")) {
+                var program = method.getProgram();
+                if (program == null) continue;
+                for (int i = 0; i < program.basicBlockCount(); i++) {
+                    for (var instruction : program.basicBlockAt(i)) {
+                        if (!(instruction instanceof InvokeInstruction call)) continue;
+                        var ref = call.getMethod();
+                        if (ref.getClassName().equals("java.util.Collections") &&
+                                (ref.getName().equals("emptyNavigableMap") || ref.getName().equals("unmodifiableNavigableMap"))) {
+                            call.setMethod(new MethodReference("net.pistonmaster.cubeconverter.demo.Studio", ref.getDescriptor()));
+                        }
+                    }
+                }
+            }
             switch (cls.getName() + "." + method.getName()) {
                 case "org.joml.Options.decimalFormat" -> {
                     // TeaVM requires digits in both halves of a positive/negative format.

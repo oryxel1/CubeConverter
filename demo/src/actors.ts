@@ -47,6 +47,7 @@ export function collect(pack: Pack, doc: Document) {
 }
 
 export function actorFor(pack: Pack, model: number) {
+  if (!pack.models[model]) return undefined;
   return pack.library?.actors.find((doc) =>
     Object.values(description(doc)?.geometry ?? {}).includes(pack.models[model].label),
   );

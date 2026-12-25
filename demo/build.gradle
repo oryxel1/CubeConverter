@@ -1,4 +1,4 @@
-description = 'Browser model viewer'
+description = 'Browser resource pack and model studio'
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 java.sourceCompatibility = JavaVersion.VERSION_25
@@ -9,6 +9,7 @@ sourceSets { compiler }
 def teaVM = '0.14.1'
 dependencies {
     implementation project(':bedrock-json')
+    implementation project(':json-ui')
     implementation project(':molang')
     implementation "org.teavm:teavm-jso-apis:$teaVM"
     compilerImplementation "org.teavm:teavm-core:$teaVM"

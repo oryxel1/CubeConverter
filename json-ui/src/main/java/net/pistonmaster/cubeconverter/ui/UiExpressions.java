@@ -242,7 +242,12 @@ public final class UiExpressions {
     }
 
     private static int stringOrder(final JsonElement left, final JsonElement right) {
-        return Arrays.compareUnsigned(text(left).getBytes(StandardCharsets.UTF_8), text(right).getBytes(StandardCharsets.UTF_8));
+        final byte[] a = text(left).getBytes(StandardCharsets.UTF_8);
+        final byte[] b = text(right).getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < Math.min(a.length, b.length); i++) {
+            if (a[i] != b[i]) return Byte.compareUnsigned(a[i], b[i]);
+        }
+        return Integer.compare(a.length, b.length);
     }
 
     /**

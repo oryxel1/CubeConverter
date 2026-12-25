@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["e2e/viewer.spec.ts", "src/*.ts", "src/*.tsx", "*.ts"]
+  "include": ["e2e/*.ts", "src/*.ts", "src/*.tsx", "*.ts"]
 }

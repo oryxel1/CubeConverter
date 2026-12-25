@@ -34,7 +34,7 @@ function sample(id: string, name: string, preferred: string, path = starter) {
         author,
         source,
         license,
-        "Selected original files repackaged for CubeConverter Model Studio. This excerpt does not add a spawnable entity.",
+        "Selected original files repackaged for CubeConverter Studio. This excerpt does not add a spawnable entity.",
       ].join("\n"),
     ),
     "LICENSE.txt": strToU8(bow ? shareAlike : mit),

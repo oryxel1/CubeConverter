@@ -14,7 +14,7 @@ import net.pistonmaster.cubeconverter.model.element.Cube;
 import net.pistonmaster.cubeconverter.model.element.ItemDisplayTransform;
 import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
 import net.pistonmaster.cubeconverter.resource.BedrockCodecs;
-import net.pistonmaster.cubeconverter.util.GsonUtil;
+import net.pistonmaster.cubeconverter.resource.PackJson;
 import net.pistonmaster.cubeconverter.util.element.UVMap;
 import net.pistonmaster.cubeconverter.util.element.Vec2;
 import net.pistonmaster.cubeconverter.util.element.Vec3;
@@ -38,7 +38,7 @@ public class BedrockGeometryParser {
             while (last > 0 && Character.isWhitespace(source.charAt(last))) last--;
             if (last > 0 && source.charAt(last) == ',') source = source.substring(0, last) + "}";
         }
-        return GsonUtil.getGson().fromJson(source, JsonObject.class);
+        return PackJson.object(source);
     }
 
     public static List<BedrockGeometryModel> parse(JsonObject json) {

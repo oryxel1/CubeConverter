@@ -1,0 +1,31 @@
+import {
+  Box,
+  Layers,
+  Images,
+  Workflow,
+  Terminal,
+  Sparkles,
+  AudioLines,
+  Sunset,
+  PanelsTopLeft,
+  Languages,
+  Shirt,
+  ArrowLeftRight,
+  ListChecks,
+} from "lucide-react";
+export const pages = {
+  Models: Box,
+  Packs: Layers,
+  Textures: Images,
+  Entities: Workflow,
+  MoLang: Terminal,
+  Particles: Sparkles,
+  Sounds: AudioLines,
+  Environment: Sunset,
+  "JSON UI": PanelsTopLeft,
+  Languages,
+  Skins: Shirt,
+  Conversion: ArrowLeftRight,
+  Validation: ListChecks,
+};
+export type Page = keyof typeof pages;

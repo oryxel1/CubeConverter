@@ -8,11 +8,15 @@ A library for reading and converting minecraft model for Java/Bedrock edition.
 ## License
 
 CubeConverter is available under the [MIT License](LICENSE). Third-party code and sample assets retain their own licenses.
-The model studio includes the applicable license files in each example pack.
+CubeConverter Studio includes the applicable license files in each example pack.
 
 ## Browser demo
 
-Use the [model studio](https://cubeconverter.pistonmaster.net) to preview a Bedrock model, sample an animation and export a Java item.
+Open [CubeConverter Studio](https://cubeconverter.pistonmaster.net) and select **Load sample stack** to try two resource packs.
+Change the pack order, select a subpack and compare translations. Inspect textures, animation controllers, particles, sounds, biomes, JSON UI and skins.
+Use MoLang to compare expressions across engine versions. Use Conversion to compare a model with its Java export.
+The studio reads files in your browser. The browser uses its own image and audio decoders alongside CubeConverter. Encrypted archives require the Java API.
+
 Choose from 15 animated examples, including [Frost Moose](https://cubeconverter.pistonmaster.net/?example=frost_moose) from Microsoft and the [Mythril Bronze Bow](https://cubeconverter.pistonmaster.net/?example=bow) from Wheel of Creation. Share its URL or download the geometry and resource pack. You can also drop your own geometry, PNG and animation files onto the viewport.
 
 Use JDK 21 to run Gradle and Bun to build the site. Gradle uses JDK 25 for the viewer.

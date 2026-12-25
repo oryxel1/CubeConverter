@@ -1,10 +1,25 @@
 import { collect, type Library } from "./actors";
 import { parse, type ParseError } from "jsonc-parser";
 import { unzipSync } from "fflate";
-import { Viewer } from "./runtime";
+import { Studio, Viewer } from "./runtime";
 import type { example } from "./example";
 
+export type Asset = {
+  path: string;
+  source: string;
+  size: number;
+  text?: string;
+  raw?: string;
+  audio?: { rate: number; bits: number; channels: number; frames: number };
+};
+export type Layer = {
+  name: string;
+  file: File;
+  archive?: number;
+  assets: Asset[];
+};
 export type Pack = typeof example & {
+  stack?: { files: File[]; layers: Layer[]; problems: string[] };
   variants?: { files: File[]; selected: string[]; folders: [string, string][][] };
   library?: Library;
   javaModels?: Set<string>;
@@ -19,10 +34,12 @@ export type Pack = typeof example & {
 
 export async function read(files: File[], selected: string[] = []) {
   const pack: Pack = { models: [], textures: [], clips: [] };
+  const stack: NonNullable<Pack["stack"]> = { files, layers: [], problems: [] };
+  pack.stack = stack;
   const decoder = new TextDecoder();
   let budget = 64 * 1024 * 1024;
   function include(path: string, size: number) {
-    if (!/\.(png|jpe?g|tga|json|material|ogg|wav|mp3)$/i.test(path)) return false;
+    if (!/\.(png|jpe?g|tga|json|lang|material|mcb|ogg|wav|mp3)$/i.test(path)) return false;
     budget -= size;
     if (budget < 0) throw Error("Choose a smaller pack (64 MiB expanded limit).");
     return true;
@@ -31,11 +48,56 @@ export async function read(files: File[], selected: string[] = []) {
   const geometry: unknown[] = [];
   const preferred = new Map<string, { group: number; rank: number }>();
   let archiveGroup = -2;
-  async function add(label: string, bytes: Uint8Array, group = -1) {
+  function describe(layer: Layer, path: string, bytes: Uint8Array, source = path) {
+    const asset: Asset = { path, source, size: bytes.length };
+    layer.assets.push(asset);
+    if (/\.(json|material|lang|mcb)$/i.test(path)) {
+      try {
+        const compiled = bytes[0] === 127 && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
+        const text = compiled
+          ? Viewer.compiledParticle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length))
+          : decoder.decode(bytes);
+        asset.raw = text;
+        if (/\.lang$/i.test(path)) asset.text = text;
+        else {
+          const errors: ParseError[] = [];
+          const doc = parse(text, errors, { allowTrailingComma: true });
+          if (errors.length || doc == null) {
+            const offset = errors[0]?.offset ?? 0;
+            throw Error("Invalid JSON at line " + text.slice(0, offset).split("\n").length);
+          }
+          asset.text = JSON.stringify(doc);
+        }
+      } catch (error) {
+        stack.problems.push(layer.name + " / " + source + " · " + String(error));
+      }
+    }
+    return asset;
+  }
+  async function add(asset: Asset, bytes: Uint8Array, group = -1) {
+    try {
+      await decode(asset, bytes, group);
+    } catch (error) {
+      if (budget < 0) throw error;
+      stack.problems.push(asset.path + " · " + String(error));
+    }
+  }
+  async function decode(asset: Asset, bytes: Uint8Array, group: number) {
+    const label = asset.path;
     if (/\.(ogg|wav|mp3)$/i.test(label)) {
-      (pack.sounds ??= {})[label.replace(/\.\w+$/, "")] = URL.createObjectURL(
-        new Blob([bytes.slice()]),
-      );
+      if (/\.wav$/i.test(label)) {
+        try {
+          asset.audio = JSON.parse(
+            Studio.wave(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length)),
+          );
+        } catch (error) {
+          stack.problems.push(label + " · " + String(error));
+        }
+      }
+      const sounds = (pack.sounds ??= Object.create(null));
+      const key = label.replace(/\.\w+$/, "");
+      if (sounds[key]) URL.revokeObjectURL(sounds[key]);
+      sounds[key] = URL.createObjectURL(new Blob([bytes.slice()]));
       return;
     }
     if (/\.(png|jpe?g|tga)$/i.test(label)) {
@@ -62,7 +124,7 @@ export async function read(files: File[], selected: string[] = []) {
         image = new Blob([bytes.slice()], { type });
       }
       const url = URL.createObjectURL(image);
-      const paths = (pack.paths ??= {});
+      const paths = (pack.paths ??= Object.create(null));
       const dot = label.lastIndexOf(".");
       const base = label.slice(0, dot);
       const extension = label.slice(dot).toLowerCase();
@@ -81,19 +143,8 @@ export async function read(files: File[], selected: string[] = []) {
       });
       return;
     }
-    const compiled = bytes[0] === 0x7f && bytes[1] === 77 && bytes[2] === 67 && bytes[3] === 66;
-    let source: string;
-    if (compiled) {
-      try {
-        source = Viewer.compiledParticle(new Int8Array(bytes.buffer, bytes.byteOffset, bytes.length));
-      } catch {
-        // Ignore an invalid particle just as we ignore a malformed JSON document.
-        return;
-      }
-    } else source = decoder.decode(bytes);
-    const errors: ParseError[] = [];
-    const json = parse(source, errors, { allowTrailingComma: true });
-    if (errors.length) return;
+    if (!asset.text || /\.lang$/i.test(label)) return;
+    const json = JSON.parse(asset.text);
     if (!json || typeof json !== "object") return;
     if (
       Array.isArray(json.elements) &&
@@ -124,17 +175,23 @@ export async function read(files: File[], selected: string[] = []) {
       pack.tiles = { ...pack.tiles, ...JSON.parse(Viewer.atlas(JSON.stringify(json))) };
     const particle = json.particle_effect;
     if (particle?.description?.identifier)
-      (pack.particles ??= {})[particle.description.identifier] = particle.components;
+      (pack.particles ??= Object.create(null))[particle.description.identifier] =
+        particle.components;
     collect(pack, json);
     if (json["minecraft:geometry"] || Object.keys(json).some((k) => k.startsWith("geometry.")))
       geometry.push(json);
   }
-  const archives: { entries: Record<string, Uint8Array>; manifest: string }[] = [];
+  const archives: {
+    file: File;
+    entries: Record<string, Uint8Array>;
+    manifest: object;
+    folders: [string, string][];
+  }[] = [];
   try {
     for (const file of files) {
       if (file.size > 64 * 1024 * 1024) throw Error("Choose a file under 64 MiB.");
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (/\.(zip|mcpack)$/i.test(file.name)) {
+      if (/\.(zip|mcpack|mcskinpack)$/i.test(file.name)) {
         const entries = unzipSync(bytes, { filter: (f) => include(f.name, f.originalSize) });
         const paths = Object.keys(entries).map((name) => name.replace(/[\\/]+/g, "/"));
         const manifest = Viewer.manifest(JSON.stringify(paths));
@@ -143,37 +200,82 @@ export async function read(files: File[], selected: string[] = []) {
         Object.values(entries).forEach((bytes, i) => {
           if (paths[i].startsWith(prefix)) root[paths[i].slice(prefix.length)] = bytes;
         });
-        if (manifest)
-          archives.push({
-            entries: root,
-            manifest: decoder.decode(root[manifest.slice(prefix.length)]),
+        if (manifest) {
+          const doc = parse(decoder.decode(root[manifest.slice(prefix.length)]), [], {
+            allowTrailingComma: true,
           });
-        else {
-          const group = archiveGroup--;
-          for (const [name, data] of Object.entries(root)) await add(name, data, group);
+          try {
+            const folders = Object.entries<string>(
+              JSON.parse(Viewer.subpacks(JSON.stringify(doc))),
+            );
+            archives.push({ file, entries: root, manifest: doc, folders });
+            continue;
+          } catch (error) {
+            stack.problems.push(
+              file.name + " · Invalid manifest, showing raw files · " + String(error),
+            );
+          }
         }
-      } else if (include(file.name, file.size)) await add(file.name, bytes);
+        const group = archiveGroup--;
+        const layer: Layer = { name: file.name, file, assets: [] };
+        stack.layers.push(layer);
+        for (const [name, data] of Object.entries(root))
+          await add(describe(layer, name, data), data, group);
+      } else if (include(file.name, file.size)) {
+        const layer: Layer = { name: file.name, file, assets: [] };
+        stack.layers.push(layer);
+        await add(describe(layer, file.name, bytes), bytes);
+      }
     }
     if (archives.length) {
-      const folders: [string, string][][] = archives.map(({ manifest }) =>
-        Object.entries<string>(JSON.parse(Viewer.subpacks(manifest))),
-      );
+      const folders = archives.map((archive) => archive.folders);
       if (folders.some((options) => options.length)) pack.variants = { files, selected, folders };
       const input = archives.map(({ entries, manifest }, i) => ({
-        manifest: JSON.parse(manifest),
+        manifest,
         paths: Object.keys(entries),
         subpack: selected[i] ?? "",
       }));
-      const visible: [number, string, string][] = JSON.parse(Viewer.visible(JSON.stringify(input)));
+      let result: {
+        views: { index: number; paths: Record<string, string> }[];
+        visible: [number, string, string][];
+      };
+      try {
+        result = JSON.parse(Viewer.stack(JSON.stringify(input)));
+      } catch (error) {
+        stack.problems.push("Cannot resolve the pack stack · " + String(error));
+        for (const { file, entries } of archives) {
+          const layer: Layer = { name: file.name, file, assets: [] };
+          stack.layers.push(layer);
+          for (const [name, bytes] of Object.entries(entries)) describe(layer, name, bytes);
+        }
+        return pack;
+      }
+      const { views, visible } = result;
+      const assets = archives.map(() => new Map<string, Asset>());
+      for (const { index, paths } of views) {
+        const { file, entries } = archives[index];
+        const layer: Layer = { name: file.name, file, archive: index, assets: [] };
+        stack.layers.push(layer);
+        for (const name of Object.keys(paths).sort()) {
+          const source = paths[name];
+          assets[index].set(name, describe(layer, name, entries[source], source));
+        }
+      }
       for (const [index, name, source] of visible)
-        await add(name, archives[index].entries[source], index);
+        await add(assets[index].get(name)!, archives[index].entries[source], index);
     }
-    if (geometry.length) {
+    if (geometry.length || layers.size) {
       const input = JSON.stringify({
         actors: [...layers.values()],
         files: [...geometry, ...(pack.library?.files ?? [])],
       });
-      const result = JSON.parse(Viewer.resolve(input));
+      let result;
+      try {
+        result = JSON.parse(Viewer.resolve(input));
+      } catch (error) {
+        stack.problems.push("Model library · " + String(error));
+        return pack;
+      }
       for (const doc of result.actors) collect(pack, doc);
       for (const [label, body] of Object.entries(result.clips)) {
         if (label.startsWith("animation.") || (body && typeof body === "object" && "bones" in body))
@@ -191,7 +293,7 @@ export async function read(files: File[], selected: string[] = []) {
         list.push({ label, index: 0, doc: JSON.stringify(doc) });
       }
     }
-    if (!pack.models.length)
+    if (!stack.layers.some((layer) => layer.assets.length))
       throw Error(
         "Select Bedrock geometry JSON or a Java model with elements, along with any textures and clips.",
       );

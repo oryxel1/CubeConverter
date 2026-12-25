@@ -76,7 +76,8 @@ public final class LanguageTranslations {
                     }
                     final byte[] key = Arrays.copyOfRange(text, tokenStart, index);
                     final byte[] value = resolve(key, lookup);
-                    output.writeBytes(value == null ? key : value);
+                    final byte[] replacement = value == null ? key : value;
+                    output.write(replacement, 0, replacement.length);
                     tokenStart = -1;
                     if (character != 0) {
                         output.write(character);

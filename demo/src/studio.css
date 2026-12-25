@@ -1,0 +1,247 @@
+.workspaces,
+.workspace .line,
+.workspace .rule,
+.workspace .line label,
+.workspace .list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.workspaces {
+  padding: 8px 0 16px;
+  gap: 4px;
+}
+.workspaces button,
+.workspace button,
+.workspace select,
+.workspace input:not([type="range"]),
+.workspace textarea {
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 14px;
+  border: 1px solid var(--edge);
+  background: #121421;
+  max-width: 100%;
+}
+.workspaces button {
+  line-height: 20px;
+  font-size: 13px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  gap: 4px;
+  padding: 7px 5px;
+}
+.workspaces button:hover,
+.workspace button:hover {
+  background: #292c40;
+}
+.workspaces [aria-selected="true"],
+.workspace [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: #70513a;
+  background: #352b29;
+}
+.workspace {
+  padding: 20px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.workspace .line strong,
+.workspace h2 {
+  margin-right: auto;
+}
+.workspace h2 {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+}
+.workspace h3 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  margin: 12px 0;
+}
+.workspace p,
+.workspace label,
+.workspace summary,
+.workspace .rule span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.workspace summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.workspace .layers,
+.workspace .rule,
+.workspace details {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+}
+.workspace .layers {
+  margin-top: 14px;
+}
+.workspace .layers .line {
+  margin: 8px 0;
+}
+.workspace .catalog,
+.workspace .compare {
+  display: grid;
+  grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 18px;
+}
+.workspace .compare {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.workspace .list {
+  max-height: 68vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.workspace .list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 6px 0;
+}
+.workspace .list span {
+  font: 12px var(--mono);
+  display: block;
+  color: var(--muted);
+}
+.workspace .list label {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding: 0 0 6px;
+}
+.workspace .list input {
+  flex: 1;
+  min-width: 0;
+}
+.workspace .inspector {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+.workspace .inspector:only-child {
+  grid-column: 1/-1;
+}
+.workspace .inspector > button {
+  align-self: flex-start;
+}
+.workspace .inspector label {
+  display: grid;
+  gap: 6px;
+}
+.workspace .inspector input,
+.workspace textarea,
+.workspace audio {
+  width: 100%;
+  min-width: 0;
+}
+.workspace textarea {
+  min-height: 88px;
+  font-family: var(--mono);
+}
+.workspace .codebox {
+  position: relative;
+  margin: 8px 0;
+}
+.workspace .codebox button {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.workspace pre {
+  font: 13px/1.65 var(--mono);
+  overflow: auto;
+  max-height: 56vh;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #0f111b;
+  padding: 15px;
+  border-radius: 10px;
+  color: #cad4eb;
+}
+.workspace .codebox pre {
+  padding-top: 45px;
+}
+.workspace .rule output {
+  margin-left: auto;
+  font-size: 20px;
+  color: var(--accent);
+}
+.workspace .rule pre {
+  width: 100%;
+}
+.workspace .checker {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 18px;
+  background: repeating-conic-gradient(#2c3041 0% 25%, #202433 0% 50%) 0 0/24px 24px;
+  border-radius: 12px;
+}
+.workspace .checker img,
+.workspace .checker canvas {
+  width: min(280px, 100%);
+  height: 260px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.workspace .inspector > canvas,
+.workspace .landscape,
+.workspace .plot {
+  width: 100%;
+  height: auto;
+  background: #111422;
+  border-radius: 12px;
+  color: var(--accent);
+}
+.workspace .plot {
+  max-height: 120px;
+}
+.workspace .control {
+  padding: 12px 20px;
+  background: #1a2035;
+  border: 1px solid var(--edge);
+  color: var(--accent);
+  font-size: 20px;
+}
+@media (max-width: 760px) {
+  .workspace {
+    padding: 12px;
+  }
+  .workspace .catalog,
+  .workspace .compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace .list {
+    max-height: 190px;
+  }
+  .workspaces {
+    gap: 2px;
+  }
+  .workspaces button {
+    font-size: 12px;
+    padding: 5px;
+  }
+}
+.model-code {
+  padding: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.6 var(--mono);
+}

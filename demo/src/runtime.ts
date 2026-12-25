@@ -1,5 +1,5 @@
 import type { Frame } from "./scene";
-export { Viewer } from "../build/browser/viewer.js";
+export { Viewer, Studio } from "../build/browser/viewer.js";
 
 export interface Model {
   variant(doc: string, index: number): void;

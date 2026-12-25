@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /** Expose fresh matrices as typed arrays. Pack-defined keys must never inherit Object.prototype. */
-@JSExportClasses(Viewer.class)
+@JSExportClasses({Viewer.class, Studio.class})
 public final class Browser {
     private Browser() {}
 

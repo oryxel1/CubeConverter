@@ -1,5 +1,6 @@
 package net.pistonmaster.cubeconverter.demo;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -353,14 +354,39 @@ public final class Viewer {
             JsonCodecs.TEXT.list().required("paths"), PackInput::new).indexedList((i, pack) -> pack.archive(i));
 
     @JSExport
-    public static String visible(String input) {
+    public static String stack(String input) {
         var packs = ARCHIVES.decode(JsonParser.parseString(input));
+        var order = PackManifest.order(packs.stream().map(Archive::manifest).toList());
+        var indices = new HashMap<PackManifest.Id, Integer>();
+        for (int i = 0; i < packs.size(); i++) indices.put(packs.get(i).manifest().id(), i);
+        var views = new JsonArray();
+        for (var id : order) {
+            int index = indices.get(id);
+            var view = new JsonObject();
+            view.addProperty("index", index);
+            var paths = new JsonObject();
+            packs.get(index).files().forEach((name, source) -> paths.addProperty(name, source.path()));
+            view.add("paths", paths);
+            views.add(view);
+        }
+        var result = new JsonObject();
+        result.add("views", views);
+        result.add("visible", visible(packs));
+        return result.toString();
+    }
+
+    @JSExport
+    public static String visible(String input) {
+        return visible(ARCHIVES.decode(JsonParser.parseString(input))).toString();
+    }
+
+    private static JsonElement visible(List<Archive> packs) {
         var result = new ArrayList<ViewerJson.File>();
         for (var file : ResourceStack.visible(packs)) {
             var source = file.value();
             result.add(new ViewerJson.File(source.pack(), file.path(), source.path()));
         }
-        return ViewerJson.FILE.list().encode(result).toString();
+        return ViewerJson.FILE.list().encode(result);
     }
 
     record Box(Vec3 position, Vec3 size, Vec3 pivot, Vec3 rotation, float inflate,

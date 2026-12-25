@@ -133,12 +133,14 @@ public final class LanguageFile {
             char ch = text.charAt(i);
             if (ch < 0xDC80 || ch > 0xDCFF || i > 0 && Character.isHighSurrogate(text.charAt(i - 1))) continue;
             if (bytes == null) bytes = new ByteArrayOutputStream(text.length());
-            bytes.writeBytes(text.substring(start, i).getBytes(StandardCharsets.UTF_8));
+            byte[] prefix = text.substring(start, i).getBytes(StandardCharsets.UTF_8);
+            bytes.write(prefix, 0, prefix.length);
             bytes.write(ch);
             start = i + 1;
         }
         if (bytes == null) return text.getBytes(StandardCharsets.UTF_8);
-        bytes.writeBytes(text.substring(start).getBytes(StandardCharsets.UTF_8));
+        byte[] suffix = text.substring(start).getBytes(StandardCharsets.UTF_8);
+        bytes.write(suffix, 0, suffix.length);
         return bytes.toByteArray();
     }
 

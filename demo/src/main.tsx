@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RootProvider } from "fumadocs-ui/provider/base";
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -14,6 +14,10 @@ import { textureURL } from "./textures";
 import { gallery } from "./example";
 import { defaults, downloadModel, ExportControls } from "./exports";
 import "./style.css";
+
+import { pages, type Page } from "./pages";
+import "./studio.css";
+const Workspace = lazy(() => import("./workspace"));
 
 type Display = ReturnType<typeof mount>;
 function Picker({
@@ -67,6 +71,7 @@ function effectLabel(frame: Frame) {
 }
 
 function App() {
+  const [page, setPage] = useState<Page>("Models");
   const [pack, setPack] = useState<Pack>(selectedPack);
   const [model, setModel] = useState(0);
   const [texture, setTexture] = useState(0);
@@ -77,7 +82,12 @@ function App() {
   const [follow, setFollow] = useState(true);
   const [settings, setSettings] = useState(defaults);
   const [inspected, inspect] = useState("");
-  const imported = pack.javaModels?.has(pack.models[model].label);
+  const imported = pack.javaModels?.has(pack.models[model]?.label);
+  const modelCode = imported
+    ? "var model = JavaItemModel.fromJson(document);"
+    : "var models = BedrockGeometryModel.fromJson(json);\nvar model = models.get(" +
+      (pack.models[model]?.index ?? 0) +
+      ');\nvar item = model.toJavaItemModel(\n    "item/preview", ItemExportOptions.MODERN);';
   const [context, setContext] = useState("");
   const [bounds, setBounds] = useState(false);
   const [faces, setFaces] = useState<Record<string, number>>({});
@@ -175,7 +185,7 @@ function App() {
     hide(new Set());
     setPattern("*");
   }
-  function open(next: Pack, push = true) {
+  function open(next: Pack, push = true, target?: Page) {
     pending.current = null;
     if (push) {
       const url = new URL(location.href);
@@ -186,21 +196,23 @@ function App() {
       history.pushState(null, "", url);
     }
     setFollow(true);
+    setSession(undefined);
     setPack(next);
-    changeModel(next, 0);
+    setPage(target ?? (next.models.length ? "Models" : "Packs"));
+    if (next.models.length) changeModel(next, 0);
   }
   useEffect(() => {
     const back = () => open(selectedPack(), false);
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  async function load(files: FileList | File[], selected?: string[]) {
+  async function load(files: FileList | File[], selected?: string[], target?: Page) {
     const request = { files, selected };
     pending.current = request;
     try {
       const result = await read(Array.from(files), selected);
       if (pending.current !== request) return release(result);
-      open(result);
+      open(result, !target, target);
     } catch (e) {
       if (pending.current !== request) return;
       pending.current = null;
@@ -215,6 +227,7 @@ function App() {
     setMatches([]);
     setError("");
     setResult("");
+    if (page !== "Models" || !pack.models.length) return;
     async function start() {
       setStatus(automatic ? "Resolving actor resources…" : "Reading geometry…");
       const preview = await prepare(pack, model, texture, automatic, follow, manual, composition);
@@ -241,7 +254,7 @@ function App() {
       disposed = true;
       display?.dispose();
     };
-  }, [pack, model, texture, clip, follow, manual, composition]);
+  }, [page, pack, model, texture, clip, follow, manual, composition]);
   useEffect(() => session?.display.presentation(context, bounds), [session, context, bounds]);
   useEffect(() => {
     for (const [id, index] of Object.entries(faces))
@@ -252,7 +265,7 @@ function App() {
   useEffect(() => session?.display.angle(angle), [session, angle]);
   useEffect(() => session?.display.sound(sound), [session, sound]);
   useEffect(() => {
-    if (!session) return;
+    if (!session || page !== "Models") return;
     let active = true;
     const owner = session;
     owner.item = undefined;
@@ -317,7 +330,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [session, anchor, equipment, pack, slot, composition, firstPerson]);
+  }, [page, session, anchor, equipment, pack, slot, composition, firstPerson]);
   useEffect(() => session?.display.visibility(hidden), [session, hidden]);
   useEffect(() => session?.display.wireframe(wire), [session, wire]);
   useEffect(() => {
@@ -329,7 +342,7 @@ function App() {
     }
   }, [session, pattern, current]);
   useEffect(() => {
-    if (!session) return;
+    if (!session || page !== "Models") return;
 
     let frame = 0,
       last = performance.now(),
@@ -390,7 +403,7 @@ function App() {
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [session, playing, duration, speed, values, automatic, firstPerson]);
+  }, [page, session, playing, duration, speed, values, automatic, firstPerson]);
   const instances = [
     ...new Set(
       current?.bones.flatMap((b) => b.boxes.flatMap((box) => Object.values(box.instances))) ?? [],
@@ -404,59 +417,11 @@ function App() {
       setError(describeError(e));
     }
   }
-  return (
-    <>
-      <header>
-        <strong>
-          <Box /> CubeConverter
-        </strong>
-        <a href="#guide">
-          <BookOpen />
-          Guide
-        </a>
-        <a href="https://github.com/AlexProgrammerDE/CubeConverter">GitHub ↗</a>
-      </header>
-      <main>
-        <div className="title">
-          <h1>Model studio</h1>
-          <label className="primary">
-            <FileUp />
-            Open files
-            <input
-              className="sr-only"
-              type="file"
-              multiple
-              accept=".json,.png,.jpg,.jpeg,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
-              onChange={async (e) => {
-                const input = e.currentTarget;
-                if (input.files?.length) await load(input.files);
-                input.value = "";
-              }}
-            />
-          </label>
-          <button
-            disabled={
-              !session ||
-              (!imported &&
-                settings.fitting === "custom" &&
-                Math.min(settings.horizontal, settings.below, settings.above) <= 0)
-            }
-            onClick={() => download()}
-          >
-            <Download />
-            Export Java
-          </button>
-          <button disabled={!session} onClick={() => download("block")}>
-            <Boxes />
-            Export block
-          </button>
-        </div>
-        <Gallery pack={pack} open={open} />
-        {error && (
-          <div role="alert">
-            {error} <button onClick={() => setError("")}>Dismiss</button>
-          </div>
-        )}
+  function renderWorkspace() {
+    if (page === "Models") {
+      if (!pack.models.length)
+        return <p>No drawable models in this stack. Open geometry or choose a gallery model.</p>;
+      return (
         <div
           className="studio"
           onDragOver={(e) => e.preventDefault()}
@@ -960,15 +925,154 @@ function App() {
                 </button>{" "}
                 <output>{result}</output>
               </Accordion>
+              <Accordion title="Java API" value="java">
+                <pre className="model-code">{modelCode}</pre>
+                <button onClick={() => navigator.clipboard.writeText(modelCode)}>Copy Java</button>
+              </Accordion>
             </Accordions>
           </aside>
         </div>
+      );
+    }
+    return (
+      <Suspense fallback={<p>Indexing resources…</p>}>
+        <Workspace
+          pack={pack}
+          page={page}
+          reload={(files, selected) => load(files, selected, page)}
+          show={(index) => {
+            changeModel(pack, index);
+            setPage("Models");
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  return (
+    <>
+      <header>
+        <strong>
+          <Box /> CubeConverter
+        </strong>
+        <a href="#guide">
+          <BookOpen />
+          Guide
+        </a>
+        <a href="https://github.com/AlexProgrammerDE/CubeConverter">GitHub ↗</a>
+      </header>
+      <main>
+        <div className="title">
+          <h1>CubeConverter Studio</h1>
+          <button
+            onClick={async () => {
+              const { sampleStack } = await import("./sampleStack");
+              void load(sampleStack(), [], page === "Models" ? "Packs" : page);
+            }}
+          >
+            Load sample stack
+          </button>
+          <label className="primary">
+            <FileUp />
+            Open files
+            <input
+              className="sr-only"
+              type="file"
+              multiple
+              accept=".lang,.mcb,.mcskinpack,.json,.png,.jpg,.jpeg,.tga,.zip,.mcpack,.material,.ogg,.wav,.mp3"
+              onChange={async (e) => {
+                const input = e.currentTarget;
+                if (input.files?.length) await load(input.files);
+                input.value = "";
+              }}
+            />
+          </label>
+          {page === "Models" && (
+            <>
+              <button
+                disabled={
+                  !session ||
+                  (!imported &&
+                    settings.fitting === "custom" &&
+                    Math.min(settings.horizontal, settings.below, settings.above) <= 0)
+                }
+                onClick={() => download()}
+              >
+                <Download />
+                Export Java
+              </button>
+              <button disabled={!session} onClick={() => download("block")}>
+                <Boxes />
+                Export block
+              </button>
+            </>
+          )}
+        </div>
+        <nav role="tablist" className="workspaces" aria-label="Studio workspaces">
+          {Object.entries(pages).map(([name, Icon]) => (
+            <button
+              role="tab"
+              aria-selected={page === name}
+              key={name}
+              aria-current={page === name ? "page" : undefined}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                const tabs = Array.from(e.currentTarget.parentElement!.querySelectorAll("button"));
+                const next =
+                  tabs[
+                    (tabs.indexOf(e.currentTarget) +
+                      (e.key === "ArrowLeft" ? -1 : 1) +
+                      tabs.length) %
+                      tabs.length
+                  ];
+                e.preventDefault();
+                next.focus();
+                next.click();
+              }}
+              tabIndex={page === name ? 0 : -1}
+              onClick={() => {
+                if (page !== name) {
+                  setSession(undefined);
+                  setPage(name as Page);
+                }
+              }}
+            >
+              <Icon />
+              {name}
+            </button>
+          ))}
+        </nav>
+        {page === "Models" && <Gallery pack={pack} open={open} />}
+        {error && (
+          <div role="alert">
+            {error} <button onClick={() => setError("")}>Dismiss</button>
+          </div>
+        )}
+        {renderWorkspace()}
         <article id="guide" className="prose">
           <h2>Using the studio</h2>
           <p>
-            Drop a Bedrock geometry JSON, PNG, JPEG or TGA texture and animation JSON together, or open a ZIP or .mcpack.
-            Use trusted files only. Choose a geometry, then check the texture and clip. The studio
-            uses render controller bindings when available and falls back to matching names.
+            Select Load sample stack to open two example packs. In Packs, search for en_US.lang.
+            Compare both files, change their order and open Languages to see which greeting wins.
+            Select the Dusk subpack to change the German greeting. Use Java API to copy a code
+            example.
+          </p>
+          <p>
+            Open one or more trusted packs or individual files. You can inspect translations, UI
+            definitions, audio and textures without a model. Validation lists problems in the loaded
+            files. The pack index target controls version selection for indexed resources. Model
+            playback uses 1.26.70.
+          </p>
+          <p>
+            The browser reads ZIP archives locally. Use the Java archive reader for encrypted packs.
+            The particle, environment and UI views illustrate selected properties. They do not
+            reproduce the full game renderer.
+          </p>
+          <p>
+            Drop a Bedrock geometry JSON, PNG, JPEG or TGA texture and animation JSON together, or
+            open a ZIP or .mcpack. Use trusted files only. Choose a geometry, then check the texture
+            and clip. The studio uses render controller bindings when available and falls back to
+            matching names.
           </p>
           <p>
             Drag to orbit, scroll to zoom and right-drag to pan. Scrub to pause. Filter bones with a
@@ -984,8 +1088,8 @@ function App() {
             slot to follow an attachable’s bone binding or select a locator manually. For parts
             authored in the same coordinate space and atlas, turn off controller selection, select a
             parent bone and compose the models to export them together. Particle markers show event
-            positions. Custom shaders and particle simulations are outside this preview. Sample
-            downloads contain selected assets and credits.
+            positions. Open Particles to preview an emitter. Sample downloads contain selected
+            assets and credits.
           </Callout>
           <p>
             Export Java converts the first visible geometry’s bind pose to a Java item model for
